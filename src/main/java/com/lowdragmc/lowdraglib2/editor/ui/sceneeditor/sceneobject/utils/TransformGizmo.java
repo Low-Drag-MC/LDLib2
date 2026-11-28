@@ -32,6 +32,7 @@ import javax.annotation.Nonnull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
@@ -233,6 +234,17 @@ public class TransformGizmo extends SceneObject implements ISceneRendering, ISce
     @Nullable
     @Setter
     private Runnable onTransformChanged;
+    /** Called when a drag on a gizmo handle starts, before the target is modified. */
+    @Nullable
+    @Setter
+    private Runnable onDragStart;
+    /**
+     * Called when an active gizmo drag finishes (released, cancelled, or interrupted by target/mode/space change).
+     * The argument is {@code true} if the drag was cancelled and restored to its pre-drag state, {@code false} otherwise.
+     */
+    @Nullable
+    @Setter
+    private Consumer<Boolean> onDragEnd;
 
     @Getter
     @Nonnull
@@ -720,6 +732,10 @@ public class TransformGizmo extends SceneObject implements ISceneRendering, ISce
             var closest = Vector3fHelper.closestPointOnLine(origin, dir, center, dragAxis);
             dragStartParam = new Vector3f(closest).sub(center).dot(dragAxis);
         }
+
+        if (onDragStart != null) {
+            onDragStart.run();
+        }
     }
 
     /**
@@ -733,7 +749,12 @@ public class TransformGizmo extends SceneObject implements ISceneRendering, ISce
 
     @Override
     public void onMouseRelease(Ray mouseRay) {
-        endDrag();
+        endDrag(false);
+    }
+
+    /** Ends the drag in progress, keeping the current transform. No-op when not dragging. */
+    public void finishDrag() {
+        endDrag(false);
     }
 
     /** Ends the drag in progress and puts the target back the way the drag found it. */
@@ -747,10 +768,15 @@ public class TransformGizmo extends SceneObject implements ISceneRendering, ISce
             }
             if (onTransformChanged != null) onTransformChanged.run();
         }
-        endDrag();
+        endDrag(true);
     }
 
     private void endDrag() {
+        endDrag(false);
+    }
+
+    private void endDrag(boolean cancelled) {
+        var wasDragging = dragHandle != null;
         dragHandle = null;
         dragAxis = null;
         dragStartPosition = null;
@@ -765,6 +791,9 @@ public class TransformGizmo extends SceneObject implements ISceneRendering, ISce
         dragBallStart = null;
         dragBallRadius = 0;
         readoutText = null;
+        if (wasDragging && onDragEnd != null) {
+            onDragEnd.accept(cancelled);
+        }
     }
 
     // ---------------------------------------------------------------------------------------------
