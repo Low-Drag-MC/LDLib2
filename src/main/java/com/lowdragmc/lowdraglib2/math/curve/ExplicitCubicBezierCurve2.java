@@ -10,6 +10,8 @@ import net.neoforged.neoforge.common.util.INBTSerializable;
 import org.joml.Vector2f;
 
 import javax.annotation.Nonnull;
+import java.util.ArrayList;
+import java.util.List;
 
 @EqualsAndHashCode(callSuper = false)
 public class ExplicitCubicBezierCurve2 extends Curve<Vector2f> implements INBTSerializable<ListTag> {
@@ -30,18 +32,106 @@ public class ExplicitCubicBezierCurve2 extends Curve<Vector2f> implements INBTSe
         deserializeNBT(Platform.getFrozenRegistry(), list);
     }
 
+    private enum StepHold {
+        NONE,
+        LEFT,
+        RIGHT
+    }
+
+    private StepHold stepHold() {
+        // Collapsed X with a distinct Y marks a step; equal XY is a zero-weight smooth handle.
+        if (c0.x == p0.x && c0.y != p0.y) {
+            return c0.y > p0.y ? StepHold.LEFT : StepHold.RIGHT;
+        }
+        if (c1.x == p1.x && c1.y != p1.y) {
+            return c1.y > p1.y ? StepHold.RIGHT : StepHold.LEFT;
+        }
+        return StepHold.NONE;
+    }
+
+    public boolean isStep() {
+        return stepHold() != StepHold.NONE;
+    }
+
     @Override
     public Vector2f getPoint(float t) {
-        if (c0.x == p0.x) {
-            return new Vector2f(p0.x + t * (p1.x - p0.x), c0.y > p0.y ? p0.y : p1.y);
+        var step = stepHold();
+        if (step != StepHold.NONE) {
+            return new Vector2f(p0.x + t * (p1.x - p0.x), step == StepHold.LEFT ? p0.y : p1.y);
         }
-        if (c1.x == p1.x) {
-            return new Vector2f(p0.x + t * (p1.x - p0.x), c1.y > p1.y ? p1.y : p0.y);
+        if (Float.isNaN(t) || t <= 0f) {
+            return new Vector2f(p0);
+        }
+        if (t >= 1f) {
+            return new Vector2f(p1);
+        }
+        float dx = p1.x - p0.x;
+        if (dx <= 0f) {
+            return new Vector2f(p1);
+        }
+        double targetT = t;
+        double left = Math.clamp((double) (c0.x - p0.x) / dx, 0.0, 1.0);
+        double right = Math.clamp((double) (c1.x - p0.x) / dx, 0.0, 1.0);
+        double u;
+        if (Math.abs(left - 1.0 / 3.0) <= 1e-6 && Math.abs(right - 2.0 / 3.0) <= 1e-6) {
+            u = targetT;
+        } else {
+            u = solveParameterForX(left, right, targetT);
         }
         return new Vector2f(
-                p0.x + t * (p1.x - p0.x),
-                (float) Interpolations.CubicBezier(t, p0.y, c0.y, c1.y, p1.y)
+                p0.x + t * dx,
+                (float) Interpolations.CubicBezier(u, p0.y, c0.y, c1.y, p1.y)
         );
+    }
+
+    @Override
+    public List<Vector2f> getPoints(int size) {
+        if (size < 2) throw new IllegalArgumentException("size should be greater than 2.");
+        var step = stepHold();
+        if (step != StepHold.NONE) {
+            var jump = step == StepHold.LEFT ? new Vector2f(p1.x, p0.y) : new Vector2f(p0.x, p1.y);
+            var points = new ArrayList<Vector2f>(3);
+            points.add(new Vector2f(p0));
+            points.add(jump);
+            points.add(new Vector2f(p1));
+            return points;
+        }
+        float minX = Math.min(p0.x, p1.x);
+        float maxX = Math.max(p0.x, p1.x);
+        double c0x = Math.clamp(c0.x, minX, maxX);
+        double c1x = Math.clamp(c1.x, minX, maxX);
+        List<Vector2f> points = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            double u = (double) i / (size - 1);
+            points.add(new Vector2f(
+                    (float) Interpolations.CubicBezier(u, p0.x, c0x, c1x, p1.x),
+                    (float) Interpolations.CubicBezier(u, p0.y, c0.y, c1.y, p1.y)
+            ));
+        }
+        return points;
+    }
+
+    private static double solveParameterForX(double left, double right, double target) {
+        double lo = 0.0;
+        double hi = 1.0;
+        double u = target;
+        double eps = Math.max(1e-7, 4.0 * Math.ulp(target));
+        for (int i = 0; i < 40; i++) {
+            double error = Interpolations.CubicBezier(u, 0.0, left, right, 1.0) - target;
+            if (Math.abs(error) <= eps) {
+                return u;
+            }
+            if (error < 0.0) {
+                lo = u;
+            } else {
+                hi = u;
+            }
+            double inv = 1.0 - u;
+            double slope = 3.0 * (inv * inv * left + 2.0 * inv * u * (right - left) + u * u * (1.0 - right));
+            double next = slope > 1e-12 ? u - error / slope : Double.NaN;
+            u = (next > lo && next < hi) ? next : 0.5 * (lo + hi);
+        }
+        return u;
     }
 
     @Override
