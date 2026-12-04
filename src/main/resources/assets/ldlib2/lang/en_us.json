@@ -579,6 +579,7 @@
   "graph.variable_type.internal": "Internal",
   "graph.variable_type.external": "External",
   "graph.variable_name": "Variable Name",
+  "graph.variable_description": "Description",
   "graph.commands.change_variable_modifiers": "Change Variable Subgraph Use",
   "graph.flow_direction": "Flow Direction",
   "graph.commands.move": "Move",

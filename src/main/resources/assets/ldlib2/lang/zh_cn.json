@@ -591,6 +591,7 @@
   "graph.variable_type.internal": "内部变量",
   "graph.variable_type.external": "外部变量",
   "graph.variable_name": "变量名称",
+  "graph.variable_description": "说明",
   "graph.commands.change_variable_modifiers": "更改变量在子图中的访问修饰符",
   "graph.flow_direction": "流向",
   "graph.commands.move": "移动",
