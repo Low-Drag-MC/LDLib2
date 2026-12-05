@@ -1,5 +1,6 @@
 package com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command;
 
+import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.GraphElementModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.IMovable;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.Model;
@@ -12,6 +13,7 @@ import org.joml.Vector2f;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Predicate;
 
 public final class GraphCommands {
     public static class DeleteElementsCommand extends UndoableGraphCommand {
@@ -99,20 +101,34 @@ public final class GraphCommands {
         public static final Component NAME = Component.translatable("ldlib.gui.editor.menu.paste");
         private final GraphModel.CopyPasteData data;
         private final Vector2f positionOffset;
+        private final Predicate<IResourcePath> acceptsExternalPath;
 
         public PasteElementsCommand(GraphModel.CopyPasteData data, Vector2f positionOffset) {
+            this(data, positionOffset, path -> true);
+        }
+
+        /**
+         * @param acceptsExternalPath external subgraph nodes whose path this rejects are left out of
+         *                            the paste, see {@link GraphModel#pasteElementsWithMap(GraphModel.CopyPasteData, Vector2f, Predicate)}
+         */
+        public PasteElementsCommand(GraphModel.CopyPasteData data, Vector2f positionOffset,
+                                    Predicate<IResourcePath> acceptsExternalPath) {
             this.data = data;
             this.positionOffset = positionOffset;
+            this.acceptsExternalPath = acceptsExternalPath;
         }
 
         @Override
         public void execute() {
-            var pasted = graphModel.pasteElements(data, positionOffset);
+            var result = graphModel.pasteElementsWithMap(data, positionOffset, acceptsExternalPath);
             // Select the pasted elements
             view.clearAllSelected();
             view.rebuildGraphUI();
-            for (var element : pasted) {
+            for (var element : result.elements()) {
                 view.addSelected(element);
+            }
+            if (!result.skipped().isEmpty()) {
+                view.notifyPasteSkipped(result.skipped());
             }
         }
 

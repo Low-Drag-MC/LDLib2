@@ -1006,10 +1006,19 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
     }
 
     public void addStyleRules(List<StyleRule> rules) {
+        addStyleRules(rules, StyleOrigin.STYLESHEET);
+    }
+
+    /**
+     * Applies matched stylesheet rules at the given layer, {@link StyleOrigin#STYLESHEET} or
+     * {@link StyleOrigin#USER} (see {@link Stylesheet#getOrigin()}). Remove them with
+     * {@link #removeStyleRules(List, StyleOrigin)} and the same origin.
+     */
+    public void addStyleRules(List<StyleRule> rules, StyleOrigin origin) {
         for (var rule : rules) {
             styleBag.putCandidates(
                     rule.properties,
-                    StyleOrigin.STYLESHEET,
+                    origin,
                     rule.getSpecificity(),
                     rule.sourceOrder
             );
@@ -1017,14 +1026,19 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
     }
 
     public void removeStyleRules(List<StyleRule> rules) {
+        removeStyleRules(rules, StyleOrigin.STYLESHEET);
+    }
+
+    public void removeStyleRules(List<StyleRule> rules, StyleOrigin origin) {
         for (StyleRule rule : rules) {
             styleBag.removeCandidates(slot ->
-                    slot.origin() == StyleOrigin.STYLESHEET && slot.sourceOrder() == rule.sourceOrder);
+                    slot.origin() == origin && slot.sourceOrder() == rule.sourceOrder);
         }
     }
 
+    /** Removes the values of every stylesheet rule, at both the {@code STYLESHEET} and {@code USER} layers. */
     public void removeAllRules() {
-        styleBag.removeCandidates(slot -> slot.origin() == StyleOrigin.STYLESHEET);
+        styleBag.removeCandidates(slot -> slot.origin() == StyleOrigin.STYLESHEET || slot.origin() == StyleOrigin.USER);
     }
 
     // region Local Stylesheets

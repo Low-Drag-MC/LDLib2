@@ -15,6 +15,7 @@ import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Menu;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextElement;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
@@ -33,6 +34,7 @@ import org.jetbrains.annotations.Nullable;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
@@ -133,7 +135,15 @@ public class ResourceProviderFromFolderScenario implements UIScenario {
                             container.selectProvider(provider(ctx));
                             grid(ctx).searchField.setId("resource_search");
                         })
-                        .waitUntil("its three textures are listed", ctx -> visibleNames(ctx).size() == 3))
+                        .waitUntil("its three textures are listed", ctx -> visibleNames(ctx).size() == 3)
+                        .check("the global and built-in providers read as their translated names", ctx -> {
+                            var names = providerNames(ctx);
+                            ctx.log("providers: %s".formatted(names));
+                            return names.contains(Component.translatable("ldlib.gui.editor.resource.provider.global").getString())
+                                    && names.contains(Component.translatable("ldlib.gui.editor.resource.provider.built-in").getString())
+                                    && !names.contains("global") && !names.contains("built-in");
+                        })
+                        .check("the folder's provider reads as the folder's name", ctx -> providerNames(ctx).contains(FOLDER)))
 
                 .group("the sort menu orders the grid by name", g -> g
                         .step("open the sort menu", ctx -> {
@@ -245,6 +255,19 @@ public class ResourceProviderFromFolderScenario implements UIScenario {
                 .map(ref -> (ResourceContainer<IGuiTexture>) ref.as(ResourceContainer.class))
                 .filter(container -> container.resourceInstance == instanceOf())
                 .findFirst().orElse(null);
+    }
+
+    private static List<String> providerNames(TestContext ctx) {
+        var container = texturesContainer(ctx);
+        ctx.require("the textures tab is up", container != null);
+        var names = new ArrayList<String>();
+        collectLabels(container.providerList, names);
+        return names;
+    }
+
+    private static void collectLabels(UIElement element, List<String> names) {
+        if (element instanceof Label label) names.add(label.getValue().getString());
+        for (var child : element.getChildren()) collectLabels(child, names);
     }
 
     private static ResourceProviderContainer<IGuiTexture> grid(TestContext ctx) {

@@ -55,6 +55,12 @@ public abstract class VariableDeclarationModelBase extends DeclarationModel impl
     public abstract void setTooltips(Tooltips tooltips);
 
     /**
+     * What the variable is for, as its author wrote it, one line per line; empty for none.
+     */
+    public abstract String getDescription();
+    public abstract void setDescription(String description);
+
+    /**
      * Sets the {@link #getInitializationModel()} to a new {@link Constant} instance.
      */
     public abstract void createInitializationValue();

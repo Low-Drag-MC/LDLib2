@@ -1,6 +1,7 @@
 package com.lowdragmc.lowdraglib2.nodegraphtookit.model.node;
 
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
+import com.lowdragmc.lowdraglib2.gui.ui.data.Tooltips;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.IResizeWidth;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.node.NodeElement;
@@ -158,6 +159,13 @@ public abstract class AbstractNodeModel extends GraphElementModel implements IHa
 
     public Component getTooltip() {
         return tooltip == null ? getTitle() : tooltip;
+    }
+
+    /**
+     * The lines shown on hover over the node's title: {@link #getTooltip()}, then whatever the node adds.
+     */
+    public Tooltips getTitleTooltips() {
+        return Tooltips.of(getTooltip());
     }
 
     public void setTooltip(Component value) {

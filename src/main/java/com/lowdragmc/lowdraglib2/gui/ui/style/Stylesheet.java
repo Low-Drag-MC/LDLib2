@@ -20,6 +20,12 @@ public final class Stylesheet {
     public static final Pattern DECL = Pattern.compile("(?m)\\s*([\\w-]+)\\s*:\\s*([^;]+)\\s*;?");
 
     public final List<StyleRule> rules = new ArrayList<>();
+    /**
+     * The cascade layer this sheet's rules are applied at: {@link StyleOrigin#STYLESHEET}, or
+     * {@link StyleOrigin#USER} for a sheet of user preferences.
+     */
+    @Getter
+    private final StyleOrigin origin;
     private final boolean immutable;
 
     // Bucketed indexes for fast selector matching (rebuilt when rules change)
@@ -29,18 +35,32 @@ public final class Stylesheet {
     private final List<StyleRule> universalRules = new ArrayList<>();
 
     public Stylesheet(List<StyleRule> rules) {
-        this.rules.addAll(rules);
-        this.immutable = false;
-        rebuildIndex();
+        this(rules, StyleOrigin.STYLESHEET, false);
     }
 
-    private Stylesheet(List<StyleRule> rules, boolean immutable) {
+    /**
+     * A sheet whose rules are applied at the given layer. Pass {@link StyleOrigin#USER} for a sheet of
+     * user preferences, which beats the theme's rules whatever their specificity; the origin is fixed
+     * for the sheet's lifetime.
+     *
+     * @throws IllegalArgumentException if {@code origin} is neither {@link StyleOrigin#STYLESHEET} nor
+     *                                  {@link StyleOrigin#USER}
+     */
+    public Stylesheet(List<StyleRule> rules, StyleOrigin origin) {
+        this(rules, origin, false);
+    }
+
+    private Stylesheet(List<StyleRule> rules, StyleOrigin origin, boolean immutable) {
+        if (origin != StyleOrigin.STYLESHEET && origin != StyleOrigin.USER) {
+            throw new IllegalArgumentException("A stylesheet applies at STYLESHEET or USER, not " + origin);
+        }
         this.rules.addAll(rules);
+        this.origin = origin;
         this.immutable = immutable;
         rebuildIndex();
     }
 
-    public static final Stylesheet EMPTY = new Stylesheet(Collections.emptyList(), true);
+    public static final Stylesheet EMPTY = new Stylesheet(Collections.emptyList(), StyleOrigin.STYLESHEET, true);
 
     public void addRule(StyleRule rule) {
         if (immutable) throw new UnsupportedOperationException("Cannot modify immutable Stylesheet.EMPTY");

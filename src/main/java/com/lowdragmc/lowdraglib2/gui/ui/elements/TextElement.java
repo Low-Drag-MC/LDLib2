@@ -282,12 +282,13 @@ public class TextElement extends UIElement {
                     maxWidth
             ));
             if (textElement.getTextStyle().adaptiveWidth()) {
-                Style.importantPipeline(textElement.getLayout(), layout -> layout.width(textElement.getFormattedLines().stream().findFirst().map(Tuple::getB).orElse(0f) + textElement.getSizeWidth() - textElement.getContentWidth()));
+                // chrome first: (text + size) - content rounds differently each pass and never settles
+                Style.importantPipeline(textElement.getLayout(), layout -> layout.width(textElement.getFormattedLines().stream().findFirst().map(Tuple::getB).orElse(0f) + (textElement.getSizeWidth() - textElement.getContentWidth())));
             } else {
                 textElement.getStyleBag().removeCandidates(LayoutProperties.WIDTH, slot -> slot.origin() == StyleOrigin.IMPORTANT);
             }
             if (textElement.getTextStyle().adaptiveHeight()) {
-                Style.importantPipeline(textElement.getLayout(), layout -> layout.height(textElement.getFormattedLines().size() * (textElement.getTextStyle().fontSize() + textElement.getTextStyle().lineSpacing()) - textElement.getTextStyle().lineSpacing() + textElement.getSizeHeight() - textElement.getContentHeight()));
+                Style.importantPipeline(textElement.getLayout(), layout -> layout.height(textElement.getFormattedLines().size() * (textElement.getTextStyle().fontSize() + textElement.getTextStyle().lineSpacing()) - textElement.getTextStyle().lineSpacing() + (textElement.getSizeHeight() - textElement.getContentHeight())));
             } else {
                 textElement.getStyleBag().removeCandidates(LayoutProperties.HEIGHT, slot -> slot.origin() == StyleOrigin.IMPORTANT);
             }

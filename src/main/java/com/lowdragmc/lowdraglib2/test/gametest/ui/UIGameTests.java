@@ -33,6 +33,7 @@ public final class UIGameTests {
         UIElementRegistryGameTest.registerFunctions();
         SliderGameTest.registerFunctions();
         UIElementTreeGameTest.registerFunctions();
+        StyleUserLayerGameTest.registerFunctions();
         TEST_FUNCTIONS.register(eventBus);
         eventBus.addListener(UIGameTests::registerGameTests);
     }
@@ -69,6 +70,7 @@ public final class UIGameTests {
         UIElementRegistryGameTest.register(event, environment);
         SliderGameTest.register(event, environment);
         UIElementTreeGameTest.register(event, environment);
+        StyleUserLayerGameTest.register(event, environment);
     }
 
     static void registerFunctionTest(

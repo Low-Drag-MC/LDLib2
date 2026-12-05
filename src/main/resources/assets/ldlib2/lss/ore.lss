@@ -691,6 +691,17 @@ ToggleSelectorConfigurator toggle {
   gap-all: 4;
 }
 
+.__item-library_description-zoom-bar__ {
+  background: built-in(ui-ore:RECT);
+  padding-all: 3;
+}
+
+.__item-library_description-zoom-bar__ button > text {
+  color: #222;
+  top: 1;
+  left: 0.5;
+}
+
 button.__asset-browser_breadcrumb-segment__ > text {
   color:#fff;
   text-color: #fff;

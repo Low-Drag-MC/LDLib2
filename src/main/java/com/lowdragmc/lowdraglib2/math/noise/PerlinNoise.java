@@ -116,7 +116,7 @@ public class PerlinNoise {
         // Offset each coordinate by the seed value
         x += this.seed;
         y += this.seed;
-        x += this.seed;
+        z += this.seed;
 
         int X = (int) Math.floor(x) & 255; // FIND UNIT CUBE THAT
         int Y = (int) Math.floor(y) & 255; // CONTAINS POINT.

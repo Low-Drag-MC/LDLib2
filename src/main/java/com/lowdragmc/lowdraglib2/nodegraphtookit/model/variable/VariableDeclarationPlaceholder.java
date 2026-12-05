@@ -27,6 +27,8 @@ public class VariableDeclarationPlaceholder extends VariableDeclarationModelBase
     private Constant initializationModel;
     @Getter @Setter
     private Tooltips tooltips = Tooltips.empty();
+    @Getter @Setter
+    private String description = "";
 
     public VariableDeclarationPlaceholder() {
         PlaceholderModelHelper.setPlaceholderCapabilities(this);

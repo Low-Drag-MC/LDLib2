@@ -67,7 +67,19 @@ public final class ContextMenus {
 
     /** Clicks a leaf entry, pressing and releasing before the menu it lives in can close. */
     public static void clickLeaf(TestContext ctx, String translationKey) {
-        var bounds = ElementBounds.of(one(ctx, LEAF, translationKey));
+        click(ctx, one(ctx, LEAF, translationKey));
+    }
+
+    /** The leaf entries carrying this label under {@code menu}, for menus other than the graph canvas's. */
+    public static List<UIElement> leaves(UIElement menu, String translationKey) {
+        var out = new ArrayList<UIElement>();
+        collect(menu, LEAF, Component.translatable(translationKey).getString(), out);
+        return out;
+    }
+
+    /** Clicks a menu entry, pressing and releasing before the menu it lives in can close. */
+    public static void click(TestContext ctx, UIElement entry) {
+        var bounds = ElementBounds.of(entry);
         ctx.input().mouseDown(bounds.centerX(), bounds.centerY(), Keys.MOUSE_LEFT);
         ctx.input().mouseUp(bounds.centerX(), bounds.centerY(), Keys.MOUSE_LEFT);
     }
