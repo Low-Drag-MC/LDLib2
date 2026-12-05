@@ -131,4 +131,70 @@ class ExplicitCubicBezierCurve2Test {
                 new Vector2f(5f, 2f), new Vector2f(5f, 2f), new Vector2f(5f, 2f), new Vector2f(5f, 2f));
         assertEquals(new Vector2f(5f, 2f), zeroWidth.getPoint(0.5f));
     }
+
+    @Test
+    void getYIsTheAllocatingSolveBitForBit() {
+        var random = new java.util.Random(11);
+        float[] edges = {Float.NaN, Float.NEGATIVE_INFINITY, -1f, 0f, Float.MIN_VALUE, 1e-9f, 0.5f, 0.9999999f, 1f, 2f};
+        for (int c = 0; c < 20000; c++) {
+            float x0 = random.nextFloat() * 4 - 2, w = c % 50 == 0 ? 0 : random.nextFloat() * 3;
+            float c0x = switch (c % 7) {
+                case 0 -> x0 + w / 3f;
+                case 1 -> x0;
+                default -> x0 + w * random.nextFloat() * 1.2f - 0.1f * w;
+            };
+            float c1x = switch (c % 7) {
+                case 0 -> x0 + 2 * w / 3f;
+                case 2 -> x0 + w;
+                default -> x0 + w * random.nextFloat() * 1.2f - 0.1f * w;
+            };
+            float y0 = random.nextFloat(), y1 = random.nextFloat();
+            float c0y = c % 11 == 0 ? y0 : random.nextFloat() * 2 - 0.5f;
+            float c1y = c % 13 == 0 ? y1 : random.nextFloat() * 2 - 0.5f;
+            var curve = new ExplicitCubicBezierCurve2(new Vector2f(x0, y0), new Vector2f(c0x, c0y),
+                    new Vector2f(c1x, c1y), new Vector2f(x0 + w, y1));
+            for (int i = 0; i < 40; i++) {
+                float t = i < edges.length ? edges[i] : random.nextFloat();
+                float expected = previousY(curve, t);
+                assertEquals(Float.floatToRawIntBits(expected), Float.floatToRawIntBits(curve.getY(t)),
+                        () -> curve.p0 + " " + curve.c0 + " " + curve.c1 + " " + curve.p1 + " at " + t);
+                assertEquals(Float.floatToRawIntBits(expected), Float.floatToRawIntBits(curve.getPoint(t).y));
+            }
+        }
+    }
+
+    /** getPoint(t).y as 2.2.48.3 computed it, before getY. */
+    private static float previousY(ExplicitCubicBezierCurve2 curve, float t) {
+        var p0 = curve.p0;
+        var c0 = curve.c0;
+        var c1 = curve.c1;
+        var p1 = curve.p1;
+        if (c0.x == p0.x && c0.y != p0.y) return c0.y > p0.y ? p0.y : p1.y;
+        if (c1.x == p1.x && c1.y != p1.y) return c1.y > p1.y ? p1.y : p0.y;
+        if (Float.isNaN(t) || t <= 0f) return p0.y;
+        if (t >= 1f) return p1.y;
+        float dx = p1.x - p0.x;
+        if (dx <= 0f) return p1.y;
+        double left = Math.clamp((double) (c0.x - p0.x) / dx, 0.0, 1.0);
+        double right = Math.clamp((double) (c1.x - p0.x) / dx, 0.0, 1.0);
+        double u;
+        if (Math.abs(left - 1.0 / 3.0) <= 1e-6 && Math.abs(right - 2.0 / 3.0) <= 1e-6) {
+            u = t;
+        } else {
+            double lo = 0.0, hi = 1.0;
+            u = t;
+            double eps = Math.max(1e-7, 4.0 * Math.ulp((double) t));
+            for (int i = 0; i < 40; i++) {
+                double error = Interpolations.CubicBezier(u, 0.0, left, right, 1.0) - t;
+                if (Math.abs(error) <= eps) break;
+                if (error < 0.0) lo = u;
+                else hi = u;
+                double inv = 1.0 - u;
+                double slope = 3.0 * (inv * inv * left + 2.0 * inv * u * (right - left) + u * u * (1.0 - right));
+                double next = slope > 1e-12 ? u - error / slope : Double.NaN;
+                u = (next > lo && next < hi) ? next : 0.5 * (lo + hi);
+            }
+        }
+        return (float) Interpolations.CubicBezier(u, p0.y, c0.y, c1.y, p1.y);
+    }
 }

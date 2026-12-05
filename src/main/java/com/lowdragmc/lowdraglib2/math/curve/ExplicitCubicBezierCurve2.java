@@ -69,19 +69,37 @@ public class ExplicitCubicBezierCurve2 extends Curve<Vector2f> implements INBTSe
         if (dx <= 0f) {
             return new Vector2f(p1);
         }
-        double targetT = t;
+        return new Vector2f(p0.x + t * dx, getY(t));
+    }
+
+    /** {@code getPoint(t).y}, bit for bit, without allocating. */
+    public float getY(float t) {
+        var p0 = this.p0;
+        var c0 = this.c0;
+        var c1 = this.c1;
+        var p1 = this.p1;
+        if (c0.x == p0.x && c0.y != p0.y) {
+            return c0.y > p0.y ? p0.y : p1.y;
+        }
+        if (c1.x == p1.x && c1.y != p1.y) {
+            return c1.y > p1.y ? p1.y : p0.y;
+        }
+        if (Float.isNaN(t) || t <= 0f) {
+            return p0.y;
+        }
+        if (t >= 1f) {
+            return p1.y;
+        }
+        float dx = p1.x - p0.x;
+        if (dx <= 0f) {
+            return p1.y;
+        }
         double left = Math.clamp((double) (c0.x - p0.x) / dx, 0.0, 1.0);
         double right = Math.clamp((double) (c1.x - p0.x) / dx, 0.0, 1.0);
-        double u;
-        if (Math.abs(left - 1.0 / 3.0) <= 1e-6 && Math.abs(right - 2.0 / 3.0) <= 1e-6) {
-            u = targetT;
-        } else {
-            u = solveParameterForX(left, right, targetT);
-        }
-        return new Vector2f(
-                p0.x + t * dx,
-                (float) Interpolations.CubicBezier(u, p0.y, c0.y, c1.y, p1.y)
-        );
+        double u = Math.abs(left - 1.0 / 3.0) <= 1e-6 && Math.abs(right - 2.0 / 3.0) <= 1e-6
+                ? t
+                : solveParameterForX(left, right, t);
+        return (float) Interpolations.CubicBezier(u, p0.y, c0.y, c1.y, p1.y);
     }
 
     @Override
@@ -117,7 +135,10 @@ public class ExplicitCubicBezierCurve2 extends Curve<Vector2f> implements INBTSe
         double u = target;
         double eps = Math.max(1e-7, 4.0 * Math.ulp(target));
         for (int i = 0; i < 40; i++) {
-            double error = Interpolations.CubicBezier(u, 0.0, left, right, 1.0) - target;
+            // CubicBezier(u, 0, left, right, 1) term by term: u stays in [0, 1], so the first term is exactly +0
+            double inv = 1.0 - u;
+            double uu = u * u;
+            double error = 3 * inv * inv * u * left + 3 * inv * u * u * right + uu * u - target;
             if (Math.abs(error) <= eps) {
                 return u;
             }
@@ -126,8 +147,7 @@ public class ExplicitCubicBezierCurve2 extends Curve<Vector2f> implements INBTSe
             } else {
                 hi = u;
             }
-            double inv = 1.0 - u;
-            double slope = 3.0 * (inv * inv * left + 2.0 * inv * u * (right - left) + u * u * (1.0 - right));
+            double slope = 3.0 * (inv * inv * left + 2.0 * inv * u * (right - left) + uu * (1.0 - right));
             double next = slope > 1e-12 ? u - error / slope : Double.NaN;
             u = (next > lo && next < hi) ? next : 0.5 * (lo + hi);
         }
