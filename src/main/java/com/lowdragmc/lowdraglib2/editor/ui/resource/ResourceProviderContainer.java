@@ -33,6 +33,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.event.UIEventListener;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.data.TextWrap;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.UIElementProvider;
+import com.lowdragmc.lowdraglib2.gui.ui.style.PropertyRegistry;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import dev.vfyjxf.taffy.style.AlignContent;
 import dev.vfyjxf.taffy.style.AlignItems;
@@ -520,7 +521,7 @@ public class ResourceProviderContainer<T> extends UIElement {
 
         var label = new Label();
         label.textStyle(style -> {
-            style.font(LDLibFonts.JETBRAINS_MONO_BOLD);
+            style.setDefault(PropertyRegistry.FONT, LDLibFonts.JETBRAINS_MONO_BOLD);
             style.textAlignVertical(Vertical.CENTER).textWrap(TextWrap.HOVER_ROLL);
             if (isList) {
                 style.textAlignHorizontal(Horizontal.LEFT);

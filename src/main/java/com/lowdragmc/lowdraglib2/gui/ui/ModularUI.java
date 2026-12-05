@@ -8,6 +8,7 @@ import com.lowdragmc.lowdraglib2.gui.holder.DebugScreen;
 import com.lowdragmc.lowdraglib2.gui.ui.debugger.UIDebugger;
 import com.lowdragmc.lowdraglib2.gui.ui.debugger.UIDebuggerWindow;
 import com.lowdragmc.lowdraglib2.gui.ui.style.HierarchicalStyleMatcher;
+import com.lowdragmc.lowdraglib2.gui.ui.style.PropertyRegistry;
 import com.lowdragmc.lowdraglib2.utils.animation.AnimationEngine;
 import com.lowdragmc.lowdraglib2.gui.sync.UISyncManager;
 import com.lowdragmc.lowdraglib2.gui.ui.event.*;
@@ -939,6 +940,24 @@ public class ModularUI {
         return tooltipFont;
     }
 
+    /**
+     * Tooltips have no element to style them, so they take the root element's {@code font}, which is
+     * how an editor's font preference reaches them. Lines naming a font of their own keep it, and so
+     * do tooltips an element draws with a {@link Font} of its own.
+     */
+    @OnlyIn(Dist.CLIENT)
+    private List<Component> withRootFont(List<Component> texts) {
+        if (tooltipFont != null) return texts;
+        var font = ui.rootElement.getStyleBag().getComputed(PropertyRegistry.FONT);
+        if (font == null || font.equals(net.minecraft.network.chat.Style.DEFAULT_FONT)) return texts;
+        var result = new ArrayList<Component>(texts.size());
+        for (var text : texts) {
+            result.add(text.getStyle().getFont().equals(net.minecraft.network.chat.Style.DEFAULT_FONT)
+                    ? text.copy().withStyle(style -> style.withFont(font)) : text);
+        }
+        return result;
+    }
+
     @OnlyIn(Dist.CLIENT)
     public ModularUIWidget getWidget() {
         if (widget == null) {
@@ -1688,7 +1707,7 @@ public class ModularUI {
             if (drawTooltips && !dragHandler.isDragging() && tooltipTexts != null && !tooltipTexts.isEmpty()) {
                 guiGraphics.pose().pushPose();
                 guiGraphics.pose().translate(0, 0, 200);
-                DrawerHelper.drawTooltip(guiGraphics, (int) lastMouseX, (int) lastMouseY, tooltipTexts, tooltipStack, tooltipComponent, tooltipFont == null ? LDLibFonts.font() : tooltipFont);
+                DrawerHelper.drawTooltip(guiGraphics, (int) lastMouseX, (int) lastMouseY, withRootFont(tooltipTexts), tooltipStack, tooltipComponent, tooltipFont == null ? LDLibFonts.font() : tooltipFont);
                 guiGraphics.pose().popPose();
             }
 
