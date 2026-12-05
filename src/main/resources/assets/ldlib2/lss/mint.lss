@@ -701,6 +701,11 @@ ToggleSelectorConfigurator .__toggle_button__ {
   gap-all: 5;
 }
 
+.__item-library_description-zoom-bar__ {
+  background: sdf(#f2131a17, 5, 1, #16ffffff);
+  padding-all: 2;
+}
+
 // ── keymap ──────────────────────────────────────────────────────────────────
 .__keymap_chord__ {
   background: sdf(#090d0c, 5, 1, #16ffffff);

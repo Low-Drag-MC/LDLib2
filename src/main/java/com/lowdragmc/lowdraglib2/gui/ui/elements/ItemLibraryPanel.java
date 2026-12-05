@@ -8,9 +8,11 @@ import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.data.ScrollDisplay;
 import com.lowdragmc.lowdraglib2.gui.ui.data.ScrollerMode;
 import com.lowdragmc.lowdraglib2.gui.ui.data.TextWrap;
+import com.lowdragmc.lowdraglib2.gui.ui.data.Transform2D;
 import com.lowdragmc.lowdraglib2.gui.ui.data.Vertical;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
 import com.lowdragmc.lowdraglib2.gui.util.ITreeNode;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
@@ -27,7 +29,9 @@ import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -68,6 +72,10 @@ import java.util.stream.Stream;
 public class ItemLibraryPanel<T extends ILibraryItem> extends UIElement {
     public record DragMove(Vector2f originalPos) {}
     public record DragResize(Vector2f originalSize) {}
+    /** Dragging the description panel's outer edge; the side is fixed for the whole drag. */
+    public record DragDescriptionResize(float startWidth, boolean onRight) {}
+
+    private static final float DESCRIPTION_RESIZE_BORDER = 3;
 
     /**
      * The element this popup borrows a screen from. It has no parent between shows — it adds itself to
@@ -88,9 +96,20 @@ public class ItemLibraryPanel<T extends ILibraryItem> extends UIElement {
     public final Label tailLabel = new Label();
     public final UIElement resizeButton = new UIElement();
 
-    /** Side panel showing {@link #createDescriptionUI} for the selected entry. Collapsed by default. */
+    /**
+     * Side panel showing {@link #createDescriptionUI} for the selected entry. Collapsed by default.
+     * Its outer edge — the one away from the library — drags its width.
+     */
     public final UIElement descriptionPanel = new UIElement();
     public final ScrollerView descriptionView = new ScrollerView();
+    /**
+     * The description's zoom buttons, stacked in a column against the panel's outer edge, outside it.
+     * They show and hide with the panel. Each button is as wide as it is tall, so a stylesheet sizes
+     * one by its {@code height}.
+     */
+    public final UIElement descriptionZoomBar = new UIElement();
+    public final Button descriptionZoomIn = new Button();
+    public final Button descriptionZoomOut = new Button();
 
     public final UIElement treeContainer = new UIElement();
     public final TreeList<TreeNode<T, Void>> searchTree = new TreeList<>();
@@ -101,8 +120,30 @@ public class ItemLibraryPanel<T extends ILibraryItem> extends UIElement {
 
     /** Width of the {@link #descriptionPanel}. Independent of the popup's own width. */
     protected float descriptionWidth = 150;
+    /** How narrow dragging the description panel's edge can make it. */
+    protected float descriptionMinWidth = 60;
+    /**
+     * How much the description is magnified. 1 — the floor — is the size it was built at; the buttons
+     * move it by {@link #descriptionZoomStep} up to {@link #descriptionZoomMax}.
+     */
+    protected float descriptionZoom = 1;
+    protected float descriptionZoomStep = 0.25f;
+    protected float descriptionZoomMax = 2;
+
+    /**
+     * Holds the description at {@link #descriptionZoom}: laid out {@code 1 / zoom} as wide as the view
+     * and scaled back up from its top-left corner, so it fills the view and wraps as it would in a
+     * narrower panel. {@link #descriptionZoomFrame} gives the scroll view the scaled height.
+     */
+    private final UIElement descriptionZoomContent = new UIElement();
+    private final UIElement descriptionZoomFrame = new UIElement();
 
     // runtime
+    private float descriptionZoomFrameHeight = -1;
+    private boolean descriptionOnRight = true;
+    /** Set while the description's edge is dragged, so it can't flip sides under the mouse. */
+    @Nullable
+    private Boolean descriptionSidePinned;
     @Nullable
     protected TreeList<TreeNode<T, Void>> selectedTree;
     @Nullable
@@ -172,14 +213,51 @@ public class ItemLibraryPanel<T extends ILibraryItem> extends UIElement {
         descriptionView.scrollerStyle(style -> style.mode(ScrollerMode.VERTICAL)
                 .verticalScrollDisplay(ScrollDisplay.AUTO));
         Style.defaultPipeline(descriptionView.getLayout(), l -> l.widthPercent(100).flex(1));
+        Style.defaultPipeline(descriptionZoomFrame.getLayout(), l -> l.widthPercent(100));
+        descriptionZoomContent.addEventListener(UIEvents.LAYOUT_CHANGED, e -> updateDescriptionZoomFrame());
+        descriptionView.addScrollViewChild(descriptionZoomFrame.addChild(descriptionZoomContent));
+        applyDescriptionZoom();
         descriptionPanel.addChild(descriptionView);
+        descriptionPanel.addEventListener(UIEvents.MOUSE_DOWN, this::onDescriptionEdgeMouseDown);
+        descriptionPanel.addEventListener(UIEvents.DRAG_SOURCE_UPDATE, this::onDescriptionEdgeDragUpdate);
+        descriptionPanel.addEventListener(UIEvents.DRAG_END, e -> {
+            descriptionSidePinned = null;
+            updateDescriptionPanelBounds();
+        });
+
+        descriptionZoomBar.addClass("__item-library_description-zoom-bar__");
+        Style.importantPipeline(descriptionZoomBar.getLayout(), l -> l.positionType(TaffyPosition.ABSOLUTE)
+                .display(TaffyDisplay.NONE));
+        Style.defaultPipeline(descriptionZoomBar.getLayout(), l -> l.flexDirection(FlexDirection.COLUMN)
+                .alignItems(AlignItems.CENTER).gapAll(2).paddingAll(3));
+        Style.defaultPipeline(descriptionZoomBar.getStyle(), s -> s.background(Sprites.BORDER_RT1));
+        descriptionZoomIn.addClass("__item-library_description-zoom-in__");
+        descriptionZoomIn.setOnClick(e -> setDescriptionZoom(descriptionZoom + descriptionZoomStep)).setText("+");
+        descriptionZoomOut.addClass("__item-library_description-zoom-out__");
+        descriptionZoomOut.setOnClick(e -> setDescriptionZoom(descriptionZoom - descriptionZoomStep)).setText("-");
+        for (var button : List.of(descriptionZoomIn, descriptionZoomOut)) {
+            Style.defaultPipeline(button.text.getTextStyle(), s -> s.textShadow(false));
+            // no width: the aspect ratio makes it square at whatever height a theme gives buttons
+            Style.defaultPipeline(button.getLayout(), l -> l.height(12).aspectRatio(1));
+        }
+        Style.defaultPipeline(descriptionZoomIn.getStyle(), s -> s.tooltips("ldlib.gui.item_library.description_zoom_in"));
+        Style.defaultPipeline(descriptionZoomOut.getStyle(), s -> s.tooltips("ldlib.gui.item_library.description_zoom_out"));
+        descriptionZoomBar.addChildren(descriptionZoomIn, descriptionZoomOut);
+        // Its size is only known once laid out, and placing it needs the size.
+        descriptionZoomBar.addEventListener(UIEvents.LAYOUT_CHANGED, e -> {
+            if (descriptionZoomBar.isDisplayed()) {
+                updateDescriptionPanelBounds();
+            }
+        });
+        updateDescriptionZoomButtons();
 
         addChildren(
                 headBar.addChildren(title),
                 searchField,
                 resultContainer,
                 tailBar.addChildren(tailLabel, resizeButton),
-                descriptionPanel
+                descriptionPanel,
+                descriptionZoomBar
         );
         setFocusable(true);
         setEnforceFocus(e -> this.hide());
@@ -315,24 +393,30 @@ public class ItemLibraryPanel<T extends ILibraryItem> extends UIElement {
 
     /** Shows the selected entry's description in the side panel, or collapses the panel when it has none. */
     protected void updateDescription(@Nullable T item) {
-        descriptionView.clearAllScrollViewChildren();
+        descriptionZoomContent.clearAllChildren();
         var description = item == null ? null : createDescriptionUI(item);
-        Style.importantPipeline(descriptionPanel.getLayout(),
-                l -> l.display(description == null ? TaffyDisplay.NONE : TaffyDisplay.FLEX));
+        var display = description == null ? TaffyDisplay.NONE : TaffyDisplay.FLEX;
+        Style.importantPipeline(descriptionPanel.getLayout(), l -> l.display(display));
+        Style.importantPipeline(descriptionZoomBar.getLayout(), l -> l.display(display));
         if (description != null) {
-            descriptionView.addScrollViewChild(description);
+            descriptionZoomContent.addChild(description);
             updateDescriptionPanelBounds();
         }
     }
 
     /**
-     * Places the description panel next to the library, flipping it to the left side when it wouldn't
-     * fit on the right of the screen. Position and size are data-driven, so they are pinned IMPORTANT.
+     * Places the description panel next to the library with its zoom bar against its outer edge,
+     * flipping both to the left side when they wouldn't fit on the right of the screen. Position and
+     * size are data-driven, so they are pinned IMPORTANT.
      */
     protected void updateDescriptionPanelBounds() {
         var mui = getModularUI();
         if (mui == null) return;
-        var onRight = getPositionX() + getSizeWidth() + descriptionWidth <= mui.getScreenWidth();
+        var barWidth = descriptionZoomBar.getSizeWidth();
+        var onRight = descriptionSidePinned != null
+                ? descriptionSidePinned
+                : getPositionX() + getSizeWidth() + descriptionWidth + barWidth <= mui.getScreenWidth();
+        descriptionOnRight = onRight;
         var anchorX = onRight ? getPositionX() + getSizeWidth() : getPositionX() - descriptionWidth;
         var offset = worldToLocalLayoutOffset(new Vector2f(anchorX, getPositionY()));
         var height = getSizeHeight();
@@ -341,6 +425,95 @@ public class ItemLibraryPanel<T extends ILibraryItem> extends UIElement {
                 .top(offset.y)
                 .width(descriptionWidth)
                 .height(height));
+
+        var barX = onRight ? anchorX + descriptionWidth : anchorX - barWidth;
+        var barOffset = worldToLocalLayoutOffset(new Vector2f(barX, getPositionY()));
+        Style.importantPipeline(descriptionZoomBar.getLayout(), l -> l.left(barOffset.x).top(barOffset.y));
+    }
+
+    // ---- description width ----
+
+    private Set<WindowDragHelper.ResizeHandle> descriptionResizeHandles() {
+        return EnumSet.of(descriptionOnRight ? WindowDragHelper.ResizeHandle.RIGHT : WindowDragHelper.ResizeHandle.LEFT);
+    }
+
+    private void onDescriptionEdgeMouseDown(UIEvent e) {
+        if (e.button != 0) return;
+        var handle = WindowDragHelper.detectResizeHandle(descriptionPanel, e.x, e.y,
+                DESCRIPTION_RESIZE_BORDER, descriptionResizeHandles());
+        if (handle == null) return;
+        var icon = handle.icon;
+        var width = icon.spriteSize.width;
+        var height = icon.spriteSize.height;
+        descriptionPanel.startDrag(new DragDescriptionResize(descriptionWidth, descriptionOnRight), icon)
+                .setDragTexture(-width / 2f, -height / 2f, width, height);
+        descriptionSidePinned = descriptionOnRight;
+        e.stopPropagation();
+    }
+
+    private void onDescriptionEdgeDragUpdate(UIEvent e) {
+        if (!(e.dragHandler.draggingObject instanceof DragDescriptionResize(var startWidth, var onRight))) return;
+        var mui = getModularUI();
+        if (mui == null) return;
+        var dx = descriptionPanel.getLocalMouseNormal(e.x - e.dragStartX, e.y - e.dragStartY).x;
+        // the room left on its side of the library, bar included, so nothing runs off screen
+        var room = (onRight ? mui.getScreenWidth() - getPositionX() - getSizeWidth() : getPositionX())
+                - descriptionZoomBar.getSizeWidth();
+        var width = startWidth + (onRight ? dx : -dx);
+        setDescriptionWidth(Math.max(descriptionMinWidth, Math.min(width, room)));
+    }
+
+    @Override
+    public void drawBackgroundAdditional(GUIContext guiContext) {
+        super.drawBackgroundAdditional(guiContext);
+        if (descriptionPanel.isDisplayed() && descriptionSidePinned == null && descriptionPanel.isSelfOrChildHover()) {
+            WindowDragHelper.drawResizeIcon(guiContext, descriptionPanel, DESCRIPTION_RESIZE_BORDER, descriptionResizeHandles());
+        }
+    }
+
+    // ---- description zoom ----
+
+    public float getDescriptionZoom() {
+        return descriptionZoom;
+    }
+
+    /**
+     * Magnifies the description by {@code zoom}, clamped to {@code [1, descriptionZoomMax]}. Everything
+     * in it scales together — text, icons, fixed sizes — and text wraps to the narrower width it now
+     * has, like a browser's page zoom. Carries over to the descriptions of entries selected later.
+     */
+    public ItemLibraryPanel<T> setDescriptionZoom(float zoom) {
+        zoom = Math.max(1, Math.min(zoom, descriptionZoomMax));
+        if (zoom != descriptionZoom) {
+            descriptionZoom = zoom;
+            applyDescriptionZoom();
+        }
+        updateDescriptionZoomButtons();
+        return this;
+    }
+
+    protected void updateDescriptionZoomButtons() {
+        descriptionZoomOut.setActive(descriptionZoom > 1);
+        descriptionZoomIn.setActive(descriptionZoom < descriptionZoomMax);
+    }
+
+    private void applyDescriptionZoom() {
+        var zoom = descriptionZoom;
+        Style.importantPipeline(descriptionZoomContent.getLayout(), l -> l.widthPercent(100 / zoom));
+        Style.importantPipeline(descriptionZoomContent.getStyle(), s -> s.transform2D(zoom == 1
+                ? Transform2D.identity()
+                : Transform2D.identity().scale(zoom).pivot(0, 0)));
+        updateDescriptionZoomFrame();
+    }
+
+    /** The transform doesn't reach layout, so the frame is held open to the height the content is drawn at. */
+    private void updateDescriptionZoomFrame() {
+        var height = descriptionZoomContent.getSizeHeight() * descriptionZoom;
+        // LAYOUT_CHANGED fires on every scroll too; only a real change may dirty the layout again
+        if (Math.abs(descriptionZoomFrameHeight - height) > 0.01f) {
+            descriptionZoomFrameHeight = height;
+            Style.importantPipeline(descriptionZoomFrame.getLayout(), l -> l.minHeight(height));
+        }
     }
 
     /**
@@ -556,6 +729,7 @@ public class ItemLibraryPanel<T extends ILibraryItem> extends UIElement {
         this.selectedItem = null;
         this.selectedNode = null;
         this.onFinished = null;
+        this.descriptionSidePinned = null;
         setRecommendationRoot(null);
         Style.importantPipeline(getLayout(), l -> l.display(TaffyDisplay.NONE));
         blur();

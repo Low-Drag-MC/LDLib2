@@ -24,3 +24,8 @@ button.__disabled__ .__button_text__ {
     padding-all: 5;
     gap-all: 4;
 }
+
+.__item-library_description-zoom-bar__ {
+    background: built-in(ui-gdp:RECT_SOLID);
+    padding-all: 3;
+}

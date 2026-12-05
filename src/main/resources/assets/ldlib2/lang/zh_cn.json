@@ -623,6 +623,8 @@
   "graph.paste_as_new": "粘贴为新节点",
   "graph.paste.skipped": "跳过了 %s 个此图不支持的节点：%s",
   "graph.paste.nothing": "剪贴板里没有能粘贴到此图的内容。",
+  "ldlib.gui.item_library.description_zoom_out": "缩小描述",
+  "ldlib.gui.item_library.description_zoom_in": "放大描述",
   "graph.rename": "重命名",
   "graph.duplicate": "建立副本",
   "graph.delete": "删除",

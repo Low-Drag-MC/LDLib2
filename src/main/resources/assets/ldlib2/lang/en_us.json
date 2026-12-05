@@ -614,6 +614,8 @@
   "graph.paste_as_new": "Paste as New",
   "graph.paste.skipped": "Skipped %s node(s) this graph does not support: %s",
   "graph.paste.nothing": "Nothing on the clipboard can be pasted into this graph.",
+  "ldlib.gui.item_library.description_zoom_out": "Zoom out",
+  "ldlib.gui.item_library.description_zoom_in": "Zoom in",
   "graph.rename": "Rename",
   "graph.duplicate": "Duplicate",
   "graph.delete": "Delete",
