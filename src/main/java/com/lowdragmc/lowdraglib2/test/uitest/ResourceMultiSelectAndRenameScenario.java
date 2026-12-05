@@ -387,7 +387,30 @@ public class ResourceMultiSelectAndRenameScenario implements UIScenario {
                     })
                     .waitUntil("c_renamed.txt appears on disk and in grid", ctx ->
                             new File(ctx.<File>get(ASSET_DIR), "c_renamed.txt").exists()
-                                    && cellNamed(browser(ctx).gridScroller.viewContainer, "c_renamed.txt") != null);
+                                    && cellNamed(browser(ctx).gridScroller.viewContainer, "c_renamed.txt") != null)
+
+                    // Loaded resources deleted from the browser go through their panel, so it can be undone
+                    .step("browse the color provider's folder", ctx -> browser(ctx).setRoot(ctx.get(RES_DIR)))
+                    .waitUntil("its colors are listed", ctx ->
+                            cellNamed(browser(ctx).gridScroller.viewContainer, "beta") != null
+                                    && cellNamed(browser(ctx).gridScroller.viewContainer, "delta") != null)
+                    .click("select beta", ctx -> cellNamed(browser(ctx).gridScroller.viewContainer, "beta"), Keys.MOUSE_LEFT)
+                    .step("ctrl+click delta", ctx -> clickWithMod(ctx,
+                            cellNamed(browser(ctx).gridScroller.viewContainer, "delta"), Keys.MOD_CONTROL))
+                    .step("press Delete", ctx -> {
+                        ctx.input().keyDown(GLFW.GLFW_KEY_DELETE, 0);
+                        ctx.input().keyUp(GLFW.GLFW_KEY_DELETE, 0);
+                    })
+                    .waitUntil("the removal asks first", ctx -> ctx.query().withClass("__confirm-button__").count() == 1)
+                    .click("confirm the removal", ctx -> ctx.query().withClass("__confirm-button__").one().element(), Keys.MOUSE_LEFT)
+                    .waitUntil("both are gone from disk", ctx -> !colorFile(ctx, "beta").exists() && !colorFile(ctx, "delta").exists())
+                    .check("and from their provider", ctx -> {
+                        var provider = ctx.<FileResourceProvider<Integer>>get(COLOR_PROVIDER);
+                        return !provider.hasResource(provider.createSubPath("beta"))
+                                && !provider.hasResource(provider.createSubPath("delta"));
+                    })
+                    .step("undo", ctx -> editor(ctx).historyView.undo())
+                    .waitUntil("undo brings both back", ctx -> colorFile(ctx, "beta").exists() && colorFile(ctx, "delta").exists());
                 })
 
                 .closeScreen()
@@ -406,6 +429,10 @@ public class ResourceMultiSelectAndRenameScenario implements UIScenario {
                     var assetDir = ctx.<File>get(ASSET_DIR);
                     if (assetDir != null) FileOps.deleteRecursively(assetDir);
                 });
+    }
+
+    private static File colorFile(TestContext ctx, String name) {
+        return new File(ctx.<File>get(RES_DIR), name + ColorsResource.INSTANCE.getFileExtension());
     }
 
     private static void dragMarquee(ScenarioBuilder s,

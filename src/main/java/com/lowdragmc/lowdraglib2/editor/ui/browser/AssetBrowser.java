@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.configurator.EditAction;
 import com.lowdragmc.lowdraglib2.editor.ClipboardManager;
 import com.lowdragmc.lowdraglib2.editor.resource.FilePath;
 import com.lowdragmc.lowdraglib2.editor.resource.FileResourceProvider;
+import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.editor.project.ProjectType;
 import com.lowdragmc.lowdraglib2.editor.resource.Resource;
 import com.lowdragmc.lowdraglib2.editor.resource.ResourceInstance;
@@ -1549,22 +1550,34 @@ public class AssetBrowser extends UIElement {
                 .distinct()
                 .toList();
         if (deletable.isEmpty()) return;
-        if (deletable.size() == 1) {
-            var target = deletable.getFirst();
-            if (!target.isDirectory()) {
-                var behavior = behaviors.forFile(target);
-                var path = behavior == null ? null : behaviors.pathOf(target);
-                var container = behavior != null && behavior.isLoaded(path) ? behavior.container() : null;
-                if (container != null && container.getCanRemove().test(path)) {
-                    container.removeResource(path, true);
-                    requestGridRebuild();
-                    return;
-                }
+        // a loaded resource goes through its panel, which keeps the panel in step and the removal undoable
+        var resources = new LinkedHashMap<ResourceProviderContainer<?>, List<IResourcePath>>();
+        var others = new ArrayList<File>();
+        for (var file : deletable) {
+            var behavior = file.isDirectory() ? null : behaviors.forFile(file);
+            var path = behavior == null ? null : behaviors.pathOf(file);
+            if (behavior != null && behavior.isLoaded(path) && behavior.container().getCanRemove().test(path)) {
+                resources.computeIfAbsent(behavior.container(), container -> new ArrayList<>()).add(path);
+            } else {
+                others.add(file);
             }
-            FileOps.confirmDelete(this, target, this::afterStructureChange);
-            return;
         }
-        FileOps.confirmDelete(this, deletable, this::afterStructureChange);
+        if (resources.isEmpty()) {
+            FileOps.confirmDelete(this, others, this::afterStructureChange);
+        } else if (others.isEmpty() && resources.size() == 1) {
+            var only = resources.entrySet().iterator().next();
+            only.getKey().removeResources(only.getValue(), true);
+            requestGridRebuild();
+        } else {
+            Dialog.showCheckBox("ldlib.gui.file_dialog.delete",
+                    Component.translatable("ldlib.gui.file_dialog.delete.confirm_multiple", deletable.size()),
+                    confirmed -> {
+                        if (!confirmed) return;
+                        resources.forEach((container, paths) -> container.removeResources(paths, false));
+                        FileOps.deleteAll(this, others, () -> {});
+                        afterStructureChange();
+                    }).show(this);
+        }
     }
 
     protected void pasteInto(File directory) {

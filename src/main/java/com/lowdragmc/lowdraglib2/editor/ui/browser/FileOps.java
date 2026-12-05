@@ -191,24 +191,28 @@ public final class FileOps {
         Dialog.showCheckBox("ldlib.gui.file_dialog.delete",
                 Component.translatable("ldlib.gui.file_dialog.delete.confirm_multiple", files.size()),
                 confirmed -> {
-                    if (!confirmed) return;
-                    boolean anyFailed = false;
-                    boolean anyDeleted = false;
-                    for (var file : files) {
-                        if (!file.exists()) continue;
-                        if (deleteRecursively(file)) {
-                            anyDeleted = true;
-                        } else {
-                            anyFailed = true;
-                        }
-                    }
-                    if (anyDeleted) {
-                        onDone.run();
-                    }
-                    if (anyFailed) {
-                        showError(owner, "ldlib.gui.file_dialog.failed");
-                    }
+                    if (confirmed) deleteAll(owner, files, onDone);
                 }).show(owner);
+    }
+
+    /** Deletes the files without asking, runs {@code onDone} if any went, and reports any that did not. */
+    public static void deleteAll(UIElement owner, List<File> files, Runnable onDone) {
+        boolean anyFailed = false;
+        boolean anyDeleted = false;
+        for (var file : files) {
+            if (!file.exists()) continue;
+            if (deleteRecursively(file)) {
+                anyDeleted = true;
+            } else {
+                anyFailed = true;
+            }
+        }
+        if (anyDeleted) {
+            onDone.run();
+        }
+        if (anyFailed) {
+            showError(owner, "ldlib.gui.file_dialog.failed");
+        }
     }
 
     private static void promptName(UIElement owner, String title, String initial, Consumer<String> onName) {
