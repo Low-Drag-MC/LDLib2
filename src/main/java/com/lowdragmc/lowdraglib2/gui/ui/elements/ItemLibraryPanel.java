@@ -120,7 +120,8 @@ public class ItemLibraryPanel<T extends ILibraryItem> extends UIElement {
         Style.importantPipeline(getLayout(), l -> l.positionType(TaffyPosition.ABSOLUTE));
         setPopupSize(150, 200);
         Style.defaultPipeline(getLayout(), l -> l.gapAll(2).paddingAll(5));
-        Style.defaultPipeline(getStyle(), s -> s.background(Sprites.BORDER1_RT1));
+        // a popup on the root like Menu: above a Dialog it may be opened from
+        Style.defaultPipeline(getStyle(), s -> s.background(Sprites.BORDER1_RT1).zIndex(100));
 
         headBar.addClass("__item-library_head-bar__");
         Style.defaultPipeline(headBar.getLayout(), l -> l.flexDirection(FlexDirection.ROW).alignItems(AlignItems.CENTER).gapAll(2));
