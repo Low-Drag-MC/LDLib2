@@ -589,7 +589,7 @@ public class ResourceInstance<T> implements INBTSerializable<CompoundTag> {
         searchComponent.setCandidateUIProvider(UIElementProvider.iconText(
                 entry -> entry.provider().getType().getIcon(),
                 entry -> Component.literal(entry.getResourceName())
-                        .append(Component.literal(" (%s)".formatted(entry.provider().getName()))
+                        .append(Component.literal(" (").append(entry.provider().getDisplayName()).append(")")
                                 .withColor(ColorPattern.GRAY.color))));
         searchComponent.getLayout().widthPercent(100);
         searchComponent.style(style -> style.tooltips(Component.translatable("resource.selector.search")));

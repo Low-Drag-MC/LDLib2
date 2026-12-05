@@ -7,7 +7,9 @@ import com.lowdragmc.lowdraglib2.gui.ui.data.TextWrap;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.FlexDirection;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import org.appliedenergistics.yoga.YogaAlign;
 import org.appliedenergistics.yoga.YogaFlexDirection;
 import org.appliedenergistics.yoga.YogaGutter;
@@ -20,6 +22,16 @@ import java.util.function.Supplier;
 public interface IResourceProvider<T> extends Iterable<Map.Entry<IResourcePath, T>> {
 
     String getName();
+
+    /**
+     * The name the editor shows: {@code ldlib.gui.editor.resource.provider.<name>} when a language file has it (the
+     * global and built-in providers), else the name itself, never read as a translation key.
+     */
+    default Component getDisplayName() {
+        var name = getName();
+        var key = "ldlib.gui.editor.resource.provider." + name;
+        return I18n.exists(key) ? Component.translatable(key) : Component.literal(name);
+    }
 
     ResourceInstance<T> getResourceInstance();
 
@@ -155,7 +167,7 @@ v     */
                     layout.height(9);
                 }).style(style -> style.backgroundTexture(getType().getIcon())),
                 new Label().textStyle(textStyle -> textStyle.textAlignVertical(Vertical.CENTER).textWrap(TextWrap.HOVER_ROLL))
-                        .setText(getName())
+                        .setText(getDisplayName())
                         .layout(layout -> layout.flex(1))
                         .setOverflowVisible(false)
         );

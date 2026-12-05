@@ -154,6 +154,8 @@
   "ldlib.gui.editor.menu.add_hud": "Add a New HUD",
   "ldlib.gui.resource.remove_provider": "Remove Provider",
   "ldlib.gui.resource.add_provider": "Add Resource Provider",
+  "ldlib.gui.editor.resource.provider.global": "Global",
+  "ldlib.gui.editor.resource.provider.built-in": "Built-in",
   "ldlib.gui.editor.menu.remove": "Remove",
   "editor.remove.confirm": "Are you sure you want to remove it?",
   "ldlib.gui.editor.menu.copy_color": "Copy Color",

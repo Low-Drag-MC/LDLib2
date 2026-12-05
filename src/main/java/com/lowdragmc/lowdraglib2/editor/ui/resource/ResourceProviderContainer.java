@@ -1085,7 +1085,7 @@ public class ResourceProviderContainer<T> extends UIElement {
         var selector = new Selector<IResourceProvider<T>>()
                 .setCandidateUIProvider(UIElementProvider.iconText(
                         provider -> provider == null ? IGuiTexture.EMPTY : provider.getType().getIcon(),
-                        provider -> Component.literal(provider == null ? "" : provider.getName())))
+                        provider -> provider == null ? Component.empty() : provider.getDisplayName()))
                 .setCandidates(targets)
                 .setSelected(defaultTarget, false);
         selector.getLayout().widthPercent(100);
@@ -1193,7 +1193,7 @@ public class ResourceProviderContainer<T> extends UIElement {
         var selector = new Selector<IResourceProvider<T>>()
                 .setCandidateUIProvider(UIElementProvider.iconText(
                         provider -> provider == null ? IGuiTexture.EMPTY : provider.getType().getIcon(),
-                        provider -> Component.literal(provider == null ? "" : provider.getName())))
+                        provider -> provider == null ? Component.empty() : provider.getDisplayName()))
                 .setCandidates(targets)
                 .setSelected(defaultTarget, false);
         selector.getLayout().widthPercent(100);
