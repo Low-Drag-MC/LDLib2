@@ -1027,6 +1027,9 @@ public class AssetBrowser extends UIElement {
         for (int i = start; i <= end; i++) {
             next.add(ordered.get(i));
         }
+        // the primary selection is the last one in, and it has to be the clicked one
+        next.remove(target);
+        next.add(target);
         selectionAnchor = anchor;
         setSelectedEntries(next);
     }

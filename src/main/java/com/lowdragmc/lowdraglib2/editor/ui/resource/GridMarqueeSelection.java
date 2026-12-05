@@ -138,8 +138,9 @@ public final class GridMarqueeSelection<K> {
         var viewPort = scrollerView.viewPort;
         var localPos = viewPort.getLocalMouse(minX, minY);
         var localSize = viewPort.getLocalMouseNormal(width, height);
-        float rectLeft = localPos.x - viewPort.getContentX();
-        float rectTop = localPos.y - viewPort.getContentY();
+        // absolute children are placed from the padding box, not the content box
+        float rectLeft = localPos.x - viewPort.getPaddingX();
+        float rectTop = localPos.y - viewPort.getPaddingY();
         Style.importantPipeline(drag.rect.getLayout(), l -> l
                 .left(rectLeft)
                 .top(rectTop)

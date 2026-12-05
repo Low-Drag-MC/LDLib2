@@ -150,6 +150,15 @@ public class ResourceMultiSelectAndRenameScenario implements UIScenario {
                             cellNamed(colorProviderContainer(ctx).scrollerView.viewContainer, "gamma"), Keys.MOD_SHIFT))
                     .check("shift+click selects beta, delta, gamma", ctx ->
                             selectedResourceNames(ctx).equals(Set.of("beta", "delta", "gamma")))
+                    .click("select delta as anchor", ctx -> cellNamed(colorProviderContainer(ctx).scrollerView.viewContainer, "delta"), Keys.MOUSE_LEFT)
+                    .step("shift+click alpha, before the anchor", ctx -> clickWithMod(ctx,
+                            cellNamed(colorProviderContainer(ctx).scrollerView.viewContainer, "alpha"), Keys.MOD_SHIFT))
+                    .check("a backward range selects alpha, beta, delta", ctx ->
+                            selectedResourceNames(ctx).equals(Set.of("alpha", "beta", "delta")))
+                    .check("with the clicked alpha as the primary selection", ctx -> {
+                            var pc = colorProviderContainer(ctx);
+                            return pc.resourceProvider.createSubPath("alpha").equals(pc.getSelected());
+                    })
 
                     // Marquee drag selection
                     .step("clear selection before marquee", ctx -> colorProviderContainer(ctx).selectResource(null, false));
@@ -194,11 +203,13 @@ public class ResourceMultiSelectAndRenameScenario implements UIScenario {
                             colorProviderContainer(ctx).scrollerView.viewContainer.getChildren().size() == 4)
 
                     // Wide floating inline rename at narrow uiWidth = 15 (Escape cancel + Enter commit)
-                    .step("start inline rename on alpha and cancel with Escape", ctx -> {
+                    .step("press F2 on alpha in the grid", ctx -> {
                         var pc = colorProviderContainer(ctx);
                         var alphaPath = pc.resourceProvider.createSubPath("alpha");
                         pc.selectResource(alphaPath, false);
-                        pc.renameResource(alphaPath);
+                        pc.scrollerView.viewPort.focus();
+                        ctx.input().keyDown(GLFW.GLFW_KEY_F2, 0);
+                        ctx.input().keyUp(GLFW.GLFW_KEY_F2, 0);
                     })
                     .waitUntil("inline rename field appeared for cancel test", ctx ->
                             ctx.query().withClass(ResourceProviderContainer.CLASS_RENAME_FIELD).count() == 1)
@@ -213,11 +224,14 @@ public class ResourceMultiSelectAndRenameScenario implements UIScenario {
                     .check("Escape cancelled rename and restored original label", ctx ->
                             cellNamed(colorProviderContainer(ctx).scrollerView.viewContainer, "alpha") != null
                                     && cellNamed(colorProviderContainer(ctx).scrollerView.viewContainer, "should_not_commit") == null)
+                    .check("the grid has the keyboard back after Escape", ctx ->
+                            colorProviderContainer(ctx).scrollerView.viewPort.isFocused())
 
                     .step("start inline rename on alpha at narrow uiWidth=15", ctx -> {
                         var pc = colorProviderContainer(ctx);
                         var alphaPath = pc.resourceProvider.createSubPath("alpha");
                         pc.selectResource(alphaPath, false);
+                        pc.scrollerView.viewPort.focus();
                         pc.renameResource(alphaPath);
                     })
                     .waitUntil("inline rename field appeared", ctx ->
@@ -245,7 +259,9 @@ public class ResourceMultiSelectAndRenameScenario implements UIScenario {
                     .check("label width returned to cell width after rename", ctx -> {
                         var cell = cellNamed(colorProviderContainer(ctx).scrollerView.viewContainer, "alpha_renamed");
                         return cell != null && cell.getSizeWidth() <= 20f;
-                    });
+                    })
+                    .check("the grid has the keyboard back after Enter", ctx ->
+                            colorProviderContainer(ctx).scrollerView.viewPort.isFocused());
                 })
 
                 // =========================================================================
@@ -412,6 +428,15 @@ public class ResourceMultiSelectAndRenameScenario implements UIScenario {
         s.step("drag marquee across cells", ctx -> ctx.input().dragTo(pts[2], pts[3], Keys.MOUSE_LEFT));
         s.check("marquee overlay is visible mid-drag", ctx ->
                 ctx.query().withClass(GridMarqueeSelection.CLASS_SELECTION_RECT).count() == 1);
+        s.frames(2);
+        s.check("marquee overlay covers exactly the dragged area", ctx -> {
+            var rect = ElementBounds.of(ctx.query().withClass(GridMarqueeSelection.CLASS_SELECTION_RECT).one().as(UIElement.class));
+            ctx.log("overlay %s, dragged (%.1f, %.1f) to (%.1f, %.1f)".formatted(rect, pts[0], pts[1], pts[2], pts[3]));
+            return Math.abs(rect.x() - Math.min(pts[0], pts[2])) < 0.5f
+                    && Math.abs(rect.y() - Math.min(pts[1], pts[3])) < 0.5f
+                    && Math.abs(rect.right() - Math.max(pts[0], pts[2])) < 0.5f
+                    && Math.abs(rect.bottom() - Math.max(pts[1], pts[3])) < 0.5f;
+        });
         s.step("release marquee", ctx -> ctx.input().mouseUp(pts[2], pts[3], Keys.MOUSE_LEFT));
     }
 

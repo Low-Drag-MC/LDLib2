@@ -244,7 +244,9 @@ public class ResourceProviderContainer<T> extends UIElement {
     }
 
     protected void onGridKeyDown(UIEvent event) {
-        if (event.keyCode == GLFW.GLFW_KEY_DELETE && !selectedResources.isEmpty()) {
+        // an editor outside the UI, as the resource selector's, cannot show the confirmation
+        if (event.keyCode == GLFW.GLFW_KEY_DELETE && !selectedResources.isEmpty()
+                && editor != null && editor.getModularUI() != null) {
             var removable = selectedResources.stream().filter(canRemove).toList();
             if (!removable.isEmpty()) {
                 event.stopPropagation();
@@ -789,6 +791,9 @@ public class ResourceProviderContainer<T> extends UIElement {
         for (int i = start; i <= end; i++) {
             next.add(ordered.get(i));
         }
+        // the primary selection is the last one in, and it has to be the clicked one
+        next.remove(target);
+        next.add(target);
         selectionAnchor = anchor;
         setSelectedResources(next, notify);
     }
@@ -1400,6 +1405,15 @@ public class ResourceProviderContainer<T> extends UIElement {
         var finished = new boolean[1];
         var removeListener = new UIEventListener[1];
         var mui = cell.getModularUI();
+        var previousFocus = mui == null ? null : mui.getFocusedElement();
+        // back to what had the keyboard, so the grid's own keys work again without a click
+        Runnable releaseFocus = () -> {
+            if (previousFocus != null && previousFocus.getModularUI() == mui) {
+                previousFocus.focus();
+            } else {
+                textField.blur();
+            }
+        };
         Runnable cleanup = () -> {
             if (finished[0]) return;
             finished[0] = true;
@@ -1410,6 +1424,9 @@ public class ResourceProviderContainer<T> extends UIElement {
             // Verbatim, like the label this replaced: restoring it through a translation lookup would
             // leave a folder named after a key showing that key's translation until the next refresh.
             label.setText(initialText, false);
+            if (textField.isFocused()) {
+                releaseFocus.run();
+            }
             textField.removeSelf();
             if (!cancelled[0]) {
                 onCommit.accept(newName);
@@ -1426,11 +1443,11 @@ public class ResourceProviderContainer<T> extends UIElement {
         textField.addEventListener(UIEvents.KEY_DOWN, e -> {
             if (e.keyCode == GLFW.GLFW_KEY_ENTER || e.keyCode == GLFW.GLFW_KEY_KP_ENTER) {
                 e.stopPropagation();
-                textField.blur();
+                releaseFocus.run();
             } else if (e.keyCode == GLFW.GLFW_KEY_ESCAPE) {
                 e.stopPropagation();
                 cancelled[0] = true;
-                textField.blur();
+                releaseFocus.run();
             }
         });
 
