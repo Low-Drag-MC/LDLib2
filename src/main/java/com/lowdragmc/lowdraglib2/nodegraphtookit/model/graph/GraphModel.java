@@ -93,8 +93,6 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
     private Map<UUID, GraphElementModel> elementsByUID;
     @Getter
     private Map<UUID, PlaceholderData> placeholderData;
-    @Getter
-    private Set<String> existingVariableNames;
     /**
      * Runtime parent pointer for local subgraphs — set when this GraphModel is added to a parent's
      * {@link #localSubGraphs}. Not persisted; rebuilt during deserialization.
@@ -123,7 +121,6 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
         sectionModels = new ArrayList<>();
         graphVariableModels = new ArrayList<>();
 
-        existingVariableNames = new HashSet<>();
         placeholderData = new HashMap<>();
 
         // todo move to CleanupSections
@@ -1850,12 +1847,24 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
      * @return The unique name for the variable declaration.
      */
     protected String generateGraphVariableDeclarationUniqueName(String originalName) {
+        var existingVariableNames = getExistingVariableNames();
         var index = 0;
         var baseName = originalName;
         while (existingVariableNames.contains(originalName)) {
             originalName = baseName + "." + index++;
         }
         return originalName;
+    }
+
+    /**
+     * The names the graph's variables have now, renames included.
+     */
+    public Set<String> getExistingVariableNames() {
+        var names = new HashSet<String>();
+        for (var variable : graphVariableModels) {
+            if (variable != null) names.add(variable.getName());
+        }
+        return names;
     }
 
     /**
@@ -1866,7 +1875,6 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
         // todo meta
 //        AddMetaData(variableDeclarationModel, m_GraphVariableModels.Count);
         graphVariableModels.add(variableDeclaration);
-        existingVariableNames.add(variableDeclaration.getName());
         getCurrentGraphChangeDescription().addNewModel(variableDeclaration);
     }
 
@@ -1923,8 +1931,6 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
             graphVariableModels.add(indexToRemove, null);
             getCurrentGraphChangeDescription().addDeletedModel(variableDeclarationModel);
         }
-
-        existingVariableNames.remove(variableDeclarationModel.getName());
 
         var parent = variableDeclarationModel.getParentGroup();
         if (parent instanceof GroupModel group) {
@@ -2784,7 +2790,6 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
         sectionModels.clear();
         elementsByUID = null;
         portWireIndex = null;
-        existingVariableNames.clear();
         if (localSubGraphs != null) localSubGraphs.clear();
 
         // 1. Variables
@@ -2797,7 +2802,6 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
                 variable.deserializeNBT(provider, varTag);
                 variable.setModifiers(variable.getModifiers());
                 graphVariableModels.add(variable);
-                existingVariableNames.add(variable.getName());
                 registerElement(variable);
             }
         }

@@ -351,6 +351,36 @@ public class GraphCopyPasteTest {
 
     @GameTest(template = "empty")
     @PrefixGameTestTemplate(false)
+    public static void crossGraphPasteNamesFollowRenames(GameTestHelper helper) {
+        var provider = helper.getLevel().registryAccess();
+        var source = new TestGraph().graphModel;
+        var speed = (VariableDeclarationModel) source.createVariable("speed", float.class, 1f, VariableKind.LOCAL);
+        var copyData = source.copyElements(List.of(source.createVariableNode(speed, new Vector2f(), null, null)), provider);
+
+        // renamed to the pasted name, with another type: the paste must not add a second 'speed'
+        var renamedTo = new TestGraph().graphModel;
+        ((VariableDeclarationModel) renamedTo.createVariable("count", int.class, 0, VariableKind.LOCAL)).setName("speed");
+        var created = ((VariableNodeModel) renamedTo.pasteElements(copyData, new Vector2f()).get(0)).getVariableDeclarationModel();
+        var speeds = renamedTo.getGraphVariableModels().stream()
+                .filter(Objects::nonNull).filter(variable -> variable.getName().equals("speed")).count();
+        if (created == null || speeds != 1) {
+            helper.fail("expected one 'speed' after the paste, got " + speeds);
+            return;
+        }
+
+        // renamed away from it: the pasted variable keeps its own name
+        var renamedFrom = new TestGraph().graphModel;
+        ((VariableDeclarationModel) renamedFrom.createVariable("speed", int.class, 0, VariableKind.LOCAL)).setName("count");
+        var kept = ((VariableNodeModel) renamedFrom.pasteElements(copyData, new Vector2f()).get(0)).getVariableDeclarationModel();
+        if (kept == null || !kept.getName().equals("speed")) {
+            helper.fail("expected the pasted variable to keep 'speed', got " + (kept == null ? "null" : kept.getName()));
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
     public static void pasteForeignLocalSubgraphKeepsItsType(GameTestHelper helper) {
         var provider = helper.getLevel().registryAccess();
         var source = new TestGraph().graphModel;
