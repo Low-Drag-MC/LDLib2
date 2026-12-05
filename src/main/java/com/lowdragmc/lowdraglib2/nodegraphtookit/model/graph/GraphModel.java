@@ -45,6 +45,7 @@ import org.joml.Vector2f;
 import java.util.*;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -3308,6 +3309,9 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
                 var entry = new CompoundTag();
                 entry.putUUID("oldUid", inner.getUid());
                 entry.put("graph", inner.serializeNBT(provider));
+                if (inner instanceof CustomGraphModelImpl custom) {
+                    entry.putString("graphClass", custom.getGraph().getClass().getName());
+                }
                 localSubgraphsTag.add(entry);
             }
         }
@@ -3327,28 +3331,119 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
     }
 
     /**
-     * Same as {@link #pasteElements} but additionally returns the {@code oldNodeUid → newNodeModel}
-     * mapping. Useful when callers need to reattach external state (e.g. wires from outside the
-     * selection) to the pasted nodes — see the "extract selection to subgraph" command.
+     * Outcome of a paste.
+     *
+     * @param elements        every element the paste created
+     * @param oldToNewNodeMap copied node uid → the node created for it
+     * @param skipped         titles of copied nodes this graph could not take (node class not
+     *                        supported, subgraph or portal not allowed, variable type not supported…);
+     *                        empty when everything was pasted
      */
     public record PasteResult(List<GraphElementModel> elements,
-                              Map<UUID, AbstractNodeModel> oldToNewNodeMap) {}
+                              Map<UUID, AbstractNodeModel> oldToNewNodeMap,
+                              List<Component> skipped) {
+        public PasteResult(List<GraphElementModel> elements, Map<UUID, AbstractNodeModel> oldToNewNodeMap) {
+            this(elements, oldToNewNodeMap, List.of());
+        }
+    }
 
+    /**
+     * Whether pasting {@code data} into this graph would create anything at all. Copy data can come
+     * from any graph, so this is what decides whether to offer a paste; it checks node classes and
+     * the subgraph / portal switches, but not variable types, so a paste it allows can still skip
+     * individual nodes (reported in {@link PasteResult#skipped()}).
+     */
+    public boolean canPaste(CopyPasteData data) {
+        var compound = data.tag();
+        if (!compound.getList("placemats", Tag.TAG_COMPOUND).isEmpty()
+                || !compound.getList("stickyNotes", Tag.TAG_COMPOUND).isEmpty()) {
+            return true;
+        }
+        var nodesTag = compound.getList("nodes", Tag.TAG_COMPOUND);
+        for (int i = 0; i < nodesTag.size(); i++) {
+            if (acceptsPastedNode(nodesTag.getCompound(i))) return true;
+        }
+        return false;
+    }
+
+    private boolean acceptsPastedNode(CompoundTag nodeTag) {
+        return switch (nodeTag.getString("_type")) {
+            case "custom", "context" -> {
+                var nodeClass = nodeTag.getString("nodeClass");
+                yield getSupportNodes().stream().anyMatch(c -> c.getName().equals(nodeClass));
+            }
+            case "subgraph" -> allowSubgraphCreation();
+            case "wire_portal_entry", "wire_portal_exit" -> allowPortalCreation();
+            default -> true;
+        };
+    }
+
+    @Nullable
+    private GraphModel createPastedLocalSubgraph(CompoundTag entry) {
+        if (!entry.contains("graphClass")) return createLocalSubgraphInstance();
+        try {
+            var cls = Class.forName(entry.getString("graphClass"));
+            return Graph.class.isAssignableFrom(cls) ? createLocalSubgraphInstance(cls.asSubclass(Graph.class)) : null;
+        } catch (ClassNotFoundException e) {
+            return null;
+        }
+    }
+
+    private boolean acceptsExternalSubgraph(GraphModel inner) {
+        if (!(this instanceof CustomGraphModelImpl host) || !(inner instanceof CustomGraphModelImpl other)) return true;
+        return other.getGraph().getClass() == host.getGraph().getClass()
+                || host.getGraph().acceptsSubgraphGraph(other.getGraph());
+    }
+
+    /**
+     * Finds the variable a copied declaration should land on: the same declaration (pasting back
+     * into its own graph), else one with the same name, type and modifiers, else {@code null}.
+     */
+    @Nullable
+    private VariableDeclarationModelBase findPasteTargetVariable(VariableDeclarationModelBase copied) {
+        if (getModel(copied.getUid()) instanceof VariableDeclarationModelBase existing) return existing;
+        for (var variable : graphVariableModels) {
+            if (variable != null
+                    && variable.getName().equals(copied.getName())
+                    && Objects.equals(variable.getDataTypeHandle(), copied.getDataTypeHandle())
+                    && variable.getModifiers() == copied.getModifiers()) {
+                return variable;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Same as {@link #pasteElements} but additionally returns the {@code oldNodeUid → newNodeModel}
+     * mapping and what was skipped. Useful when callers need to reattach external state (e.g. wires
+     * from outside the selection) to the pasted nodes — see the "extract selection to subgraph" command.
+     */
     public PasteResult pasteElementsWithMap(CopyPasteData data, Vector2f positionOffset) {
+        return pasteElementsWithMap(data, positionOffset, path -> true);
+    }
+
+    /**
+     * As {@link #pasteElementsWithMap(CopyPasteData, Vector2f)}, additionally dropping external
+     * subgraph nodes whose path {@code acceptsExternalPath} rejects — the editor uses it to keep a
+     * graph from being pasted into itself.
+     */
+    public PasteResult pasteElementsWithMap(CopyPasteData data, Vector2f positionOffset,
+                                            Predicate<IResourcePath> acceptsExternalPath) {
         var compound = data.tag();
         var provider = data.provider();
         var result = new ArrayList<GraphElementModel>();
+        var skipped = new ArrayList<Component>();
         var oldToNewNodeMapOuter = new HashMap<UUID, AbstractNodeModel>();
         // oldSubGraphUid → freshly-cloned inner GraphModel (added to this.localSubGraphs).
         // Built BEFORE node deserialize so SubgraphNodeModel can rebind during paste.
         var oldToNewSubgraphUid = new HashMap<UUID, UUID>();
-        if (compound.contains("localSubgraphs")) {
+        if (compound.contains("localSubgraphs") && allowSubgraphCreation()) {
             var listTag = compound.getList("localSubgraphs", Tag.TAG_COMPOUND);
             for (int i = 0; i < listTag.size(); i++) {
                 var entry = listTag.getCompound(i);
                 if (!entry.contains("oldUid") || !entry.contains("graph")) continue;
                 var oldUid = entry.getUUID("oldUid");
-                var clone = createLocalSubgraphInstance();
+                var clone = createPastedLocalSubgraph(entry);
                 if (clone == null) {
                     LDLib2.LOGGER.warn("Cannot instantiate local subgraph for paste; clone skipped");
                     continue;
@@ -3362,7 +3457,10 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
             }
         }
 
-        // 1. Variable declarations: deserialize, reuse existing by UID or register new
+        // 1. Variable declarations: map each copied one to a target variable, creating it if needed.
+        var variableRemap = new HashMap<UUID, VariableDeclarationModelBase>();
+        var unsupportedVariables = new HashMap<UUID, String>();
+        boolean addedSubgraphVariable = false;
         if (compound.contains("variables")) {
             var variablesTag = compound.getList("variables", Tag.TAG_COMPOUND);
             for (int i = 0; i < variablesTag.size(); i++) {
@@ -3370,15 +3468,33 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
                 var variable = newVariableDeclarationForLoad();
                 variable.setGraphModel(this);
                 variable.deserializeNBT(provider, varTag);
-                variable.setModifiers(variable.getModifiers());
-                if (!hasModel(variable.getUid())) {
+                var copiedUid = variable.getUid();
+                // Input / output only exist where this graph can expose them as subgraph ports.
+                variable.setModifiers(sanitizeSubgraphVariableModifiers(variable.getModifiers()));
+                var target = findPasteTargetVariable(variable);
+                if (target == null) {
+                    if (!getVariableSupportTypes().contains(variable.getDataTypeHandle())) {
+                        unsupportedVariables.put(copiedUid, variable.getName());
+                        continue;
+                    }
+                    variable.setName(generateGraphVariableDeclarationUniqueName(variable.getName()));
                     addVariableDeclaration(variable);
+                    var section = getSectionModel(getVariableSection(variable));
+                    if (section != null) {
+                        section.insertItem(variable, Integer.MAX_VALUE);
+                    }
+                    addedSubgraphVariable |= variable.getModifiers() != ModifierFlags.NONE;
+                    target = variable;
                 }
+                variableRemap.put(copiedUid, target);
             }
+        }
+        if (addedSubgraphVariable) {
+            redefineSubgraphNodeModels();
         }
 
         // 2. Portal declarations: same logic
-        if (compound.contains("portals")) {
+        if (compound.contains("portals") && allowPortalCreation()) {
             var portalsTag = compound.getList("portals", Tag.TAG_COMPOUND);
             for (int i = 0; i < portalsTag.size(); i++) {
                 var portalTag = portalsTag.getCompound(i);
@@ -3402,6 +3518,37 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
                     var nodeModel = createNodeFromDiscriminator(type);
                     nodeModel.setGraphModel(this);
                     nodeModel.deserializeNBT(provider, nodeTag);
+
+                    // Every rejection happens here, before a context's blocks enter oldToNewNodeMap
+                    // below — a wire must never be reconnected to a block of a node that was dropped.
+                    var rejectedTitle = acceptsPastedNode(nodeTag) ? null : nodeModel.getTitle();
+                    if (nodeModel instanceof VariableNodeModel variableNode
+                            && variableNode.getDeclarationModelUid() != null
+                            && unsupportedVariables.containsKey(variableNode.getDeclarationModelUid())) {
+                        rejectedTitle = Component.literal(unsupportedVariables.get(variableNode.getDeclarationModelUid()));
+                    }
+                    if (rejectedTitle == null && nodeModel instanceof SubgraphNodeModel subNode) {
+                        boolean accepted = true;
+                        if (subNode.getKind() == SubgraphNodeModel.Kind.LOCAL) {
+                            // Cloned above, or already here — extracting a selection into a subgraph
+                            // moves the inner graph over before pasting instead of copying it.
+                            var localId = subNode.getLocalGraphId();
+                            accepted = localId == null
+                                    || oldToNewSubgraphUid.containsKey(localId)
+                                    || findLocalSubgraphByUid(localId) != null;
+                        } else if (subNode.getExternalPath() != null) {
+                            accepted = acceptsExternalPath.test(subNode.getExternalPath());
+                            if (accepted) {
+                                var inner = subNode.getSubgraphModel();
+                                accepted = inner == null || acceptsExternalSubgraph(inner);
+                            }
+                        }
+                        if (!accepted) rejectedTitle = nodeModel.getTitle();
+                    }
+                    if (rejectedTitle != null) {
+                        skipped.add(rejectedTitle);
+                        continue;
+                    }
 
                     var oldUid = nodeModel.getUid();
 
@@ -3432,9 +3579,15 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
                         }
                     }
 
-                    // VariableNodeModel: resolve declaration
+                    // VariableNodeModel: bind to the variable its copied declaration was mapped to
                     if (nodeModel instanceof VariableNodeModel variableNode) {
-                        resolveVariableNodeDeclaration(variableNode);
+                        var target = variableNode.getDeclarationModelUid() == null
+                                ? null : variableRemap.get(variableNode.getDeclarationModelUid());
+                        if (target != null) {
+                            variableNode.setVariableDeclarationModel(target);
+                        } else {
+                            resolveVariableNodeDeclaration(variableNode);
+                        }
                     }
 
                     // WirePortalModel: resolve declaration
@@ -3473,6 +3626,7 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
                     result.add(nodeModel);
                 } catch (Exception e) {
                     LDLib2.LOGGER.error("Failed to paste node of type '{}': {}", type, e.getMessage());
+                    skipped.add(Component.literal(type));
                 }
             }
         }
@@ -3548,7 +3702,7 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
         // it would have used with nothing to shape.
         sweepOrphanReroutePoints();
 
-        return new PasteResult(result, oldToNewNodeMapOuter);
+        return new PasteResult(result, oldToNewNodeMapOuter, skipped);
     }
 
     /**

@@ -364,7 +364,7 @@ public class UIHierarchy extends UIElement {
             menu.leaf(Icons.REMOVE_FILE, "ldlib.gui.editor.menu.remove", this::removeSelected);
             menu.leaf(Icons.COPY, "ldlib.gui.editor.menu.copy", this::copySelected);
         }
-        if (ClipboardManager.INSTANCE.getClipboardType() == NodeCopy.class && selected.size() == 1) {
+        if (ClipboardManager.INSTANCE.getClipboardType() == NodeCopy.class && selected.size() <= 1) {
             menu.leaf(Icons.PASTE, "ldlib.gui.editor.menu.paste", this::pasteToSelected);
         }
         return menu;
@@ -406,9 +406,10 @@ public class UIHierarchy extends UIElement {
 
     public void pasteToSelected() {
         if (ClipboardManager.INSTANCE.getClipboardType() != NodeCopy.class) return;
+        if (ui == null) return;
         var nodes = treeList.getSelected();
-        if (nodes.size() != 1) return;
-        var parent = nodes.iterator().next().getKey();
+        if (nodes.size() > 1) return;
+        var parent = nodes.isEmpty() ? ui.rootElement : nodes.iterator().next().getKey();
         if (ClipboardManager.INSTANCE.paste() instanceof NodeCopy(List<CompoundTag> copiedNodes)) {
             var added = new ArrayList<UIElement>();
             copiedNodes.forEach(tag -> {

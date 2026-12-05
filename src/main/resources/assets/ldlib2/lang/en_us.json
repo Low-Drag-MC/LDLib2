@@ -612,6 +612,8 @@
   "graph.copy": "Copy",
   "graph.paste": "Paste",
   "graph.paste_as_new": "Paste as New",
+  "graph.paste.skipped": "Skipped %s node(s) this graph does not support: %s",
+  "graph.paste.nothing": "Nothing on the clipboard can be pasted into this graph.",
   "graph.rename": "Rename",
   "graph.duplicate": "Duplicate",
   "graph.delete": "Delete",

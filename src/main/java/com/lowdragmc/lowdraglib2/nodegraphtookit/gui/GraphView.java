@@ -17,10 +17,12 @@ import com.lowdragmc.lowdraglib2.gui.ui.data.ScrollerMode;
 import com.lowdragmc.lowdraglib2.gui.ui.data.TextWrap;
 import com.lowdragmc.lowdraglib2.gui.ui.data.Vertical;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Menu;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.ScrollerView;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Toggle;
+import com.lowdragmc.lowdraglib2.editor.ClipboardManager;
 import com.lowdragmc.lowdraglib2.editor.keymap.EditorActions;
 import net.minecraft.resources.ResourceLocation;
 import com.lowdragmc.lowdraglib2.editor.keymap.Keymaps;
@@ -71,6 +73,7 @@ import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.MethodsReturnNonnullByDefault;
 import net.minecraft.network.chat.Component;
+import net.minecraft.nbt.CompoundTag;
 import org.apache.commons.lang3.function.Consumers;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
@@ -127,12 +130,21 @@ public class GraphView extends UIElement {
     @Getter
     private boolean readOnly = false;
 
+    /**
+     * What copying graph elements puts on the shared {@link ClipboardManager}, so a copy outlives the
+     * view it came from and pastes into any graph — a subgraph, another file, or an editable graph
+     * from a read-only blueprint. Paste re-reads the tag with the current registries.
+     *
+     * @param tag    {@link GraphModel.CopyPasteData#tag()} of the copy; never mutated
+     * @param anchor top-left of the copied cluster's bounding box, so paste can anchor it at the cursor
+     */
+    public record CopiedElements(CompoundTag tag, @Nullable Vector2f anchor) {
+        public GraphModel.CopyPasteData toPasteData() {
+            return new GraphModel.CopyPasteData(tag.copy(), Platform.getFrozenRegistry());
+        }
+    }
+
     // runtime
-    @Nullable
-    private GraphModel.CopyPasteData clipboardData = null;
-    /** Top-left of the copied cluster's bounding box, so paste can anchor it at the cursor. */
-    @Nullable
-    private Vector2f clipboardAnchor = null;
     private boolean requireFitGraph = false;
     @Getter
     private GraphChangeset changeset = new GraphChangeset();
@@ -1686,6 +1698,12 @@ public class GraphView extends UIElement {
                 createPlacematFromSelection(localPosition)
         );
 
+        // Paste depends on the clipboard, not the selection — losing the selection must not lose it.
+        var copied = getCopiedElements();
+        if (copied != null && graph != null && graph.graphModel.canPaste(copied.toPasteData())) {
+            menuBuilder.leaf(ContextualMenuHelpers.PASTE_ITEM.getName(), () -> pasteElementsAt(localPosition));
+        }
+
         menuBuilder.crossLine();
         // Both are available with an empty selection: auto layout then arranges the whole graph,
         // and wire style was never about the selection to begin with.
@@ -1825,11 +1843,7 @@ public class GraphView extends UIElement {
                     yield item.withAction(this::copySelectedElements);
                 yield null;
             }
-            case "graph.paste" -> {
-                if (clipboardData != null)
-                    yield item.withAction(() -> pasteElementsAt(localPosition));
-                yield null;
-            }
+            case "graph.paste" -> null; // already offered by createMenu regardless of selection
             case "graph.paste_as_new" -> null; // TODO
             case "graph.rename" -> {
                 if (selectedModels.size() == 1) {
@@ -2234,8 +2248,16 @@ public class GraphView extends UIElement {
                 .filter(GraphElementModel::isCopiable)
                 .toList();
         if (selectedModels.isEmpty()) return;
-        clipboardData = graph.graphModel.copyElements(selectedModels, Platform.getFrozenRegistry());
-        clipboardAnchor = computeMovableAnchor(selectedModels);
+        var data = graph.graphModel.copyElements(selectedModels, Platform.getFrozenRegistry());
+        ClipboardManager.INSTANCE.copyDirect(new CopiedElements(data.tag(), computeMovableAnchor(selectedModels)));
+    }
+
+    /** The graph elements on the shared clipboard, or {@code null} if it holds something else. */
+    @Nullable
+    public static CopiedElements getCopiedElements() {
+        // checked first: paste() would run whatever supplier another editor left on the clipboard
+        if (ClipboardManager.INSTANCE.getClipboardType() != CopiedElements.class) return null;
+        return ClipboardManager.INSTANCE.paste() instanceof CopiedElements copied ? copied : null;
     }
 
     public void cutSelectedElements() {
@@ -2261,7 +2283,7 @@ public class GraphView extends UIElement {
 
     /** Paste at the current cursor position (keyboard shortcut path). */
     public void pasteElements() {
-        if (graph == null || clipboardData == null) return;
+        if (graph == null || getCopiedElements() == null) return;
         var mui = getModularUI();
         Vector2f target = null;
         if (mui != null) {
@@ -2276,11 +2298,28 @@ public class GraphView extends UIElement {
      * (content-local coordinates). Falls back to a fixed offset when no target/anchor is available.
      */
     public void pasteElementsAt(@Nullable Vector2f targetLocalPosition) {
-        if (graph == null || clipboardData == null) return;
-        Vector2f offset = targetLocalPosition != null && clipboardAnchor != null
-                ? new Vector2f(targetLocalPosition).sub(clipboardAnchor)
+        var copied = getCopiedElements();
+        if (graph == null || copied == null) return;
+        var data = copied.toPasteData();
+        if (!graph.graphModel.canPaste(data)) {
+            Dialog.showNotification(Component.translatable("graph.paste.nothing").getString(), 3).show(this);
+            return;
+        }
+        Vector2f offset = targetLocalPosition != null && copied.anchor() != null
+                ? new Vector2f(targetLocalPosition).sub(copied.anchor())
                 : new Vector2f(50, 50);
-        dispatchCommand(new GraphCommands.PasteElementsCommand(clipboardData, offset));
+        // Same rule as dropping a graph file onto the canvas: a graph may not contain itself.
+        var editorView = getFirstAncestorOfType(GraphEditorView.class);
+        var selfPath = editorView == null ? null : editorView.getRootPath();
+        dispatchCommand(new GraphCommands.PasteElementsCommand(data, offset,
+                path -> selfPath == null || !selfPath.equals(path)));
+    }
+
+    /** Tells the user which copied nodes a paste left out because this graph cannot take them. */
+    public void notifyPasteSkipped(List<Component> skipped) {
+        var names = skipped.stream().map(Component::getString).distinct().collect(Collectors.joining(", "));
+        Dialog.showNotification(Component.translatable("graph.paste.skipped", skipped.size(), names).getString(), 5)
+                .show(this);
     }
 
     public void duplicateSelectedElements() {
