@@ -103,41 +103,63 @@ public class GradientColor implements ValueIOSerializable {
     }
 
     public Vector3f getRGB(float t) {
+        return getRGB(t, new Vector3f());
+    }
+
+    public Vector3f getRGB(float t, Vector3f dest) {
         if (rgbP.isEmpty()) {
-            return new Vector3f(1, 1, 1); // broken/empty gradient data must degrade, not crash the tick
+            return dest.set(1, 1, 1); // broken/empty gradient data must degrade, not crash the tick
         }
-        var value = new Vector3f(rgbP.getFirst().y(), rgbP.getFirst().z(), rgbP.getFirst().w());
-        var found = t < rgbP.getFirst().x();
-        if (!found) {
-            for (int i = 0; i < rgbP.size() - 1; i++) {
-                var s = rgbP.get(i);
-                var e = rgbP.get(i + 1);
-                if (t >= s.x() && t <= e.x()) {
-                    value = new Vector3f(
-                            s.y() * (e.x() - t) / (e.x() - s.x()) + e.y() * (t - s.x()) / (e.x() - s.x()),
-                            s.z() * (e.x() - t) / (e.x() - s.x()) + e.z() * (t - s.x()) / (e.x() - s.x()),
-                            s.w() * (e.x() - t) / (e.x() - s.x()) + e.w() * (t - s.x()) / (e.x() - s.x())
-                    );
-                    found = true;
-                    break;
-                }
-            }
+        int i = rgbSegment(t);
+        if (i < 0) {
+            var key = i == BEFORE ? rgbP.getFirst() : rgbP.getLast();
+            return dest.set(key.y(), key.z(), key.w());
         }
-        if (!found) {
-            value = new Vector3f(rgbP.getLast().y(), rgbP.getLast().z(), rgbP.getLast().w());
-        }
-        return value;
+        var s = rgbP.get(i);
+        var e = rgbP.get(i + 1);
+        return dest.set(lerp(s.x(), s.y(), e.x(), e.y(), t), lerp(s.x(), s.z(), e.x(), e.z(), t), lerp(s.x(), s.w(), e.x(), e.w(), t));
     }
 
     public int getColor(float t) {
-        var alpha = getAlpha(t);
-        var rgb = getRGB(t);
-        return ColorUtils.color(alpha, rgb.x, rgb.y, rgb.z);
+        return rgbColor(getAlpha(t), t);
     }
 
     public int getRGBColor(float t) {
-        var rgb = getRGB(t);
-        return ColorUtils.color(1, rgb.x, rgb.y, rgb.z);
+        return rgbColor(1, t);
+    }
+
+    private static final int BEFORE = -1, AFTER = -2;
+
+    /** The rgb key starting the segment {@code t} is in, or {@link #BEFORE} / {@link #AFTER} the keys. */
+    private int rgbSegment(float t) {
+        if (t < rgbP.getFirst().x()) {
+            return BEFORE;
+        }
+        for (int i = 0; i < rgbP.size() - 1; i++) {
+            if (t >= rgbP.get(i).x() && t <= rgbP.get(i + 1).x()) {
+                return i;
+            }
+        }
+        return AFTER;
+    }
+
+    private int rgbColor(float alpha, float t) {
+        if (rgbP.isEmpty()) {
+            return ColorUtils.color(alpha, 1, 1, 1);
+        }
+        int i = rgbSegment(t);
+        if (i < 0) {
+            var key = i == BEFORE ? rgbP.getFirst() : rgbP.getLast();
+            return ColorUtils.color(alpha, key.y(), key.z(), key.w());
+        }
+        var s = rgbP.get(i);
+        var e = rgbP.get(i + 1);
+        return ColorUtils.color(alpha, lerp(s.x(), s.y(), e.x(), e.y(), t), lerp(s.x(), s.z(), e.x(), e.z(), t),
+                lerp(s.x(), s.w(), e.x(), e.w(), t));
+    }
+
+    private static float lerp(float startT, float start, float endT, float end, float t) {
+        return start * (endT - t) / (endT - startT) + end * (t - startT) / (endT - startT);
     }
 
     public int addAlpha(float t, float value) {

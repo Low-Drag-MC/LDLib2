@@ -366,7 +366,7 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
                     layout.height(9);
                 }).style(style -> style.backgroundTexture(getType().getIcon())),
                 new Label().textStyle(textStyle -> textStyle.textAlignVertical(Vertical.CENTER).textWrap(TextWrap.HOVER_ROLL))
-                        .setText(getName())
+                        .setText(getDisplayName())
                         .layout(layout -> layout.flex(1))
                         .setOverflowVisible(false),
                 new Button().buttonStyle(style -> {

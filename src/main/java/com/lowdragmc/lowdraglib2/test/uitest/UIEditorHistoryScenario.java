@@ -6,11 +6,13 @@ import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.UITemplate;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Menu;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Tab;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TabView;
 import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
+import com.lowdragmc.lowdraglib2.uitest.ElementBounds;
 import com.lowdragmc.lowdraglib2.uitest.input.Keys;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
@@ -21,6 +23,7 @@ import org.jetbrains.annotations.Nullable;
 import com.mojang.blaze3d.platform.InputConstants;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * Undo / redo in the UI editor covers the hierarchy's structural edits, and keeps element identity across
@@ -180,7 +183,41 @@ public class UIEditorHistoryScenario implements UIScenario {
                                 tabs(ctx).getTabContents().get(ctx.<Tab>get(PASTED_TAB)) == ctx.get(PASTED_CONTENT)
                                         && ctx.<UIElement>get(PASTED_CONTENT).getParent() == tabs(ctx).tabContentContainer))
 
+                .group("with nothing selected, paste is offered and lands in the root", g -> g
+                        .step("copy the panel's first child, then clear the selection", ctx -> {
+                            var first = panel(ctx).getChildren().getFirst();
+                            ctx.put(PASTED, first.getId());
+                            view(ctx).focusElement(first);
+                            view(ctx).hierarchy.copySelected();
+                            view(ctx).hierarchy.treeList.setSelected(Set.of(), true);
+                        })
+                        .step("right-click below the tree", ctx -> {
+                            var bounds = ElementBounds.of(view(ctx).hierarchy);
+                            var x = bounds.centerX();
+                            var y = bounds.bottom() - 3;
+                            ctx.input().moveTo(x, y);
+                            ctx.input().mouseDown(x, y, Keys.MOUSE_RIGHT);
+                            ctx.input().mouseUp(x, y, Keys.MOUSE_RIGHT);
+                        })
+                        .check("the menu offers Paste", ctx -> view(ctx).hierarchy.treeList.getSelected().isEmpty()
+                                && ContextMenus.leaves(hierarchyMenu(ctx), "ldlib.gui.editor.menu.paste").size() == 1)
+                        .step("pick Paste", ctx -> ContextMenus.click(ctx,
+                                ContextMenus.leaves(hierarchyMenu(ctx), "ldlib.gui.editor.menu.paste").getFirst()))
+                        .checkEquals("the root gained a child", 3, ctx -> rootIds(ctx).size())
+                        .check("a copy of what was copied", ctx -> ctx.<String>get(PASTED).equals(rootIds(ctx).getLast()))
+                        .step("focus the editor", ctx -> view(ctx).focus())
+                        .key(InputConstants.KEY_Z, Keys.MOD_CONTROL)
+                        .checkEquals("undo takes it out", 2, ctx -> rootIds(ctx).size()))
+
                 .closeScreen();
+    }
+
+    private static UIElement hierarchyMenu(TestContext ctx) {
+        return ctx.query().type(Menu.class).one().element();
+    }
+
+    private static List<String> rootIds(TestContext ctx) {
+        return view(ctx).getCurrentUI().rootElement.getChildren().stream().map(UIElement::getId).toList();
     }
 
     private static ModularUI buildUI(TestContext ctx) {

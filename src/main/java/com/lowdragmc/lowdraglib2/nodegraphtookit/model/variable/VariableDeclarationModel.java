@@ -27,6 +27,8 @@ public class VariableDeclarationModel extends VariableDeclarationModelBase {
     protected boolean isShowOnInspectorOnly = false;
     protected Tooltips tooltips = Tooltips.empty();
     @Persisted @Getter
+    protected String description = "";
+    @Persisted @Getter
     protected ModifierFlags modifiers = ModifierFlags.NONE;
     @Persisted @Getter
     protected VariableFlags variableFlags = VariableFlags.NONE;
@@ -166,9 +168,13 @@ public class VariableDeclarationModel extends VariableDeclarationModelBase {
         return Tooltips.of(name);
     }
 
+    /**
+     * The description's lines, then the tooltips set in code.
+     */
     @Override
     public Tooltips getCustomTooltips() {
-        return tooltips;
+        if (description.isBlank()) return tooltips;
+        return Tooltips.of(description.strip().lines().map(Component::literal).toArray(Component[]::new)).merge(tooltips);
     }
 
     @Override
@@ -177,6 +183,19 @@ public class VariableDeclarationModel extends VariableDeclarationModelBase {
         this.tooltips = tooltips;
         if (graphModel != null) {
             graphModel.getCurrentGraphChangeDescription().addChangedModel(this, ChangeHint.STYLE);
+            for (var ref : graphModel.findReferencesInGraph(VariableNodeModel.class, this)) {
+                graphModel.getCurrentGraphChangeDescription().addChangedModel(ref, ChangeHint.STYLE);
+            }
+        }
+    }
+
+    @Override
+    public void setDescription(String description) {
+        if (this.description.equals(description)) return;
+        this.description = description;
+        if (graphModel != null) {
+            graphModel.getCurrentGraphChangeDescription().addChangedModel(this, ChangeHint.DATA);
+            // the variable's nodes show it on hover
             for (var ref : graphModel.findReferencesInGraph(VariableNodeModel.class, this)) {
                 graphModel.getCurrentGraphChangeDescription().addChangedModel(ref, ChangeHint.STYLE);
             }

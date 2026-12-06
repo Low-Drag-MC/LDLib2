@@ -154,7 +154,7 @@ public class NodeTitleElement extends ModelElement {
             Style.importantPipeline(nodeIcon.getLayout(), layout -> layout.display(icon != null && icon != IGuiTexture.EMPTY ? TaffyDisplay.FLEX : TaffyDisplay.NONE));
             Style.importantPipeline(nodeIcon.getStyle(), style -> style.background(icon));
             // tooltip
-            Style.importantPipeline(nodeTittle.getStyle(), style -> style.tooltips(nodeModel.getTooltip()));
+            Style.importantPipeline(nodeTittle.getStyle(), style -> style.tooltips(nodeModel.getTitleTooltips()));
         }
         updateLineColorFromModel(visitor);
     }
