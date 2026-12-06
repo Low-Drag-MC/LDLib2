@@ -54,7 +54,7 @@ public final class StyleEngine {
             var rules = stylesheet.calculateValues(element);
             if (!rules.isEmpty()) {
                 elementStyleRules.computeIfAbsent(element, e -> new ConcurrentHashMap<>()).put(stylesheet, rules);
-                element.addStyleRules(rules);
+                element.addStyleRules(rules, stylesheet.getOrigin());
             }
         }
     }
@@ -64,7 +64,7 @@ public final class StyleEngine {
         for (var entry : elementStyleRules.entrySet()) {
             var rules = entry.getValue().remove(sheet);
             if (rules != null) {
-                entry.getKey().removeStyleRules(rules);
+                entry.getKey().removeStyleRules(rules, sheet.getOrigin());
             }
         }
     }
@@ -113,7 +113,7 @@ public final class StyleEngine {
             var rules = stylesheet.calculateValues(element);
             if (!rules.isEmpty()) {
                 elementStyleRules.computeIfAbsent(element, e -> new ConcurrentHashMap<>()).put(stylesheet, rules);
-                element.addStyleRules(rules);
+                element.addStyleRules(rules, stylesheet.getOrigin());
             }
         }
         // Apply local stylesheets from ancestors (including self)
@@ -130,7 +130,7 @@ public final class StyleEngine {
                 var rules = sheet.calculateValues(element);
                 if (!rules.isEmpty()) {
                     elementStyleRules.computeIfAbsent(element, e -> new ConcurrentHashMap<>()).put(sheet, rules);
-                    element.addStyleRules(rules);
+                    element.addStyleRules(rules, sheet.getOrigin());
                 }
             }
             ancestor = ancestor.getParent();
@@ -146,7 +146,7 @@ public final class StyleEngine {
             var rules = stylesheet.calculateValues(element);
             if (!rules.isEmpty()) {
                 elementStyleRules.computeIfAbsent(element, e -> new ConcurrentHashMap<>()).put(stylesheet, rules);
-                element.addStyleRules(rules);
+                element.addStyleRules(rules, stylesheet.getOrigin());
             }
         });
     }
@@ -160,7 +160,7 @@ public final class StyleEngine {
             if (rulesMap != null) {
                 var rules = rulesMap.remove(stylesheet);
                 if (rules != null) {
-                    element.removeStyleRules(rules);
+                    element.removeStyleRules(rules, stylesheet.getOrigin());
                     if (rulesMap.isEmpty()) {
                         elementStyleRules.remove(element);
                     }
@@ -198,28 +198,15 @@ public final class StyleEngine {
 
     private void updateElementStyle(UIElement element) {
         if (element.getModularUI() != modularUI) return;
-        // 1. cache old for comparison
-        List<StyleRule> oldRules = new ArrayList<>();
-        var currentRulesMap = elementStyleRules.get(element);
-        if (currentRulesMap != null) {
-            for (List<StyleRule> rules : currentRulesMap.values()) {
-                oldRules.addAll(rules);
-            }
-        }
+        var oldRulesMap = elementStyleRules.getOrDefault(element, Map.of());
 
-        // 2. calculate new style rules
         Map<Stylesheet, List<StyleRule>> newRulesMap = new HashMap<>();
-        List<StyleRule> newRules = new ArrayList<>();
-
-        // Global stylesheets
         for (var stylesheet : globalSheets) {
             var rules = stylesheet.calculateValues(element);
             if (!rules.isEmpty()) {
                 newRulesMap.put(stylesheet, rules);
-                newRules.addAll(rules);
             }
         }
-
         // Local stylesheets from ancestors (including self)
         var ancestor = element;
         while (ancestor != null) {
@@ -227,35 +214,21 @@ public final class StyleEngine {
                 var rules = sheet.calculateValues(element);
                 if (!rules.isEmpty()) {
                     newRulesMap.put(sheet, rules);
-                    newRules.addAll(rules);
                 }
             }
             ancestor = ancestor.getParent();
         }
 
-        // 3. compare old and new rules
-        boolean rulesChanged = !oldRules.equals(newRules);
+        // compared per sheet, since a sheet's origin decides the layer its rules are applied at
+        if (oldRulesMap.equals(newRulesMap)) return;
 
-        if (rulesChanged) {
-            // A. clear old rules
-            if (!oldRules.isEmpty()) {
-                element.removeStyleRules(oldRules);
-            }
-
-            // B. update rules map
-            if (newRulesMap.isEmpty()) {
-                elementStyleRules.remove(element);
-            } else {
-                elementStyleRules.put(element, new ConcurrentHashMap<>(newRulesMap));
-            }
-
-            // C. apply new rules
-            if (!newRules.isEmpty()) {
-                element.addStyleRules(newRules);
-                enqueue(element.getStyleBag());
-            }
-        } else {
-            // ok, nothing changes
+        oldRulesMap.forEach((sheet, rules) -> element.removeStyleRules(rules, sheet.getOrigin()));
+        if (newRulesMap.isEmpty()) {
+            elementStyleRules.remove(element);
+            return;
         }
+        elementStyleRules.put(element, new ConcurrentHashMap<>(newRulesMap));
+        newRulesMap.forEach((sheet, rules) -> element.addStyleRules(rules, sheet.getOrigin()));
+        enqueue(element.getStyleBag());
     }
 }

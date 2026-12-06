@@ -10,13 +10,16 @@ import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.math.ITransform;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
+import com.lowdragmc.lowdraglib2.uitest.ElementBounds;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.lowdraglib2.uitest.input.Keys;
 import org.joml.Vector3f;
+import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -43,6 +46,7 @@ public class GizmoTranslateScenario implements UIScenario {
 
     private static final String EDITOR = "gizmo_editor";
     private static final String START_POSITION = "gizmo_start_position";
+    private static final String DRAG_EVENTS = "gizmo_drag_events";
 
     /** As in the other gizmo scenarios: an angle where none of the three axes is anywhere near edge-on. */
     private static final float CAMERA_YAW = 35;
@@ -52,6 +56,8 @@ public class GizmoTranslateScenario implements UIScenario {
     private static final float DRAG_DISTANCE = 0.5f;
     /** Tolerance on a drag, in gizmo units, so it does not depend on how big the gizmo happens to be. */
     private static final float TOLERANCE = 0.1f;
+    /** A snap increment, in gizmo units, that {@link #DRAG_DISTANCE} rounds well away from. */
+    private static final float SNAP = 0.8f;
 
     /**
      * The scene renders {@code lastHit} <em>after</em> it has already called back into the gizmo, so a
@@ -97,6 +103,10 @@ public class GizmoTranslateScenario implements UIScenario {
                     // GLOBAL keeps the handles on the world axes, so a point computed for the X arrow is
                     // still on the X arrow after an earlier step moved the target
                     sceneEditor.getTransformGizmo().setSpace(TransformGizmo.Space.GLOBAL);
+                    var events = new ArrayList<String>();
+                    sceneEditor.getTransformGizmo().setOnDragStart(() -> events.add("start"));
+                    sceneEditor.getTransformGizmo().setOnDragEnd(cancelled -> events.add(cancelled ? "cancel" : "end"));
+                    ctx.put(DRAG_EVENTS, events);
                     ctx.put(EDITOR, sceneEditor);
                     return new ModularUI(UI.of(root), ctx.player());
                 })
@@ -121,17 +131,20 @@ public class GizmoTranslateScenario implements UIScenario {
 
                         .step("press on the X arrow", ctx -> {
                             rememberPosition(ctx);
+                            events(ctx).clear();
                             press(ctx, axisPoint(ctx, 0, TransformGizmo.AXIS_LENGTH));
                         })
                         .frames(2)
                         .check("the X arrow is being dragged",
                                 ctx -> gizmo(ctx).getDragHandle() == TransformGizmo.Handle.AXIS_X)
+                        .check("the drag start was reported", ctx -> events(ctx).equals(List.of("start")))
                         .step("drag it out along X", ctx ->
                                 drag(ctx, axisPoint(ctx, 0, TransformGizmo.AXIS_LENGTH + DRAG_DISTANCE)))
                         .frames(2)
                         .step("release", ctx ->
                                 release(ctx, axisPoint(ctx, 0, TransformGizmo.AXIS_LENGTH + DRAG_DISTANCE)))
                         .check("the drag ended", ctx -> gizmo(ctx).getDragHandle() == null)
+                        .check("and was reported as kept", ctx -> events(ctx).equals(List.of("start", "end")))
                         .check("the target moved along X only, by what was dragged", ctx ->
                                 movedBy(ctx, new Vector3f(DRAG_DISTANCE, 0, 0)))
                         .step("put the target back", ctx -> restorePosition(ctx)))
@@ -141,6 +154,7 @@ public class GizmoTranslateScenario implements UIScenario {
                         .frames(HOVER_FRAMES)
                         .step("press on the X arrow", ctx -> {
                             rememberPosition(ctx);
+                            events(ctx).clear();
                             press(ctx, axisPoint(ctx, 0, TransformGizmo.AXIS_LENGTH));
                         })
                         .frames(2)
@@ -154,6 +168,7 @@ public class GizmoTranslateScenario implements UIScenario {
                         })
                         .check("the drag ended", ctx -> gizmo(ctx).getDragHandle() == null)
                         .check("the target is back where the drag found it", ctx -> movedBy(ctx, new Vector3f()))
+                        .check("the drag was reported as cancelled", ctx -> events(ctx).equals(List.of("start", "cancel")))
                         .check("the camera did not start flying", ctx -> !editor(ctx).isCameraMoving())
                         .step("release both buttons", ctx -> {
                             var screen = SceneAiming.require(editor(ctx).scene, position(ctx));
@@ -161,7 +176,62 @@ public class GizmoTranslateScenario implements UIScenario {
                             ctx.input().mouseUp(screen.x, screen.y, Keys.MOUSE_LEFT);
                         })
                         .frames(2)
-                        .check("letting go afterwards changes nothing", ctx -> movedBy(ctx, new Vector3f())))
+                        .check("letting go afterwards changes nothing", ctx -> movedBy(ctx, new Vector3f()))
+                        .check("nor reports a second end", ctx -> events(ctx).equals(List.of("start", "cancel"))))
+
+                .group("holding ctrl snaps the move to the increment", g -> g
+                        .step("set an increment the drag does not land on", ctx ->
+                                gizmo(ctx).setSnapTranslate(SNAP * gizmo(ctx).getGizmoScale()))
+                        .step("hover the X arrow", ctx -> moveTo(ctx, axisPoint(ctx, 0, TransformGizmo.AXIS_LENGTH)))
+                        .frames(HOVER_FRAMES)
+                        .step("press on the X arrow", ctx -> {
+                            rememberPosition(ctx);
+                            press(ctx, axisPoint(ctx, 0, TransformGizmo.AXIS_LENGTH));
+                        })
+                        .frames(2)
+                        .step("hold ctrl and drag it out along X", ctx -> {
+                            ctx.input().keyDown(GLFW.GLFW_KEY_LEFT_CONTROL, Keys.MOD_CONTROL);
+                            drag(ctx, axisPoint(ctx, 0, TransformGizmo.AXIS_LENGTH + DRAG_DISTANCE));
+                        })
+                        .frames(2)
+                        .check("the target moved one increment, not what was dragged", ctx ->
+                                movedBy(ctx, new Vector3f(SNAP, 0, 0)))
+                        .step("let go of ctrl", ctx -> ctx.input().keyUp(GLFW.GLFW_KEY_LEFT_CONTROL, 0))
+                        .frames(2)
+                        .check("without it the target follows the cursor again", ctx ->
+                                movedBy(ctx, new Vector3f(DRAG_DISTANCE, 0, 0)))
+                        .step("release", ctx -> release(ctx, position(ctx)))
+                        .check("the drag ended", ctx -> gizmo(ctx).getDragHandle() == null)
+                        .step("put the target and the increment back", ctx -> {
+                            restorePosition(ctx);
+                            gizmo(ctx).setSnapTranslate(0.25f);
+                        }))
+
+                .group("letting go outside the scene editor ends the drag", g -> g
+                        .step("hover the X arrow", ctx -> moveTo(ctx, axisPoint(ctx, 0, TransformGizmo.AXIS_LENGTH)))
+                        .frames(HOVER_FRAMES)
+                        .step("press on the X arrow", ctx -> {
+                            rememberPosition(ctx);
+                            events(ctx).clear();
+                            press(ctx, axisPoint(ctx, 0, TransformGizmo.AXIS_LENGTH));
+                        })
+                        .frames(2)
+                        .step("drag it out along X", ctx ->
+                                drag(ctx, axisPoint(ctx, 0, TransformGizmo.AXIS_LENGTH + DRAG_DISTANCE)))
+                        .frames(2)
+                        .check("the target moved", ctx -> movedBy(ctx, new Vector3f(DRAG_DISTANCE, 0, 0)))
+                        .step("drag off the editor and let go there", ctx -> {
+                            var editor = ElementBounds.of(editor(ctx));
+                            var x = editor.right() + 20;
+                            var y = editor.centerY();
+                            ctx.require("there is screen to the right of the editor", x < ctx.requireUI().getScreenWidth());
+                            ctx.input().dragTo(x, y, Keys.MOUSE_LEFT);
+                            ctx.input().mouseUp(x, y, Keys.MOUSE_LEFT);
+                        })
+                        .frames(2)
+                        .check("the drag ended", ctx -> gizmo(ctx).getDragHandle() == null)
+                        .check("and was reported once, as kept", ctx -> events(ctx).equals(List.of("start", "end")))
+                        .step("put the target back", ctx -> restorePosition(ctx)))
 
                 .group("a planar square", g -> g
                         .step("hover the square in the YZ plane", ctx -> moveTo(ctx, planePoint(ctx, 0)))
@@ -224,6 +294,15 @@ public class GizmoTranslateScenario implements UIScenario {
                 .frames(HOVER_FRAMES)
                 .screenshot("01_translate_gizmo")
 
+                .group("an animated camera turn ends where it was sent", g -> g
+                        .step("turn the camera over a few ticks", ctx ->
+                                editor(ctx).scene.setCameraYawAndPitchAnima(CAMERA_YAW + 45, CAMERA_PITCH - 20, 4))
+                        .waitUntil("the camera arrives at the yaw and pitch it was given", ctx -> {
+                            var scene = editor(ctx).scene;
+                            return Math.abs(scene.getRotationYaw() - (CAMERA_YAW + 45)) < 0.01f
+                                    && Math.abs(scene.getRotationPitch() - (CAMERA_PITCH - 20)) < 0.01f;
+                        }))
+
                 .closeScreen();
     }
 
@@ -245,6 +324,10 @@ public class GizmoTranslateScenario implements UIScenario {
 
     private static Vector3f position(TestContext ctx) {
         return target(ctx).position();
+    }
+
+    private static List<String> events(TestContext ctx) {
+        return ctx.get(DRAG_EVENTS);
     }
 
     private static void rememberPosition(TestContext ctx) {

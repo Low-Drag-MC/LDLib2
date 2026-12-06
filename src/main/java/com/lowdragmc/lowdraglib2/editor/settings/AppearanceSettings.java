@@ -1,17 +1,20 @@
 package com.lowdragmc.lowdraglib2.editor.settings;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
+import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigRL;
 import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigSearch;
 import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
+import com.lowdragmc.lowdraglib2.configurator.annotation.DefaultValue;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.configurator.ui.SearchComponentConfigurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.SelectorConfigurator;
 import com.lowdragmc.lowdraglib2.editor.ui.Editor;
+import com.lowdragmc.lowdraglib2.gui.LDLibFonts;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
-import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEventListener;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.OffscreenSurface;
+import com.lowdragmc.lowdraglib2.gui.ui.style.StyleOrigin;
 import com.lowdragmc.lowdraglib2.gui.ui.style.Stylesheet;
 import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
 import com.lowdragmc.lowdraglib2.gui.ui.window.WindowBounds;
@@ -31,7 +34,10 @@ import org.jetbrains.annotations.Nullable;
 import javax.annotation.Nonnull;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.WeakHashMap;
 
 public class AppearanceSettings implements Settings {
     public static final Identifier ID = LDLib2.id("appearance");
@@ -41,6 +47,16 @@ public class AppearanceSettings implements Settings {
     @ConfigSearch(searchConfiguratorMethod = "searchStyles")
     @Getter @Setter
     private Identifier stylesheet = StylesheetManager.ORE_MERGED;
+    /** Draws the editor's text in {@link #font} over the theme's fonts; fonts set from code still win. */
+    @Configurable(name = "settings.ldlib2.appearance.customFont",
+            tips = "settings.ldlib2.appearance.customFont.tips")
+    @Getter @Setter
+    private boolean customFont = false;
+    @Configurable(name = "settings.ldlib2.appearance.font")
+    @ConfigRL(ConfigRL.Type.FONT)
+    @DefaultValue(stringValue = "ldlib2:jetbrains_mono_bold")
+    @Getter @Setter
+    private Identifier font = LDLibFonts.JETBRAINS_MONO_BOLD;
     @Persisted(key = "windowSize")
     @Getter @Setter
     private int screenScale = -1;
@@ -63,14 +79,31 @@ public class AppearanceSettings implements Settings {
     @Persisted(key = "editorWindowHeight")
     private int editorWindowHeight;
 
+    /**
+     * What each editor's appearance last put on its UI. Per editor, not per instance: reading the
+     * settings back, as Cancel does, replaces the instance while the old one's sheets stay applied.
+     */
+    private static final Map<Editor, AppliedSheets> APPLIED = new WeakHashMap<>();
+    private static final UIEventListener ON_MUI_CHANGED = event -> {
+        if (event.currentElement instanceof Editor editor) {
+            of(editor).ifPresent(settings -> settings.applyStylesheets(editor));
+        }
+    };
+
+    private static final class AppliedSheets {
+        @Nullable
+        private WeakReference<ModularUI> modularUI;
+        @Nullable
+        private Stylesheet theme;
+        @Nullable
+        private Stylesheet font;
+        @Nullable
+        private Identifier fontId;
+    }
+
     // runtime
     @Nullable
-    private Stylesheet currentStylesheet;
-    @Nullable
-    private WeakReference<ModularUI> appliedModularUI;
-    @Nullable
     private WeakReference<Editor> appliedEditor;
-    private final UIEventListener onMuiChangedListener = this::onModularUIChanged;
 
     /** The appearance settings of an editor, or empty when it has none registered. */
     public static Optional<AppearanceSettings> of(Editor editor) {
@@ -104,12 +137,17 @@ public class AppearanceSettings implements Settings {
     }
 
     @Override
+    public void onLoaded(Editor editor) {
+        appliedEditor = new WeakReference<>(editor);
+    }
+
+    @Override
     public void onApply(Editor editor) {
-        if (!editor.hasEventListener(UIEvents.MUI_CHANGED, onMuiChangedListener)) {
-            editor.addEventListener(UIEvents.MUI_CHANGED, onMuiChangedListener);
+        if (!editor.hasEventListener(UIEvents.MUI_CHANGED, ON_MUI_CHANGED)) {
+            editor.addEventListener(UIEvents.MUI_CHANGED, ON_MUI_CHANGED);
         }
         appliedEditor = new WeakReference<>(editor);
-        applyStylesheet(editor);
+        applyStylesheets(editor);
         applyPreferredHost(editor);
         applyScreenScale(editor);
     }
@@ -156,36 +194,36 @@ public class AppearanceSettings implements Settings {
         }
     }
 
-    private void onModularUIChanged(UIEvent event) {
-        if (event.currentElement instanceof Editor editor) {
-            applyStylesheet(editor);
-        }
-    }
-
-    private void applyStylesheet(Editor editor) {
-        var stylesheet = StylesheetManager.INSTANCE.getStylesheet(this.stylesheet);
-        if (stylesheet == null) {
-            return;
-        }
+    /** Puts the theme and the font preference on the UI the editor is in now, taking them off the previous one. */
+    private void applyStylesheets(Editor editor) {
+        var applied = APPLIED.computeIfAbsent(editor, e -> new AppliedSheets());
+        // a theme that has gone missing, say with its resource pack, leaves the current one in place
+        var theme = Optional.ofNullable(StylesheetManager.INSTANCE.getStylesheet(stylesheet)).orElse(applied.theme);
+        var fontId = customFont && Minecraft.getInstance().fontManager.fontSets.containsKey(font) ? font : null;
+        var fontSheet = Objects.equals(fontId, applied.fontId) ? applied.font : fontId == null ? null : createFontSheet(fontId);
 
         var mui = editor.getModularUI();
-        if (mui == null) {
-            appliedModularUI = null;
-            currentStylesheet = stylesheet;
-            return;
+        var previousMui = applied.modularUI == null ? null : applied.modularUI.get();
+        var moved = previousMui != mui;
+        if (previousMui != null) {
+            var engine = previousMui.getStyleEngine();
+            if (applied.theme != null && (moved || applied.theme != theme)) engine.removeStylesheet(applied.theme);
+            if (applied.font != null && (moved || applied.font != fontSheet)) engine.removeStylesheet(applied.font);
         }
+        if (mui != null) {
+            var engine = mui.getStyleEngine();
+            if (theme != null && (moved || applied.theme != theme)) engine.addStylesheet(theme);
+            if (fontSheet != null && (moved || applied.font != fontSheet)) engine.addStylesheet(fontSheet);
+        }
+        applied.modularUI = mui == null ? null : new WeakReference<>(mui);
+        applied.theme = theme;
+        applied.font = fontSheet;
+        applied.fontId = fontId;
+    }
 
-        var previousMui = appliedModularUI == null ? null : appliedModularUI.get();
-        if (previousMui == mui && currentStylesheet == stylesheet) {
-            return;
-        }
-
-        if (previousMui != null && currentStylesheet != null) {
-            previousMui.getStyleEngine().removeStylesheet(currentStylesheet);
-        }
-        mui.getStyleEngine().addStylesheet(stylesheet);
-        appliedModularUI = new WeakReference<>(mui);
-        currentStylesheet = stylesheet;
+    private static Stylesheet createFontSheet(Identifier fontId) {
+        var sheet = Stylesheet.parse("*:not(code-editor) { font: " + fontId + "; }");
+        return new Stylesheet(sheet.rules, StyleOrigin.USER);
     }
 
     private SearchComponentConfigurator.ISearchConfigurator<Identifier> searchStyles() {

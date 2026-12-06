@@ -150,6 +150,7 @@ public class SceneEditor extends UIElement implements IScene {
         addEventListener(UIEvents.MOUSE_DOWN, this::onMouseDown, true);
         addEventListener(UIEvents.MOUSE_UP, this::onMouseUp, true);
         addEventListener(UIEvents.DRAG_SOURCE_UPDATE, this::onMouseDrag);
+        addEventListener(UIEvents.DRAG_END, this::onDragEnd);
         addEventListener(UIEvents.MOUSE_WHEEL, this::onMouseWheel, true);
     }
 
@@ -443,6 +444,29 @@ public class SceneEditor extends UIElement implements IScene {
             });
         } else if (event.button == 1 && event.target == scene) {
             isCameraMoving = false;
+        }
+    }
+
+    protected void onDragEnd(UIEvent event) {
+        if (event.target == this) {
+            if (event.dragHandler.getDraggingObject() == SCENE_OBJECT_DRAGGING) {
+                if (event.relatedTarget != scene) {
+                    getMouseRay().ifPresent(ray -> {
+                        for (ISceneObject sceneObject : sceneObjects.values()) {
+                            sceneObject.executeAll(so -> {
+                                if (so instanceof ISceneInteractable sceneInteractable) {
+                                    sceneInteractable.onMouseRelease(ray);
+                                }
+                            });
+                        }
+                    });
+                }
+                if (transformGizmo.isDragging()) {
+                    transformGizmo.finishDrag();
+                }
+            } else if (event.dragHandler.getDraggingObject() == CAMERA_MOVING) {
+                isCameraMoving = false;
+            }
         }
     }
 

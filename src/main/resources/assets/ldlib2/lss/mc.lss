@@ -529,6 +529,11 @@ ToggleSelectorConfigurator toggle {
   padding-all: 5;
   gap-all: 4;
 }
+
+.__item-library_description-zoom-bar__ {
+  background: built-in(ui-mc:RECT);
+  padding-all: 3;
+}
 // keymap
 .__keymap_chord__ {
   background: built-in(ui-mc:RECT_5);

@@ -5,6 +5,7 @@ import com.lowdragmc.lowdraglib2.configurator.accessors.EnumAccessor;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorSelectorConfigurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.StringConfigurator;
+import com.lowdragmc.lowdraglib2.configurator.ui.TextAreaConfigurator;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.TextTexture;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.variable.VariableKind;
@@ -22,7 +23,7 @@ import java.util.List;
 
 /**
  * Builds the variable-declaration configurator group (name, default value, internal/external
- * subgraph use) for a {@link VariableDeclarationModelBase}. Shared by the Blackboard variable
+ * subgraph use, description) for a {@link VariableDeclarationModelBase}. Shared by the Blackboard variable
  * property panel and the on-canvas variable node inspector so both edit variables identically.
  */
 public final class VariableDeclarationConfigurableHelper {
@@ -69,7 +70,12 @@ public final class VariableDeclarationConfigurableHelper {
                         }
                     }
             );
-            group.addConfigurators(rename, defaultValue, subGraphConfigurator);
+            var description = new ConfiguratorGroup("graph.variable_description", true);
+            description.addConfigurator(new TextAreaConfigurator("",
+                    () -> model.getDescription().split("\n", -1),
+                    lines -> model.setDescription(String.join("\n", lines)),
+                    new String[]{""}, true));
+            group.addConfigurators(rename, defaultValue, subGraphConfigurator, description);
         });
     }
 

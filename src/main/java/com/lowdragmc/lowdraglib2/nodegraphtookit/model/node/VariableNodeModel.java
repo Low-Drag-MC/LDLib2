@@ -1,5 +1,6 @@
 package com.lowdragmc.lowdraglib2.nodegraphtookit.model.node;
 
+import com.lowdragmc.lowdraglib2.gui.ui.data.Tooltips;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.port.PortDirection;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
@@ -104,6 +105,15 @@ public class VariableNodeModel extends NodeModel implements ISingleInputPortNode
 
     public VariableDeclarationModelBase getVariableDeclarationModel() {
         return (VariableDeclarationModelBase) getDeclarationModel();
+    }
+
+    /**
+     * The variable's name, then its description.
+     */
+    @Override
+    public Tooltips getTitleTooltips() {
+        var variable = getVariableDeclarationModel();
+        return variable == null ? super.getTitleTooltips() : super.getTitleTooltips().merge(variable.getCustomTooltips());
     }
 
     public void setVariableDeclarationModel(VariableDeclarationModelBase declarationModel) {

@@ -591,6 +591,11 @@ ToggleSelectorConfigurator .__toggle_button__ {
   gap-all: 4;
 }
 
+.__item-library_description-zoom-bar__ {
+  background: sdf(#dd2c2c34, 4, 1, #7f8084);
+  padding-all: 2;
+}
+
 
 // keymap
 .__keymap_chord__ {

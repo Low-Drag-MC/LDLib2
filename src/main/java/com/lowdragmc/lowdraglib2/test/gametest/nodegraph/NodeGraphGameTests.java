@@ -42,6 +42,7 @@ public final class NodeGraphGameTests {
         GraphCrossTypeSubgraphTest.registerFunctions();
         GraphNodePreviewTest.registerFunctions();
         GraphWireReroutePointTest.registerFunctions();
+        GraphVariableDescriptionGameTest.registerFunctions();
         TEST_FUNCTIONS.register(eventBus);
         eventBus.addListener(NodeGraphGameTests::registerGameTests);
     }
@@ -87,6 +88,7 @@ public final class NodeGraphGameTests {
         GraphCrossTypeSubgraphTest.register(event, environment);
         GraphNodePreviewTest.register(event, environment);
         GraphWireReroutePointTest.register(event, environment);
+        GraphVariableDescriptionGameTest.register(event, environment);
     }
 
     static void registerFunctionTest(
