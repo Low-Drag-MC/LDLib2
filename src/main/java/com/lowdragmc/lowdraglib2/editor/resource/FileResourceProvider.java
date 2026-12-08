@@ -61,7 +61,15 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
 
         @Override
         public <K> void onCreateCustom(ResourceContainer<K> container) {
-            Dialog.showFileDialog("ldlib.gui.resource.add_provider", LDLib2.getAssetsDir(), true, file -> true, result -> {
+            // the assets folder, and beside it each mount's folder under its namespace
+            var roots = new LinkedHashMap<File, String>();
+            var assets = LDLib2.getAssetsDir();
+            roots.put(assets, assets.getName());
+            for (var mount : AssetMounts.all()) {
+                roots.putIfAbsent(mount.getDirectory(), mount.getNamespace());
+            }
+            Dialog.showFileDialog("ldlib.gui.resource.add_provider", List.copyOf(roots.keySet()), roots::get, true,
+                    null, file -> true, Dialog.FileFeature.ALL, result -> {
                 if (result.isFile()) {
                     result = result.getParentFile();
                 }
@@ -510,9 +518,10 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
         File location;
         if (nbt.contains("_version") && nbt.getInt("_version") >= 1) {
             // canonical "./..." or legacy relative-to-gamedir (no "./") — resolve both against the game
-            // dir (an absolute string resolves to itself, so external custom providers still work)
+            // dir (an absolute string resolves to itself, so external custom providers still work). Through the
+            // mounts: a mounted folder is saved as its namespace's "./ldlib2/assets/<ns>/...", not where it is
             var rel = locationStr.startsWith("./") ? locationStr.substring(2) : locationStr;
-            location = Platform.getGamePath().resolve(rel).toFile();
+            location = new File(rel).isAbsolute() ? new File(rel) : FilePath.resolveFile("./" + rel);
         } else {
             location = new File(locationStr);
         }

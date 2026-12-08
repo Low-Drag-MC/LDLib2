@@ -193,6 +193,54 @@ public class AssetMountsTest {
         }
     }
 
+    /**
+     * A provider added by hand over a mount's folder is saved as the namespace spells it and comes back to the mount's
+     * folder, not the game folder the spelling names; and once the folder has a provider of its own, not twice.
+     */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void aProviderOverAMountComesBackToIt(GameTestHelper helper) {
+        var namespace = "ldlib2_mount_saved";
+        var directory = makeDirectory("mount_saved");
+        var empty = new File(directory, "empty");
+        var full = new File(directory, "full");
+        try {
+            Files.createDirectories(empty.toPath());
+            writeResource(new File(full, "a.color.nbt"), 1);
+            AssetMounts.mount(namespace, directory, true, AssetMounts.Kind.CUSTOM, namespace);
+
+            var instance = new ResourceInstance<>(ColorsResource.INSTANCE);
+            var byHand = new FileResourceProvider<>(instance, empty);
+            var saved = byHand.serializeNBT();
+            helper.assertTrue(("./ldlib2/assets/" + namespace + "/empty").equals(saved.getString("location")),
+                    "Saved as " + saved.getString("location"));
+            var restored = FileResourceProvider.fromNBT(instance, saved);
+            helper.assertTrue(sameFile(restored.resourceLocation, empty),
+                    "Restored over " + restored.resourceLocation + ", not " + empty);
+
+            instance.addCustomProvider(byHand);
+            instance.addCustomProvider(new FileResourceProvider<>(instance, full));
+            var data = instance.serializeNBT(Platform.getFrozenRegistry());
+            var again = new ResourceInstance<>(ColorsResource.INSTANCE);
+            again.deserializeNBT(Platform.getFrozenRegistry(), data);
+            var folders = new HashSet<String>();
+            for (var provider : again.getCustomProviders().getOrDefault(FileResourceProvider.TYPE, List.of())) {
+                if (provider instanceof FileResourceProvider<?> files
+                        && AssetMounts.containing(files.resourceLocation) != null) {
+                    folders.add(files.resourceLocation.getName());
+                }
+            }
+            helper.assertTrue(folders.equals(Set.of("empty")),
+                    "Restored by hand over the mount's " + folders + ", the builtin one covering full/");
+            helper.succeed();
+        } catch (IOException e) {
+            helper.fail("IO failure: " + e);
+        } finally {
+            AssetMounts.unmount(namespace);
+            deleteRecursively(directory);
+        }
+    }
+
     @GameTest(template = "empty")
     @PrefixGameTestTemplate(false)
     public static void aCopyFollowsItsModFile(GameTestHelper helper) {

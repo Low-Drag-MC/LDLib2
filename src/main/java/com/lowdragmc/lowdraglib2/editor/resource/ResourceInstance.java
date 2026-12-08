@@ -670,7 +670,7 @@ public class ResourceInstance<T> implements INBTSerializable<CompoundTag> {
                     var list = customProviders.getList(type.getTypeName(), Tag.TAG_COMPOUND);
                     for (var tag : list) {
                         var rp = type.fromNbt(this, (CompoundTag) tag);
-                        if (rp != null) {
+                        if (rp != null && !isBuiltinFolder(rp)) {
                             synchronized (this) {
                                 this.customProviders = withProvider(this.customProviders, rp);
                             }
@@ -679,5 +679,23 @@ public class ResourceInstance<T> implements INBTSerializable<CompoundTag> {
                 }
             }
         }
+    }
+
+    /**
+     * Whether a builtin provider reads the folder {@code provider} does already: a mod's folder added by hand while it
+     * held nothing of this type, and given a provider of its own since. Restored, it would list every file twice.
+     */
+    private boolean isBuiltinFolder(IResourceProvider<T> provider) {
+        if (!(provider instanceof FileResourceProvider<T> files)) return false;
+        var folder = files.resourceLocation.toPath().toAbsolutePath().normalize();
+        for (var providers : builtinProviders.values()) {
+            for (var builtin : providers) {
+                if (builtin instanceof FileResourceProvider<?> other
+                        && other.resourceLocation.toPath().toAbsolutePath().normalize().equals(folder)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }
