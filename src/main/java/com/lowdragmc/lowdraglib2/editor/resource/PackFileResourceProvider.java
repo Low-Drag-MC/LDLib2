@@ -34,7 +34,7 @@ public final class PackFileResourceProvider<T>  {
 
     @Nullable
     private T getResourceByLocation(ResourceLocation location) {
-        for (PackResources pack : ResourceHelper.getResourceManager().listPacks().toList()) {
+        for (PackResources pack : ResourceHelper.packsTopFirst(ResourceHelper.getResourceManager())) {
             var resource = pack.getResource(PackType.CLIENT_RESOURCES, location);
             if (resource == null) {
                 resource = pack.getResource(PackType.SERVER_DATA, location);
