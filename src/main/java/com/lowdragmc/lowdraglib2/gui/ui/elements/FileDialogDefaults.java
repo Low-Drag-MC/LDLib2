@@ -34,6 +34,13 @@ final class FileDialogDefaults {
 
     static @Nullable FileNode findVisibleFileNode(FileNode root, @Nullable File file) {
         if (file == null) return null;
+        if (root.holdsFolders()) {
+            for (var folder : root.getChildren()) {
+                var found = findVisibleFileNode(folder, file);
+                if (found != null) return found;
+            }
+            return null;
+        }
         var rootFile = normalizeFile(root.getKey());
         var targetFile = normalizeFile(file);
         var path = new ArrayDeque<File>();

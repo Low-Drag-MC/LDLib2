@@ -5,6 +5,7 @@ import com.lowdragmc.lowdraglib2.Platform;
 import lombok.Getter;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import com.lowdragmc.lowdraglib2.utils.AssetMounts;
 import com.lowdragmc.lowdraglib2.utils.FileUtility;
 import net.minecraft.nbt.NbtIo;
 
@@ -145,6 +146,8 @@ public final class DirectFileResourceProvider<T> {
     public boolean writeResource(IResourcePath path, T value) {
         if (value == null || !supportResourcePath(path)) return false;
         var file = ((FilePath) path).file;
+        // a mod's copy: written over, it would stay changed until the mod's jar changes
+        if (AssetMounts.isReadOnly(file)) return false;
         var tag = resourceInstance.resource.serializeResource(value, Platform.getFrozenRegistry());
         if (tag == null) return false;
         var nbt = new CompoundTag();

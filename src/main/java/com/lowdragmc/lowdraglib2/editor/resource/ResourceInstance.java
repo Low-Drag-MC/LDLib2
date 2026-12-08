@@ -12,6 +12,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.SearchComponent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.UIElementProvider;
+import com.lowdragmc.lowdraglib2.utils.AssetMounts;
 import com.lowdragmc.lowdraglib2.utils.search.IResultHandler;
 import lombok.Getter;
 import net.minecraft.core.HolderLookup;
@@ -83,6 +84,12 @@ public class ResourceInstance<T> implements INBTSerializable<CompoundTag> {
 
     protected void buildBuiltin() {
         this.resource.buildBuiltin(this);
+        // the mods' folders, offered as the global folder is, and never saved in the meta file
+        for (var folder : AssetMounts.foldersHolding(resource.getFileExtension())) {
+            var provider = new FileResourceProvider<>(this, folder.directory());
+            provider.setName(folder.name());
+            addBuiltinProvider(provider);
+        }
     }
 
     protected void saveResource() {

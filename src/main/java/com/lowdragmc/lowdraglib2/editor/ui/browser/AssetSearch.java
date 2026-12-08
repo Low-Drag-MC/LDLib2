@@ -17,7 +17,7 @@ import java.util.Locale;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
- * A name search over everything under a folder, walked on a virtual thread. Matches are queued as they
+ * A name search over everything under some folders, walked on a virtual thread. Matches are queued as they
  * are found for the browser to take off per tick; a new query is a new instance and the old one is
  * {@link #cancel() cancelled}.
  * <p>
@@ -32,7 +32,7 @@ public final class AssetSearch {
     @Nullable
     private final Thread thread;
     private final ConcurrentLinkedQueue<Hit> hits = new ConcurrentLinkedQueue<>();
-    private final File root;
+    private final List<File> roots;
     /** Lower-cased. */
     private final String query;
     private final List<String> resourceExtensions;
@@ -43,8 +43,8 @@ public final class AssetSearch {
     private volatile boolean truncated;
     private volatile int found;
 
-    private AssetSearch(File root, String query, List<String> resourceExtensions, int limit, boolean async) {
-        this.root = root;
+    private AssetSearch(List<File> roots, String query, List<String> resourceExtensions, int limit, boolean async) {
+        this.roots = List.copyOf(roots);
         this.query = query.toLowerCase(Locale.ROOT);
         this.resourceExtensions = List.copyOf(resourceExtensions);
         this.limit = limit;
@@ -52,16 +52,17 @@ public final class AssetSearch {
     }
 
     /**
+     * @param roots              walked one after another; a root itself is never a match.
      * @param resourceExtensions snapshotted by the caller, the resource view is not thread safe.
      * @param limit              the walk stops at this many matches.
      */
-    public static AssetSearch start(File root, String query, List<String> resourceExtensions, int limit) {
-        return new AssetSearch(root, query, resourceExtensions, limit, true);
+    public static AssetSearch start(List<File> roots, String query, List<String> resourceExtensions, int limit) {
+        return new AssetSearch(roots, query, resourceExtensions, limit, true);
     }
 
     /** Runs on the calling thread and returns finished, for tests. */
-    public static AssetSearch runNow(File root, String query, List<String> resourceExtensions, int limit) {
-        var search = new AssetSearch(root, query, resourceExtensions, limit, false);
+    public static AssetSearch runNow(List<File> roots, String query, List<String> resourceExtensions, int limit) {
+        var search = new AssetSearch(roots, query, resourceExtensions, limit, false);
         search.run();
         return search;
     }
@@ -99,13 +100,24 @@ public final class AssetSearch {
 
     private void run() {
         try {
-            Files.walkFileTree(root.toPath(), EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE,
+            for (var root : roots) {
+                if (cancelled || truncated) break;
+                walk(root.toPath());
+            }
+        } finally {
+            finished = true;
+        }
+    }
+
+    private void walk(Path root) {
+        try {
+            Files.walkFileTree(root, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE,
                     new SimpleFileVisitor<>() {
                         @Override
                         @Nonnull
                         public FileVisitResult preVisitDirectory(@Nonnull Path dir, @Nonnull BasicFileAttributes attrs) {
                             if (cancelled) return FileVisitResult.TERMINATE;
-                            if (!dir.equals(root.toPath()) && !offer(dir, attrs, true)) {
+                            if (!dir.equals(root) && !offer(dir, attrs, true)) {
                                 return FileVisitResult.TERMINATE;
                             }
                             return FileVisitResult.CONTINUE;
@@ -127,8 +139,6 @@ public final class AssetSearch {
                         }
                     });
         } catch (IOException | RuntimeException ignored) {
-        } finally {
-            finished = true;
         }
     }
 

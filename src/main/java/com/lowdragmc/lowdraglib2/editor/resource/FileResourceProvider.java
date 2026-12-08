@@ -19,6 +19,7 @@ import lombok.Setter;
 import net.minecraft.Util;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import com.lowdragmc.lowdraglib2.utils.AssetMounts;
 import com.lowdragmc.lowdraglib2.utils.FileUtility;
 import net.minecraft.nbt.NbtIo;
 
@@ -89,6 +90,9 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
     private final Map<IResourcePath, WeakReference<T>> released = new ConcurrentHashMap<>();
     @Getter @Setter
     private String name;
+    private volatile boolean readOnly;
+    /** The {@link AssetMounts#getVersion()} {@link #readOnly} was worked out at; never a real one to begin with. */
+    private volatile int readOnlyVersion = -1;
 
     public FileResourceProvider(ResourceInstance<T> resourceInstance, File resourceLocation) {
         super(resourceInstance, new ConcurrentHashMap<>());
@@ -116,6 +120,39 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
     @Override
     public IResourcePath createSubPath(String name) {
         return new FilePath(new File(resourceLocation, name + resourceSuffix));
+    }
+
+    /**
+     * Whether the folder is in a mount nothing may write to, a mod's copy ({@link AssetMounts}). Whatever would write
+     * is refused; copying out is not, it is how a mod's resource is made one's own.
+     */
+    public boolean isReadOnly() {
+        var version = AssetMounts.getVersion();
+        if (readOnlyVersion != version) {
+            readOnly = AssetMounts.isReadOnly(resourceLocation);
+            readOnlyVersion = version;
+        }
+        return readOnly;
+    }
+
+    @Override
+    public boolean canRemove(IResourcePath path) {
+        return !isReadOnly() && super.canRemove(path);
+    }
+
+    @Override
+    public boolean canRename(IResourcePath path) {
+        return !isReadOnly() && super.canRename(path);
+    }
+
+    @Override
+    public boolean canEdit(IResourcePath path) {
+        return !isReadOnly() && super.canEdit(path);
+    }
+
+    @Override
+    public boolean supportAdd() {
+        return !isReadOnly();
     }
 
     @Override
@@ -286,7 +323,7 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
         // A resource type is free to assume the thing it is asked to write exists — most reach
         // straight into a field of it — so null is refused here rather than handed on as a crash
         // inside somebody's serializeResource.
-        if (content == null) return false;
+        if (content == null || isReadOnly()) return false;
         if (supportResourcePath(path) && path instanceof FilePath filePath) {
             var file = filePath.file;
             try {
@@ -318,7 +355,7 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
 
     @Override
     public T removeResource(IResourcePath path) {
-        if (supportResourcePath(path) && path instanceof FilePath filePath && filePath.file.isFile()) {
+        if (!isReadOnly() && supportResourcePath(path) && path instanceof FilePath filePath && filePath.file.isFile()) {
             // read before the file goes: the base class returns what was cached, and with a lazy
             // provider nothing may have read it yet — a caller relying on the removed value (an
             // undo entry) would otherwise get null for a resource that was perfectly good

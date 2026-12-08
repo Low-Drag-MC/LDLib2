@@ -36,6 +36,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.util.FileNode;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
+import com.lowdragmc.lowdraglib2.utils.AssetMounts;
 import com.lowdragmc.lowdraglib2.utils.FileUtility;
 import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.FlexDirection;
@@ -48,6 +49,7 @@ import org.lwjgl.glfw.GLFW;
 
 import org.jetbrains.annotations.Nullable;
 import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -72,6 +74,10 @@ import java.util.stream.Collectors;
  * in that type's own editor on double click; everything else is an ordinary file that can be renamed,
  * copied, moved or deleted. All of the per-type behavior is borrowed from the resource system through
  * {@link ResourceBehaviorCache} rather than reimplemented here.
+ * <p>
+ * A namespace mounted on a folder outside the root ({@link AssetMounts}, a mod's source folder in its dev run) is
+ * a root of its own beside it. Nothing in a read-only mount, a mod's copy, can be made, moved, renamed or deleted;
+ * it can be copied out.
  */
 public class AssetBrowser extends UIElement {
     /** What the grid orders its entries by. Folders are always listed before files regardless. */
@@ -120,6 +126,9 @@ public class AssetBrowser extends UIElement {
 
     @Getter
     private File root;
+    /** {@link #root} first, then each mount outside it. */
+    @Getter
+    private List<File> roots = List.of();
     @Getter
     @Nullable
     private File currentDirectory;
@@ -247,7 +256,7 @@ public class AssetBrowser extends UIElement {
                 .addClass("__asset-browser_tree-separator__").moveInlineAsDefault();
         // rows size to their own content, so a long name scrolls horizontally instead of being clipped
         tree.setWidthFitsContent(true)
-                .setNodeUISupplier(AssetBrowser::createTreeNodeUI)
+                .setNodeUISupplier(this::createTreeNodeUI)
                 .setOnSelectedChanged(selection -> selection.stream().findFirst()
                         .ifPresent(node -> openDirectory(node.getKey())))
                 .setOnNodeUICreated((node, ui) -> {
@@ -395,11 +404,14 @@ public class AssetBrowser extends UIElement {
         }
         if (isGlobalSearchActive()) return;
         if ((CommandEvents.COPY.equals(event.command)
-                || CommandEvents.CUT.equals(event.command)
                 || CommandEvents.DUPLICATE.equals(event.command)) && !selectedFiles.isEmpty()) {
+            event.stopPropagation();
+        } else if (CommandEvents.CUT.equals(event.command) && !selectedFiles.isEmpty()
+                && selectedFiles.stream().noneMatch(this::isFixed)) {
             event.stopPropagation();
         } else if (CommandEvents.PASTE.equals(event.command)
                 && currentDirectory != null
+                && !isReadOnly(currentDirectory)
                 && ClipboardManager.INSTANCE.getClipboardType() == ClipboardAssets.class) {
             event.stopPropagation();
         }
@@ -434,7 +446,8 @@ public class AssetBrowser extends UIElement {
      * instead of taking {@code flex(1)} — that is what lets {@link TreeList#setWidthFitsContent} give a
      * deep tree a horizontal scroll bar rather than clipping the names.
      */
-    private static UIElement createTreeNodeUI(FileNode node) {
+    private UIElement createTreeNodeUI(FileNode node) {
+        var folder = node.getKey();
         var icon = new UIElement().layout(layout -> {
             layout.setAspectRatio(1);
             layout.heightPercent(100);
@@ -444,7 +457,7 @@ public class AssetBrowser extends UIElement {
         var label = new Label();
         // Verbatim: a folder is named by whoever made it, not by a lang file.
         label.textStyle(style -> style.adaptiveWidth(true).textAlignVertical(Vertical.CENTER))
-                .setText(node.getKey().getName(), false)
+                .setText(nameOf(folder), false)
                 .layout(layout -> layout.heightPercent(100));
         label.addClass("__asset-browser_tree-node-label__").moveInlineAsDefault();
 
@@ -453,8 +466,38 @@ public class AssetBrowser extends UIElement {
             layout.gapAll(2);
             layout.height(10);
         }).addChildren(icon, label);
+        var mount = AssetMounts.containing(folder);
+        // on a mount's own folder only: what is in there is read-only, or mounted, by being in there
+        if (mount != null && mount.isFolder(folder)) {
+            if (!mount.isWritable()) {
+                var badge = new UIElement().layout(layout -> {
+                    layout.setAspectRatio(1);
+                    layout.heightPercent(100);
+                }).style(style -> style.backgroundTexture(Icons.EDIT_OFF));
+                badge.addClass("__asset-browser_tree-node-read-only__").moveInlineAsDefault();
+                row.addChild(badge);
+                row.style(style -> style.tooltips(
+                        Component.translatable("editor.assets.read_only", mount.getDisplayName())));
+            } else {
+                row.style(style -> style.tooltips(Component.translatable("editor.assets.mounted",
+                        mount.getNamespace(), mount.getDirectory().getAbsolutePath())));
+            }
+        }
         row.addClass("__asset-browser_tree-node__").moveInlineAsDefault();
         return row;
+    }
+
+    /** A folder's name, or for a mount shown as a root of its own, its namespace's. */
+    private String nameOf(File folder) {
+        if (isExtraRoot(folder)) {
+            var mount = AssetMounts.containing(folder);
+            if (mount != null) return mount.getNamespace();
+        }
+        return folder.getName();
+    }
+
+    private boolean isExtraRoot(File folder) {
+        return roots.indexOf(folder) > 0;
     }
 
     /** A toolbar button that drops its menu right underneath itself. */
@@ -522,7 +565,24 @@ public class AssetBrowser extends UIElement {
         if (!root.exists()) {
             root.mkdirs();
         }
-        tree.setRoot(new FileNode(root).setValid(FileNode::isDirectory));
+        var all = new ArrayList<File>();
+        all.add(root);
+        var rootPath = root.toPath().toAbsolutePath().normalize();
+        for (var mount : AssetMounts.all()) {
+            var directory = mount.getDirectory();
+            if (!directory.toPath().toAbsolutePath().normalize().startsWith(rootPath) && directory.isDirectory()) {
+                all.add(directory);
+            }
+        }
+        roots = List.copyOf(all);
+        if (roots.size() == 1) {
+            tree.setFlattenRoot(false);
+            tree.setRoot(new FileNode(root).setValid(FileNode::isDirectory));
+        } else {
+            // each root a top-level row of the tree
+            tree.setFlattenRoot(true);
+            tree.setRoot(FileNode.ofFolders(root, roots).setValid(FileNode::isDirectory));
+        }
         openDirectory(root);
         return this;
     }
@@ -563,21 +623,49 @@ public class AssetBrowser extends UIElement {
     }
 
     /**
-     * A file inside the root spelled from the root, as the tree, the breadcrumb and the providers' folders are: they
+     * A file inside a root spelled from that root, as the tree, the breadcrumb and the providers' folders are: they
      * compare files by path, so the same folder given absolute or normalized would match none of them.
      */
     private File spelledFromRoot(File file) {
-        if (root == null) return file;
-        var rootPath = root.toPath().toAbsolutePath().normalize();
         var path = file.toPath().toAbsolutePath().normalize();
-        if (!path.startsWith(rootPath)) return file;
-        return path.equals(rootPath) ? root : new File(root, rootPath.relativize(path).toString());
+        var home = rootOf(path);
+        if (home == null) return file;
+        var homePath = home.toPath().toAbsolutePath().normalize();
+        return path.equals(homePath) ? home : new File(home, homePath.relativize(path).toString());
+    }
+
+    /** The root a path is in; the innermost, should one root be in another. */
+    @Nullable
+    private File rootOf(Path path) {
+        File found = null;
+        var depth = -1;
+        for (var candidate : roots) {
+            var candidatePath = candidate.toPath().toAbsolutePath().normalize();
+            if (path.startsWith(candidatePath) && candidatePath.getNameCount() > depth) {
+                found = candidate;
+                depth = candidatePath.getNameCount();
+            }
+        }
+        return found;
     }
 
     /** Expands the tree down to the folder on show and selects it. */
     private void syncTree(File directory) {
-        var node = tree.getRoot();
-        if (node == null) return;
+        var top = tree.getRoot();
+        if (top == null) return;
+        var node = top;
+        if (roots.size() > 1) {
+            // the tree's own root is hidden, its rows are the roots
+            var home = rootOf(directory.toPath().toAbsolutePath().normalize());
+            node = null;
+            for (var child : top.getChildren()) {
+                if (child.getKey().equals(home)) {
+                    node = child;
+                    break;
+                }
+            }
+            if (node == null) return;
+        }
         var chain = new ArrayList<File>();
         var file = directory;
         while (file != null && !file.equals(node.getKey())) {
@@ -611,7 +699,7 @@ public class AssetBrowser extends UIElement {
         var segments = new ArrayList<File>();
         for (var file = currentDirectory; file != null; file = file.getParentFile()) {
             segments.add(0, file);
-            if (file.equals(root)) break;
+            if (roots.contains(file)) break;
         }
         for (var i = 0; i < segments.size(); i++) {
             var segment = segments.get(i);
@@ -625,7 +713,7 @@ public class AssetBrowser extends UIElement {
             }
             var button = new Button()
                     .setOnClick(e -> openDirectory(segment))
-                    .setText(segment.getName(), false)
+                    .setText(nameOf(segment), false)
                     .buttonStyle(style -> {
                         style.baseTexture(IGuiTexture.EMPTY);
                         style.hoverTexture(ColorPattern.T_WHITE.rectTexture());
@@ -1130,6 +1218,16 @@ public class AssetBrowser extends UIElement {
         }, true);
     }
 
+    /** Whether nothing may be made in {@code directory}: it is in a mod's copy. */
+    private static boolean isReadOnly(@Nullable File directory) {
+        return directory != null && AssetMounts.isReadOnly(directory);
+    }
+
+    /** Whether {@code file} stays where it is: a root, in a mod's copy, or a folder a mount is in. */
+    private boolean isFixed(File file) {
+        return roots.contains(spelledFromRoot(file)) || AssetMounts.isReadOnly(file) || AssetMounts.holdsMount(file);
+    }
+
     private void attachDropTarget(UIElement ui, Supplier<File> directory) {
         ui.addEventListener(UIEvents.DRAG_ENTER, e -> {
             if (acceptsDrop(e, directory.get())) {
@@ -1165,7 +1263,9 @@ public class AssetBrowser extends UIElement {
     }
 
     private boolean acceptsDrop(UIEvent event, @Nullable File directory) {
-        if (event.dragHandler == null || directory == null || !directory.isDirectory()) return false;
+        if (event.dragHandler == null || directory == null || !directory.isDirectory() || isReadOnly(directory)) {
+            return false;
+        }
         var payload = event.dragHandler.getDraggingObject();
         if (payload instanceof DraggedAssets assets) {
             return assets.files().stream().anyMatch(file -> canMove(file, directory));
@@ -1196,7 +1296,9 @@ public class AssetBrowser extends UIElement {
     private boolean canMove(File file, File directory) {
         return !file.equals(directory) &&
                 !directory.equals(file.getParentFile()) &&
-                !FileOps.isDescendant(directory, file);
+                !FileOps.isDescendant(directory, file) &&
+                !isFixed(file) &&
+                !isReadOnly(directory);
     }
 
     private void moveFiles(List<File> files, File directory) {
@@ -1246,6 +1348,10 @@ public class AssetBrowser extends UIElement {
             return;
         }
         var target = directoryOf(event.target);
+        if (isReadOnly(target)) {
+            Dialog.showNotification("editor.resource.import_failed", "editor.assets.read_only_drop", null).show(this);
+            return;
+        }
         var cell = entryUIs.get(target);
         ResourceProviderContainer.flashDropTarget(cell == null ? gridScroller : cell);
         if (editor == null) {
@@ -1317,31 +1423,39 @@ public class AssetBrowser extends UIElement {
         // resources are only created into the directory the browser is showing: the behavior objects
         // that know how to create them are bound to it. Another folder gets an "open" entry instead.
         var isCurrent = directory.equals(currentDirectory);
-        menu.branch(Icons.ADD_FILE, "ldlib.gui.editor.menu.new", branch -> {
-            branch.leaf(Icons.FOLDER, "ldlib.gui.file_dialog.new_folder", () ->
-                    FileOps.promptNewFolder(this, directory, this::requestGridRebuild));
-            if (isCurrent) {
-                branch.crossLine();
-                buildCreateResourceMenu(branch);
-            }
-        });
+        var writable = !isReadOnly(directory);
+        if (writable) {
+            menu.branch(Icons.ADD_FILE, "ldlib.gui.editor.menu.new", branch -> {
+                branch.leaf(Icons.FOLDER, "ldlib.gui.file_dialog.new_folder", () ->
+                        FileOps.promptNewFolder(this, directory, this::requestGridRebuild));
+                if (isCurrent) {
+                    branch.crossLine();
+                    buildCreateResourceMenu(branch);
+                }
+            });
+        }
         if (!isCurrent) {
             menu.leaf(Icons.OPEN_FILE, "editor.assets.open", () -> openDirectory(directory));
         }
         menu.crossLine();
-        if (ClipboardManager.INSTANCE.getClipboardType() == ClipboardAssets.class) {
+        if (writable && ClipboardManager.INSTANCE.getClipboardType() == ClipboardAssets.class) {
             menu.leaf(Icons.PASTE, "editor.assets.paste", () -> pasteInto(directory));
         }
         menu.leaf(Icons.FOLDER, "ldlib.gui.tips.open_folder", () -> Util.getPlatform().openFile(directory));
         menu.leaf("editor.assets.refresh", this::requestGridRebuild);
         appendAddProviderMenu(menu, directory);
-        if (target != null && !target.equals(root) && target.isDirectory()) {
+        if (target != null && target.isDirectory() && !roots.contains(spelledFromRoot(target))) {
+            var fixed = isFixed(target);
             menu.crossLine();
-            menu.leaf("ldlib.gui.editor.menu.rename", () -> renameEntry(target));
+            if (!fixed) {
+                menu.leaf("ldlib.gui.editor.menu.rename", () -> renameEntry(target));
+            }
             menu.leaf(Icons.COPY, "ldlib.gui.editor.menu.copy", () -> copyToClipboard(target, false));
-            menu.leaf(Icons.CUT, "editor.assets.cut", () -> copyToClipboard(target, true));
-            menu.leaf(Icons.REMOVE_FILE, "ldlib.gui.editor.menu.remove", () ->
-                    FileOps.confirmDelete(this, target, this::afterStructureChange));
+            if (!fixed) {
+                menu.leaf(Icons.CUT, "editor.assets.cut", () -> copyToClipboard(target, true));
+                menu.leaf(Icons.REMOVE_FILE, "ldlib.gui.editor.menu.remove", () ->
+                        FileOps.confirmDelete(this, target, this::afterStructureChange));
+            }
         }
         appendViewOptions(menu);
         return menu;
@@ -1366,11 +1480,16 @@ public class AssetBrowser extends UIElement {
             // the project type's own entries, beside its Open — see ProjectType#appendFileMenu
             projectType.appendFileMenu(editor, target, menu);
         }
-        menu.leaf("ldlib.gui.editor.menu.rename", () -> renameEntry(target));
+        var fixed = isFixed(target);
+        if (!fixed) {
+            menu.leaf("ldlib.gui.editor.menu.rename", () -> renameEntry(target));
+        }
         menu.crossLine();
         menu.leaf(Icons.COPY, "ldlib.gui.editor.menu.copy", () -> copyToClipboard(target, false));
-        menu.leaf(Icons.CUT, "editor.assets.cut", () -> copyToClipboard(target, true));
-        if (container != null && container.getCanCopy().test(path)) {
+        if (!fixed) {
+            menu.leaf(Icons.CUT, "editor.assets.cut", () -> copyToClipboard(target, true));
+        }
+        if (container != null && container.getCanCopy().test(path) && !isReadOnly(target.getParentFile())) {
             menu.leaf("editor.assets.duplicate", () -> {
                 // duplicateResource, not copyResource: this entry means "make one here" and rebuilds
                 // the grid on the next line, so it needs the copy to have happened already.
@@ -1378,15 +1497,17 @@ public class AssetBrowser extends UIElement {
                 requestGridRebuild();
             });
         }
-        menu.leaf(Icons.REMOVE_FILE, "ldlib.gui.editor.menu.remove", () -> {
-            if (container != null && container.getCanRemove().test(path)) {
-                // routed through the resource container so the deletion lands in the edit history
-                container.removeResource(path, true);
-                requestGridRebuild();
-            } else {
-                FileOps.confirmDelete(this, target, this::afterStructureChange);
-            }
-        });
+        if (!fixed) {
+            menu.leaf(Icons.REMOVE_FILE, "ldlib.gui.editor.menu.remove", () -> {
+                if (container != null && container.getCanRemove().test(path)) {
+                    // routed through the resource container so the deletion lands in the edit history
+                    container.removeResource(path, true);
+                    requestGridRebuild();
+                } else {
+                    FileOps.confirmDelete(this, target, this::afterStructureChange);
+                }
+            });
+        }
         menu.crossLine();
         menu.leaf(Icons.OPEN_FILE, "ldlib.gui.tips.open_folder", () ->
                 Util.getPlatform().openFile(target.getParentFile()));
@@ -1407,9 +1528,13 @@ public class AssetBrowser extends UIElement {
                 targets.stream().map(this::copyablePathOf).collect(Collectors.joining("\n"))));
         menu.crossLine();
         menu.leaf(Icons.COPY, "ldlib.gui.editor.menu.copy", () -> copyToClipboard(targets, false));
-        menu.leaf(Icons.CUT, "editor.assets.cut", () -> copyToClipboard(targets, true));
-        menu.leaf("editor.assets.duplicate", () -> duplicateEntries(targets));
-        menu.leaf(Icons.REMOVE_FILE, "ldlib.gui.editor.menu.remove", () -> deleteEntries(targets));
+        // all from one folder: a multi-selection is made in the grid
+        var fixed = targets.stream().anyMatch(this::isFixed);
+        if (!fixed) {
+            menu.leaf(Icons.CUT, "editor.assets.cut", () -> copyToClipboard(targets, true));
+            menu.leaf("editor.assets.duplicate", () -> duplicateEntries(targets));
+            menu.leaf(Icons.REMOVE_FILE, "ldlib.gui.editor.menu.remove", () -> deleteEntries(targets));
+        }
         appendViewOptions(menu);
         return menu;
     }
@@ -1519,14 +1644,14 @@ public class AssetBrowser extends UIElement {
 
     protected void copyToClipboard(List<File> files, boolean cut) {
         var snapshot = List.copyOf(files);
-        if (snapshot.isEmpty()) return;
+        if (snapshot.isEmpty() || cut && snapshot.stream().anyMatch(this::isFixed)) return;
         ClipboardManager.INSTANCE.copy(() -> new ClipboardAssets(snapshot, cut), ClipboardAssets.class);
     }
 
     protected void duplicateEntries(List<File> files) {
         boolean anyChanged = false;
         for (var file : files) {
-            if (file == null || !file.exists()) continue;
+            if (file == null || !file.exists() || isReadOnly(file.getParentFile())) continue;
             var behavior = file.isDirectory() ? null : behaviors.forFile(file);
             var path = behavior == null ? null : behaviors.pathOf(file);
             if (behavior != null && behavior.isLoaded(path) && behavior.container().getCanCopy().test(path)) {
@@ -1546,7 +1671,7 @@ public class AssetBrowser extends UIElement {
 
     protected void deleteEntries(List<File> files) {
         var deletable = files.stream()
-                .filter(f -> f != null && f.exists() && !f.equals(root))
+                .filter(f -> f != null && f.exists() && !isFixed(f))
                 .distinct()
                 .toList();
         if (deletable.isEmpty()) return;
@@ -1581,6 +1706,7 @@ public class AssetBrowser extends UIElement {
     }
 
     protected void pasteInto(File directory) {
+        if (isReadOnly(directory)) return;
         ClipboardAssets assets = ClipboardManager.INSTANCE.paste();
         if (assets == null || assets.files().isEmpty()) return;
         for (var file : assets.files()) {
@@ -1602,6 +1728,7 @@ public class AssetBrowser extends UIElement {
      * lands in the edit history and any editor view opened on them follows the new name.
      */
     protected void renameEntry(File file) {
+        if (isFixed(file)) return;
         var cell = entryUIs.get(file);
         if (cell == null) {
             // no cell to edit in place, e.g. a folder right-clicked in the tree
@@ -1717,7 +1844,7 @@ public class AssetBrowser extends UIElement {
             search.cancel();
         }
         var extensions = behaviors.availableResources().stream().map(Resource::getFileExtension).toList();
-        search = AssetSearch.start(root, searchFilter, extensions, SEARCH_LIMIT);
+        search = AssetSearch.start(roots, searchFilter, extensions, SEARCH_LIMIT);
         searchHits.clear();
         searchRendered = 0;
         searchReplacesGrid = replaceGrid;
@@ -1828,11 +1955,13 @@ public class AssetBrowser extends UIElement {
     }
 
     private String relativePathOf(File file) {
-        try {
-            return root.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, '/');
-        } catch (IllegalArgumentException e) {
-            return file.getPath();
-        }
+        var path = file.toPath().toAbsolutePath().normalize();
+        var home = rootOf(path);
+        if (home == null) return file.getPath();
+        var relative = home.toPath().toAbsolutePath().normalize().relativize(path).toString()
+                .replace(File.separatorChar, '/');
+        // a mount outside the root is named, the root is where everything else is
+        return home == root ? relative : nameOf(home) + "/" + relative;
     }
 
     private void updateSearchStatus() {

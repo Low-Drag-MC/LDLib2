@@ -41,6 +41,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.UIElementProvider;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.gui.util.TreeNode;
+import com.lowdragmc.lowdraglib2.utils.AssetMounts;
 import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import lombok.Getter;
@@ -1191,6 +1192,12 @@ public abstract class Editor extends UIElement implements EditorHost {
      */
     protected boolean writeProject(File file) {
         if (currentProject == null) return false;
+        if (AssetMounts.isReadOnly(file)) {
+            LDLib2.LOGGER.error("{} is in a mod's own copy and cannot be written", file);
+            Dialog.showNotification("ldlib.gui.editor.menu.save_failed", "editor.assets.read_only_save", null)
+                    .show(this.getModularUI());
+            return false;
+        }
         try {
             currentProject.getProjectType().saveProjectToFile(currentProject, file);
             return true;

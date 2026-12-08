@@ -4,6 +4,7 @@ import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog.FileFeature;
 import com.lowdragmc.lowdraglib2.gui.util.FileNode;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
+import com.lowdragmc.lowdraglib2.utils.AssetMounts;
 import net.minecraft.network.chat.Component;
 import org.joml.Vector2f;
 
@@ -12,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.InvalidPathException;
 import org.jetbrains.annotations.Nullable;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
@@ -44,11 +46,15 @@ final class FileDialogActions {
         var menuBuilder = TreeBuilder.Menu.start();
         // a new folder goes into the hovered directory, or next to the hovered file
         var parentDir = file.isDirectory() ? file : file.getParentFile();
-        if (FileFeature.has(features, FileFeature.NEW_FOLDER) && parentDir != null && parentDir.isDirectory()) {
+        if (FileFeature.has(features, FileFeature.NEW_FOLDER) && parentDir != null && parentDir.isDirectory()
+                && !AssetMounts.isReadOnly(parentDir)) {
             menuBuilder.leaf(Icons.FOLDER, "ldlib.gui.file_dialog.new_folder", () -> newFolder(dialog, parentDir));
         }
-        // the root is the dialog's own directory, renaming or deleting it would pull the rug out
-        if (!root.equals(target)) {
+        // the root is the dialog's own directory, renaming or deleting it would pull the rug out; so is each of its
+        // folders when it shows several. A mod's copy is not changed, and a folder holding a mount would take the
+        // namespace with it
+        if (!root.equals(target) && !(root.holdsFolders() && root.getChildren().contains(target))
+                && !AssetMounts.isReadOnly(file) && !AssetMounts.holdsMount(file)) {
             if (FileFeature.has(features, FileFeature.RENAME)) {
                 menuBuilder.leaf(Icons.EDIT_FILE, "ldlib.gui.file_dialog.rename", () -> rename(dialog, file));
             }
@@ -87,6 +93,13 @@ final class FileDialogActions {
     static @Nullable File typedTarget(String text, boolean isSelector, File workingDir, File openDir) {
         if (text.isBlank()) return openDir;
         return resolveTypedPath(text, isSelector ? workingDir : openDir);
+    }
+
+    static boolean isWithinAny(List<File> roots, File file) {
+        for (var root : roots) {
+            if (isWithin(root, file)) return true;
+        }
+        return false;
     }
 
     /** Compared as strings: the confirm button passes raw text, and {@code toPath()} throws on names like {@code a?b}. */
