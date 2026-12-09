@@ -13,8 +13,11 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -39,7 +42,11 @@ import java.util.concurrent.ConcurrentHashMap;
  * namespaces holding a file some registered suffix ends ({@link #registerSuffix}): every mod has textures and lang
  * files, and namespaces of only those are nobody's assets. The jars are walked once, the first time a listing is asked
  * for; they do not change while the game runs. A file only a resource pack adds is still found by its reference, but
- * not listed. Names that are not resource paths are not listed either: a pack cannot hand them out.
+ * not listed.
+ * <p>
+ * A name need not be a resource path: a model's import names its files after what is in the model, capitals, spaces
+ * and all. The packs only hand out resource paths, so such a file is read from its jar by its own name, and a resource
+ * pack cannot lie over it; a file of the same path in the namespace's own folder still does.
  * <p>
  * Left out: LDLib2's own pack of the game directory's {@code ldlib2/} (that is the top layer, read as files), vanilla's
  * (it holds nothing made in an editor), and a namespace mounted on a folder of its own ({@link AssetMounts}): in a
@@ -49,8 +56,15 @@ public final class PackAssets {
     /** What the jars hold in one folder of a namespace: the names of its folders and of its files, each sorted. */
     public record Folder(List<String> folders, List<String> files) {}
 
-    /** One namespace in the jars: where it is in each, top of the load order first, and the suffixes its files have. */
-    private record Namespace(List<Path> roots, Set<String> suffixes) {}
+    /**
+     * One namespace in the jars: where it is in each, the topmost first — the last mod in load order, as NeoForge stacks
+     * the mods' packs, so a name read from the jars comes from the mod the packs would have given — and the suffixes its
+     * files have.
+     */
+    private record Namespace(List<Root> roots, Set<String> suffixes) {}
+
+    /** A namespace's folder in one mod's jar, and the jar's name, which is what NeoForge titles the mod's pack. */
+    private record Root(Path path, String source) {}
 
     private static final Set<String> SUFFIXES = ConcurrentHashMap.newKeySet();
 
@@ -93,39 +107,79 @@ public final class PackAssets {
     // ------------------------------------------------------------------------------------- lookup
 
     /**
-     * The file at {@code location} in the topmost pack holding it: its {@code assets/}, else its {@code data/}. Failing
-     * that, the mods' jars themselves, the lowest layer: before the packs are first loaded (a mod reading its tables
-     * during its setup) there are no packs to ask, and a side may leave a mod's pack out.
+     * The file at {@code path} in {@code namespace} in the topmost pack holding it: its {@code assets/}, else its
+     * {@code data/}. Failing that, the mods' jars themselves, the lowest layer, by the file's own name: a pack only
+     * hands out resource paths; before the packs are first loaded (a mod reading its tables during its setup) there are
+     * no packs to ask; and a side may leave a mod's pack out.
      */
     @Nullable
-    public static IoSupplier<InputStream> open(ResourceLocation location) {
-        for (var pack : packsHolding(location.getNamespace())) {
-            var resource = pack.getResource(PackType.CLIENT_RESOURCES, location);
-            if (resource == null) {
-                resource = pack.getResource(PackType.SERVER_DATA, location);
+    public static IoSupplier<InputStream> open(String namespace, String path) {
+        var location = ResourceLocation.tryBuild(namespace, path);
+        if (location != null) {
+            for (var pack : packsHolding(namespace)) {
+                var resource = resourceOf(pack, location);
+                if (resource != null) return resource;
             }
-            if (resource != null) return resource;
         }
-        if (AssetMounts.get(location.getNamespace()) != null) return null;
-        var held = jars().get(location.getNamespace());
+        if (path.isEmpty() || AssetMounts.get(namespace) != null) return null;
+        var held = jars().get(namespace);
         if (held == null) return null;
         for (var root : held.roots()) {
-            var file = root.resolve(location.getPath());
-            if (Files.isRegularFile(file)) return () -> Files.newInputStream(file);
+            var file = find(root.path(), path);
+            if (file != null) return () -> Files.newInputStream(file);
         }
         return null;
     }
 
-    /** The topmost pack holding the file at {@code location}, or null when none does. */
     @Nullable
-    public static PackResources packOf(ResourceLocation location) {
+    public static IoSupplier<InputStream> open(ResourceLocation location) {
+        return open(location.getNamespace(), location.getPath());
+    }
+
+    /**
+     * What a person would call where the file at {@code path} in {@code namespace} is read from, the resource pack or
+     * the mod whose jar holds it; null when nothing does.
+     */
+    @Nullable
+    public static String sourceOf(String namespace, String path) {
+        var location = ResourceLocation.tryBuild(namespace, path);
+        var pack = location == null ? null : packOf(location);
+        if (pack != null) return pack.location().title().getString();
+        var root = rootHolding(namespace, path);
+        return root == null ? null : root.source();
+    }
+
+    @Nullable
+    private static PackResources packOf(ResourceLocation location) {
         for (var pack : packsHolding(location.getNamespace())) {
-            if (pack.getResource(PackType.CLIENT_RESOURCES, location) != null
-                    || pack.getResource(PackType.SERVER_DATA, location) != null) {
-                return pack;
-            }
+            if (resourceOf(pack, location) != null) return pack;
         }
         return null;
+    }
+
+    @Nullable
+    private static IoSupplier<InputStream> resourceOf(PackResources pack, ResourceLocation location) {
+        var resource = pack.getResource(PackType.CLIENT_RESOURCES, location);
+        return resource != null ? resource : pack.getResource(PackType.SERVER_DATA, location);
+    }
+
+    /** The topmost jar holding a file at {@code path} in {@code namespace}. */
+    @Nullable
+    private static Root rootHolding(String namespace, String path) {
+        if (path.isEmpty() || AssetMounts.get(namespace) != null) return null;
+        var held = jars().get(namespace);
+        if (held == null) return null;
+        for (var root : held.roots()) {
+            if (find(root.path(), path) != null) return root;
+        }
+        return null;
+    }
+
+    /** The file at {@code path} under {@code root}, or null when there is none; never anything outside it. */
+    @Nullable
+    static Path find(Path root, String path) {
+        var file = root.resolve(path).normalize();
+        return file.startsWith(root) && Files.isRegularFile(file) ? file : null;
     }
 
     private static List<PackResources> packsHolding(String namespace) {
@@ -241,25 +295,19 @@ public final class PackAssets {
         // the mods are not known yet: asked again once they are
         if (modList == null) return Map.of();
         var started = System.nanoTime();
-        var roots = new TreeMap<String, List<Path>>();
+        var roots = new TreeMap<String, List<Root>>();
         var suffixes = new HashMap<String, Set<String>>();
         for (var info : modList.getModFiles()) {
             if (isMinecraft(info)) continue;
             var assets = info.getFile().findResource("assets");
             if (!Files.isDirectory(assets)) continue;
+            var source = info.getFile().getFileName();
             try (var namespaces = Files.list(assets)) {
                 for (var folder : namespaces.toList()) {
                     var namespace = folder.getFileName().toString().replace("/", "");
                     if (!Files.isDirectory(folder) || !ResourceLocation.isValidNamespace(namespace)) continue;
-                    roots.computeIfAbsent(namespace, key -> new ArrayList<>()).add(folder);
-                    var own = suffixes.computeIfAbsent(namespace, key -> new HashSet<>());
-                    try (var files = Files.walk(folder)) {
-                        files.forEach(file -> {
-                            var name = file.getFileName().toString();
-                            var dot = name.indexOf('.');
-                            if (dot >= 0 && Files.isRegularFile(file)) own.add(name.substring(dot));
-                        });
-                    }
+                    roots.computeIfAbsent(namespace, key -> new ArrayList<>()).add(new Root(folder, source));
+                    addSuffixes(folder, suffixes.computeIfAbsent(namespace, key -> new HashSet<>()));
                 }
             } catch (IOException | UncheckedIOException e) {
                 LDLib2.LOGGER.error("Failed to list the assets of {}", info.getFile().getFilePath(), e);
@@ -267,7 +315,7 @@ public final class PackAssets {
         }
         var walked = new LinkedHashMap<String, Namespace>();
         roots.forEach((namespace, where) -> walked.put(namespace,
-                new Namespace(List.copyOf(where), Set.copyOf(suffixes.get(namespace)))));
+                new Namespace(List.copyOf(where.reversed()), Set.copyOf(suffixes.get(namespace)))));
         known = Collections.unmodifiableMap(walked);
         jars = known;
         LDLib2.LOGGER.info("Listed the assets of {} namespaces in the mods' jars in {} ms", walked.size(),
@@ -282,18 +330,40 @@ public final class PackAssets {
         return false;
     }
 
-    /** Every folder of one namespace across the jars, by its path in the namespace. */
+    /**
+     * Adds what the names of the files under {@code folder} end with, from their first dot. Every mod's every asset
+     * passes through here at startup: the attributes come with the walk rather than asked for again per file.
+     */
+    static void addSuffixes(Path folder, Set<String> into) throws IOException {
+        Files.walkFileTree(folder, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                if (attributes.isRegularFile()) {
+                    var name = file.getFileName().toString();
+                    var dot = name.indexOf('.');
+                    if (dot >= 0) into.add(name.substring(dot));
+                }
+                return FileVisitResult.CONTINUE;
+            }
+        });
+    }
+
     private static Map<String, Folder> list(Namespace held) {
+        return list(held.roots().stream().map(Root::path).toList());
+    }
+
+    /** Every folder of one namespace across the jars, by its path in the namespace. */
+    static Map<String, Folder> list(List<Path> roots) {
         var folders = new HashMap<String, TreeSet<String>>();
         var files = new HashMap<String, TreeSet<String>>();
         folders.put("", new TreeSet<>());
         files.put("", new TreeSet<>());
-        for (var root : held.roots()) {
+        for (var root : roots) {
             try (var walk = Files.walk(root)) {
                 walk.forEach(entry -> {
                     if (entry.equals(root)) return;
                     var path = root.relativize(entry).toString().replace('\\', '/');
-                    if (!ResourceLocation.isValidPath(path)) return;
+                    if (!isFilePath(path)) return;
                     var slash = path.lastIndexOf('/');
                     var parent = slash < 0 ? "" : path.substring(0, slash);
                     var name = path.substring(slash + 1);
@@ -313,5 +383,20 @@ public final class PackAssets {
         folders.forEach((path, names) -> listed.put(path, new Folder(List.copyOf(names),
                 List.copyOf(files.getOrDefault(path, new TreeSet<>())))));
         return Map.copyOf(listed);
+    }
+
+    /**
+     * Whether a path in a jar could be a path on any disk too. A jar takes any name, but what is listed is handed out
+     * as a {@link java.io.File} in the namespace's folder, and on Windows such a name cannot even be made into one.
+     */
+    static boolean isFilePath(String path) {
+        for (var name : path.split("/", -1)) {
+            if (name.isEmpty() || name.endsWith(".") || name.endsWith(" ")) return false;
+            for (int i = 0; i < name.length(); i++) {
+                var c = name.charAt(i);
+                if (c < 0x20 || "\\:*?\"<>|".indexOf(c) >= 0) return false;
+            }
+        }
+        return true;
     }
 }

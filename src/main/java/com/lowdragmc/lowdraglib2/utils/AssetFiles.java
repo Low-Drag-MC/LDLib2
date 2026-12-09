@@ -38,12 +38,7 @@ import java.util.List;
 public final class AssetFiles {
 
     /** Where a file in the assets folder is in its namespace: {@code path} is {@code ""} for the namespace's folder. */
-    private record Spot(String namespace, String path) {
-        @Nullable
-        ResourceLocation location() {
-            return path.isEmpty() ? null : ResourceLocation.tryBuild(namespace, path);
-        }
-    }
+    private record Spot(String namespace, String path) {}
 
     @Nullable
     private static volatile Path assets;
@@ -66,7 +61,8 @@ public final class AssetFiles {
 
     /**
      * Where a file in the assets folder is in its namespace, or null when it is not in a namespace the packs can hold
-     * a part of: outside the assets folder, a mounted namespace's (its own folder is all of it), or not a resource path.
+     * a part of: outside the assets folder, or a mounted namespace's (its own folder is all of it). Any name: a mod's
+     * jar holds the names a model's import makes, capitals and all ({@link PackAssets}).
      */
     @Nullable
     private static Spot spotOf(File file) {
@@ -79,7 +75,6 @@ public final class AssetFiles {
         var namespace = slash < 0 ? relative : relative.substring(0, slash);
         var rest = slash < 0 ? "" : relative.substring(slash + 1);
         if (!ResourceLocation.isValidNamespace(namespace) || AssetMounts.get(namespace) != null) return null;
-        if (!rest.isEmpty() && !ResourceLocation.isValidPath(rest)) return null;
         return new Spot(namespace, rest);
     }
 
@@ -146,8 +141,7 @@ public final class AssetFiles {
         var slash = path.lastIndexOf('/');
         var held = PackAssets.folder(spot.namespace(), slash < 0 ? "" : path.substring(0, slash));
         if (held != null && Collections.binarySearch(held.files(), path.substring(slash + 1)) >= 0) return true;
-        var location = spot.location();
-        return location != null && PackAssets.open(location) != null;
+        return PackAssets.open(spot.namespace(), path) != null;
     }
 
     /** Whether nothing may write to {@code file} where it is: it is only in the packs. Copying it out is fine. */
@@ -209,8 +203,7 @@ public final class AssetFiles {
             return Files.newInputStream(file.toPath());
         }
         var spot = spotOf(file);
-        var location = spot == null ? null : spot.location();
-        var resource = location == null ? null : PackAssets.open(location);
+        var resource = spot == null || spot.path().isEmpty() ? null : PackAssets.open(spot.namespace(), spot.path());
         if (resource == null) {
             throw new FileNotFoundException(file.getPath());
         }
@@ -242,12 +235,9 @@ public final class AssetFiles {
         if (file.exists()) return null;
         var spot = spotOf(file);
         if (spot == null) return null;
-        var location = spot.location();
-        var pack = location == null ? null : PackAssets.packOf(location);
-        if (pack == null) {
-            return spot.path().isEmpty() || PackAssets.folder(spot.namespace(), spot.path()) != null
-                    ? spot.namespace() : null;
-        }
-        return pack.location().title().getString();
+        var source = spot.path().isEmpty() ? null : PackAssets.sourceOf(spot.namespace(), spot.path());
+        if (source != null) return source;
+        return spot.path().isEmpty() || PackAssets.folder(spot.namespace(), spot.path()) != null
+                ? spot.namespace() : null;
     }
 }
