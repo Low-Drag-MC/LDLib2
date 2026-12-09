@@ -50,9 +50,7 @@ final class FileDialogActions {
         if (FileFeature.has(features, FileFeature.NEW_FOLDER) && parentDir != null && AssetFiles.isDirectory(parentDir)) {
             menuBuilder.leaf(Icons.FOLDER, "ldlib.gui.file_dialog.new_folder", () -> newFolder(dialog, parentDir));
         }
-        // the root is the dialog's own directory, renaming or deleting it would pull the rug out; so is each of its
-        // folders when it shows several. What the packs hold stays where it is (AssetFiles#holdsPacked), and a
-        // folder holding a mount would take the namespace with it
+        // the dialog's own folders stay; so does what the packs hold, and a folder holding a mount
         if (!root.equals(target) && !(root.holdsFolders() && root.getChildren().contains(target))
                 && !AssetFiles.holdsPacked(file) && !AssetMounts.holdsMount(file)) {
             if (FileFeature.has(features, FileFeature.RENAME)) {

@@ -85,7 +85,24 @@ class PackAssetsJarTest {
         write(assets.resolve("other"), "secret.nbt");
         var root = assets.resolve("demo");
         Files.createDirectories(root);
-        assertNull(PackAssets.find(root, "../other/secret.nbt"));
+        assertNoFile(root, assets.resolve("other/secret.nbt").toString());
+
+        var jar = temp.resolve("escape.jar");
+        try (var fs = FileSystems.newFileSystem(jar, Map.of("create", "true"))) {
+            write(fs.getPath("/assets/other"), "secret.nbt");
+            Files.createDirectories(fs.getPath("/assets/demo"));
+        }
+        try (var fs = FileSystems.newFileSystem(jar)) {
+            assertNoFile(fs.getPath("/assets/demo"), "/assets/other/secret.nbt");
+        }
+    }
+
+    /** Neither a way out, nor the root itself, nor a name no path can hold: none is a file, and none throws. */
+    private static void assertNoFile(Path root, String absolute) {
+        for (var path : List.of("../other/secret.nbt", "../../assets/other/secret.nbt", absolute, "..\\other\\secret.nbt",
+                "a?b", "", ".", "..")) {
+            assertNull(PackAssets.find(root, path), path);
+        }
     }
 
     @Test

@@ -1526,8 +1526,13 @@ public class ResourceProviderContainer<T> extends UIElement {
      */
     private void moveResource(IResourcePath from, IResourcePath to) {
         var value = resourceProvider.getResource(from);
+        if (value == null) return;
+        // a rename picks a free name, so only its undo can land where a mod's file shows again: put the own one back
+        var written = resourceProvider instanceof FileResourceProvider<T> files
+                ? files.restoreResource(to, value)
+                : resourceProvider.addResource(to, value);
         // the old one is removed only once the new one is written
-        if (value == null || !resourceProvider.addResource(to, value)) return;
+        if (!written) return;
         // told before the old one goes, so whatever is kept beside the old path can still be moved
         onResourceMoved(from, to);
         removeResourceInternal(from);

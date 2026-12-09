@@ -33,7 +33,7 @@ public final class PackFileResourceProvider<T>  {
 
     @Nullable
     private T getResourceByLocation(ResourceLocation location) {
-        // the topmost pack holding it, as vanilla picks; none for a namespace mounted on a folder of its own
+        // the packs, then the jars by name; never the game folder, nor a mounted namespace's packs
         var resource = PackAssets.open(location);
         if (resource == null) return null;
         try (var stream = resource.get(); var inputStream = new DataInputStream(new BufferedInputStream(stream))) {

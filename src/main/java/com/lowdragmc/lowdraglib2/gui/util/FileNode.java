@@ -70,7 +70,8 @@ public class FileNode implements ITreeNode<File, Void> {
 
     /**
      * A node whose children are the given folders rather than what is in a directory: the hidden top of a tree that
-     * shows several folders side by side ({@code TreeList#setFlattenRoot}). {@code key} only names it.
+     * shows several folders side by side ({@code TreeList#setFlattenRoot}). {@code key} only names it. The folders are
+     * listed once: one gone later keeps its row.
      */
     public static FileNode ofFolders(File key, List<File> folders) {
         var node = new FileNode(key);
@@ -137,7 +138,7 @@ public class FileNode implements ITreeNode<File, Void> {
         return regularFile;
     }
 
-    /** Whether this entry is only in the packs, read-only ({@link AssetFiles#isPacked}), answered as the others are. */
+    /** {@link AssetFiles#isPacked}: read-only. */
     public boolean isPacked() {
         if (packed == null) {
             packed = AssetFiles.isPacked(key);
@@ -170,7 +171,6 @@ public class FileNode implements ITreeNode<File, Void> {
         // so the next poll re-reads rather than trusting a half-old snapshot
         var stamp = key.lastModified();
         var children = new ArrayList<FileNode>();
-        // a namespace's folder lists what only the packs hold there too (AssetFiles), read-only
         for (var entry : AssetFiles.list(key)) {
             var node = new FileNode(this, dimension + 1, entry.file());
             node.directory = entry.directory();

@@ -129,8 +129,7 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
 
     /**
      * Whether the file at {@code path} is only in the packs ({@link AssetFiles}): a mod's, or a resource pack's.
-     * Whatever would write it is refused; copying is not, it is how a mod's resource is made one's own. What is added
-     * to the folder is written to the folder, as ever.
+     * Whatever would write it is refused; copying is not, it is how a mod's resource is made one's own.
      */
     public boolean isReadOnly(IResourcePath path) {
         var file = known.get(path);
@@ -317,10 +316,22 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
 
     @Override
     public boolean addResource(IResourcePath path, T content) {
+        return !isReadOnly(path) && write(path, content);
+    }
+
+    /**
+     * {@link #addResource}, also where only the packs hold a file: an undo putting one's own file back at the path it
+     * was renamed away from, over the mod's file that shows there again.
+     */
+    public boolean restoreResource(IResourcePath path, T content) {
+        return write(path, content);
+    }
+
+    private boolean write(IResourcePath path, T content) {
         // A resource type is free to assume the thing it is asked to write exists — most reach
         // straight into a field of it — so null is refused here rather than handed on as a crash
         // inside somebody's serializeResource.
-        if (content == null || isReadOnly(path)) return false;
+        if (content == null) return false;
         if (supportResourcePath(path) && path instanceof FilePath filePath) {
             var file = filePath.file;
             try {

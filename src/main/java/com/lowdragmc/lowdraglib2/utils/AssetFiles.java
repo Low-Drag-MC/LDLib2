@@ -15,6 +15,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -67,9 +68,8 @@ public final class AssetFiles {
     @Nullable
     private static Spot spotOf(File file) {
         var assets = assets();
-        if (assets == null) return null;
-        var path = file.toPath().toAbsolutePath().normalize();
-        if (!path.startsWith(assets) || path.equals(assets)) return null;
+        var path = pathOf(file);
+        if (assets == null || path == null || !path.startsWith(assets) || path.equals(assets)) return null;
         var relative = assets.relativize(path).toString().replace('\\', '/');
         var slash = relative.indexOf('/');
         var namespace = slash < 0 ? relative : relative.substring(0, slash);
@@ -80,7 +80,17 @@ public final class AssetFiles {
 
     private static boolean isAssetsFolder(File file) {
         var assets = assets();
-        return assets != null && file.toPath().toAbsolutePath().normalize().equals(assets);
+        return assets != null && assets.equals(pathOf(file));
+    }
+
+    /** Null for a name no path can hold, as one typed into a file dialog may be. */
+    @Nullable
+    private static Path pathOf(File file) {
+        try {
+            return file.toPath().toAbsolutePath().normalize();
+        } catch (InvalidPathException e) {
+            return null;
+        }
     }
 
     /**
@@ -93,7 +103,7 @@ public final class AssetFiles {
         List<String> folders;
         List<String> files;
         if (isAssetsFolder(directory)) {
-            folders = PackAssets.namespaces().stream().filter(namespace -> AssetMounts.get(namespace) == null).toList();
+            folders = PackAssets.namespaces();
             files = List.of();
         } else {
             var spot = spotOf(directory);
@@ -188,8 +198,9 @@ public final class AssetFiles {
         return isPacked(file) ? packedStamp() : 0;
     }
 
+    /** Never a file's time, nor the -1 or 0 callers keep for no file. */
     private static long packedStamp() {
-        return -PackAssets.generation();
+        return Long.MIN_VALUE + PackAssets.generation();
     }
 
     /** {@link File#length()}, or 0 for a file only in the packs (they do not say without reading it). */

@@ -78,8 +78,8 @@ import java.util.stream.Collectors;
  * {@link ResourceBehaviorCache} rather than reimplemented here.
  * <p>
  * A namespace mounted on a folder outside the root ({@link AssetMounts}, a mod's source folder in its dev run) is
- * a root of its own beside it. Nothing in a read-only mount, a mod's copy, can be made, moved, renamed or deleted;
- * it can be copied out.
+ * a root of its own beside it, read once: a mount made later shows after {@link #reset()}. What only the packs hold
+ * ({@link AssetFiles}) is locked: it can be copied or overridden, not moved, renamed or deleted.
  */
 public class AssetBrowser extends UIElement {
     /** What the grid orders its entries by. Folders are always listed before files regardless. */
@@ -129,7 +129,6 @@ public class AssetBrowser extends UIElement {
     @Getter
     private File root;
     /** {@link #root} first, then each mount outside it. */
-    @Getter
     private List<File> roots = List.of();
     @Getter
     @Nullable
@@ -297,7 +296,7 @@ public class AssetBrowser extends UIElement {
         }).addChildren(
                 iconButton(Icons.FOLDER, "ldlib.gui.tips.open_folder", () -> {
                     var directory = currentDirectory;
-                    if (directory == null) return;
+                    if (directory == null || AssetFiles.isPacked(directory)) return;
                     if (!directory.exists()) directory.mkdirs();
                     Util.getPlatform().openFile(directory);
                 }),
@@ -468,7 +467,6 @@ public class AssetBrowser extends UIElement {
             layout.height(10);
         }).addChildren(icon, label);
         var mount = AssetMounts.containing(folder);
-        // on a mount's own folder only: what is in there is mounted by being in there
         if (mount != null && mount.isFolder(folder)) {
             row.style(style -> style.tooltips(Component.translatable("editor.assets.mounted",
                     mount.getNamespace(), mount.getDirectory().getAbsolutePath())));
@@ -480,7 +478,6 @@ public class AssetBrowser extends UIElement {
         return row;
     }
 
-    /** The lock on what only the packs hold ({@link AssetFiles}). */
     private static UIElement readOnlyBadge(String styleClass) {
         var badge = new UIElement().layout(layout -> {
             layout.setAspectRatio(1);
@@ -587,7 +584,6 @@ public class AssetBrowser extends UIElement {
             tree.setFlattenRoot(false);
             tree.setRoot(new FileNode(root).setValid(FileNode::isDirectory));
         } else {
-            // each root a top-level row of the tree
             tree.setFlattenRoot(true);
             tree.setRoot(FileNode.ofFolders(root, roots).setValid(FileNode::isDirectory));
         }
@@ -1347,6 +1343,9 @@ public class AssetBrowser extends UIElement {
             }
         }, () -> {
             for (var move : performed) {
+                // back to the very path, even where a mod's file shows again: a moved override has to lie over it
+                // once more, not land beside it under a new name
+                if (!move[0].exists() && move[1].renameTo(move[0])) continue;
                 var origin = move[0].getParentFile();
                 if (origin != null) {
                     FileOps.moveInto(move[1], origin);
@@ -1513,7 +1512,6 @@ public class AssetBrowser extends UIElement {
             menu.leaf(Icons.CUT, "editor.assets.cut", () -> copyToClipboard(target, true));
         }
         if (AssetFiles.isPacked(target)) {
-            // the way to change it: a copy of your own at its path, read instead of it; deleting the copy undoes that
             menu.leaf(Icons.EDIT_FILE, "editor.assets.override", () ->
                     FileOps.override(this, target, this::afterStructureChange));
         }
@@ -1558,11 +1556,9 @@ public class AssetBrowser extends UIElement {
                 targets.stream().map(this::copyablePathOf).collect(Collectors.joining("\n"))));
         menu.crossLine();
         menu.leaf(Icons.COPY, "ldlib.gui.editor.menu.copy", () -> copyToClipboard(targets, false));
-        // all from one folder: a multi-selection is made in the grid
-        var fixed = targets.stream().anyMatch(this::isFixed);
-        if (!fixed) {
+        menu.leaf("editor.assets.duplicate", () -> duplicateEntries(targets));
+        if (targets.stream().noneMatch(this::isFixed)) {
             menu.leaf(Icons.CUT, "editor.assets.cut", () -> copyToClipboard(targets, true));
-            menu.leaf("editor.assets.duplicate", () -> duplicateEntries(targets));
             menu.leaf(Icons.REMOVE_FILE, "ldlib.gui.editor.menu.remove", () -> deleteEntries(targets));
         }
         appendViewOptions(menu);
@@ -1994,7 +1990,6 @@ public class AssetBrowser extends UIElement {
         if (home == null) return file.getPath();
         var relative = home.toPath().toAbsolutePath().normalize().relativize(path).toString()
                 .replace(File.separatorChar, '/');
-        // a mount outside the root is named, the root is where everything else is
         return home == root ? relative : nameOf(home) + "/" + relative;
     }
 

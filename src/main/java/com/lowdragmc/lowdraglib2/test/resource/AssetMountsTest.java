@@ -31,6 +31,7 @@ import java.util.Set;
  */
 @GameTestHolder(LDLib2.MOD_ID)
 public class AssetMountsTest {
+    private static final String OTHER = "ldlib2_mount_other";
 
     @GameTest(template = "empty")
     @PrefixGameTestTemplate(false)
@@ -38,7 +39,7 @@ public class AssetMountsTest {
         var namespace = "ldlib2_mount_resolve";
         var directory = makeDirectory("mount_resolve");
         try {
-            AssetMounts.mount(namespace, directory, AssetMounts.Kind.CUSTOM, namespace);
+            AssetMounts.mount(namespace, directory, namespace);
             var reference = "./ldlib2/assets/" + namespace + "/sub/sample.color.nbt";
             var file = new File(directory, "sub/sample.color.nbt");
             writeResource(file, 0x123456);
@@ -68,8 +69,8 @@ public class AssetMountsTest {
     }
 
     /**
-     * A reference into the namespace is a file in its mount only, never also one in the namespace's game folder. (The
-     * resource pack tier behind the files still finds that folder: LDLib2 adds {@code ldlib2/} as a pack.)
+     * A reference into the namespace is a file in its mount only, never also one in the namespace's game folder; and a
+     * mount cannot be in or around {@code ldlib2/assets} or another mount.
      */
     @GameTest(template = "empty")
     @PrefixGameTestTemplate(false)
@@ -79,7 +80,7 @@ public class AssetMountsTest {
         var shadowed = new File(LDLib2.getAssetsDir(), namespace);
         try {
             writeResource(new File(shadowed, "sample.color.nbt"), 1);
-            AssetMounts.mount(namespace, directory, AssetMounts.Kind.CUSTOM, namespace);
+            AssetMounts.mount(namespace, directory, namespace);
             var path = new FilePath("./ldlib2/assets/" + namespace + "/sample.color.nbt");
             helper.assertTrue(sameFile(path.file, new File(directory, "sample.color.nbt")),
                     "Resolved to " + path.file + " beside the mount");
@@ -89,21 +90,32 @@ public class AssetMountsTest {
                     "Unmounted, the namespace is not back in the game folder: " + unmounted.file);
             helper.assertTrue(Objects.equals(instance().getResource(unmounted), 1), "Not read from the game folder");
 
-            var refused = false;
-            try {
-                AssetMounts.mount(namespace, new File(LDLib2.getAssetsDir(), "elsewhere"), AssetMounts.Kind.CUSTOM,
-                        namespace);
-            } catch (IllegalArgumentException e) {
-                refused = true;
-            }
-            helper.assertTrue(refused, "A mount under ldlib2/assets was made");
+            helper.assertTrue(refused(namespace, new File(LDLib2.getAssetsDir(), "elsewhere")),
+                    "A mount under ldlib2/assets was made");
+            helper.assertTrue(refused(namespace, Platform.getGamePath().toFile()), "A mount around ldlib2/assets was made");
+            AssetMounts.mount(namespace, directory, namespace);
+            helper.assertTrue(refused(OTHER, new File(directory, "inner")), "A mount in another was made");
+            helper.assertTrue(refused(OTHER, directory.getParentFile()), "A mount around another was made");
+            AssetMounts.mount(namespace, new File(directory, "inner"), namespace);
+            helper.assertTrue(AssetMounts.get(namespace) != null && sameFile(AssetMounts.get(namespace).getDirectory(),
+                    new File(directory, "inner")), "A namespace could not move into its own folder");
             helper.succeed();
         } catch (IOException e) {
             helper.fail("IO failure: " + e);
         } finally {
             AssetMounts.unmount(namespace);
+            AssetMounts.unmount(OTHER);
             deleteRecursively(directory);
             deleteRecursively(shadowed);
+        }
+    }
+
+    private static boolean refused(String namespace, File directory) {
+        try {
+            AssetMounts.mount(namespace, directory, namespace);
+            return false;
+        } catch (IllegalArgumentException e) {
+            return true;
         }
     }
 
@@ -121,7 +133,7 @@ public class AssetMountsTest {
             writeResource(new File(directory, "deeper/inner/b.color.nbt"), 2);
             Files.createDirectories(new File(directory, "other").toPath());
             Files.writeString(new File(directory, "other/notes.txt").toPath(), "");
-            AssetMounts.mount(namespace, directory, AssetMounts.Kind.CUSTOM, "Folders");
+            AssetMounts.mount(namespace, directory, "Folders");
 
             var instance = new ResourceInstance<>(ColorsResource.INSTANCE);
             var names = new HashSet<String>();
@@ -165,7 +177,7 @@ public class AssetMountsTest {
         try {
             Files.createDirectories(empty.toPath());
             writeResource(new File(full, "a.color.nbt"), 1);
-            AssetMounts.mount(namespace, directory, AssetMounts.Kind.CUSTOM, namespace);
+            AssetMounts.mount(namespace, directory, namespace);
 
             var instance = new ResourceInstance<>(ColorsResource.INSTANCE);
             var byHand = new FileResourceProvider<>(instance, empty);

@@ -140,7 +140,7 @@ public class ProjectType {
         var savePath = getRootSavePath(project, projectRoot);
         var defaultFile = new File(savePath, "new" + suffix);
         var index = 1;
-        while (defaultFile.exists()) {
+        while (AssetFiles.exists(defaultFile)) {
             defaultFile = new File(savePath, "new_" + index++ + suffix);
         }
         return defaultFile;

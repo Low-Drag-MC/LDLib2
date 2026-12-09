@@ -34,35 +34,25 @@ import java.util.Map;
  */
 public final class AssetMounts {
     /** {@code -Dldlib2.assets.<namespace>=<folder>} mounts a namespace on a folder. */
-    public static final String DEVELOPMENT_PROPERTY_PREFIX = "ldlib2.assets.";
+    private static final String PROPERTY_PREFIX = "ldlib2.assets.";
     private static final String ASSETS_PREFIX = "./ldlib2/assets/";
 
-    public enum Kind {
-        /** A mod's source folder in its dev run. */
-        DEVELOPMENT,
-        /** Mounted from code. */
-        CUSTOM
-    }
-
-    /** One namespace's home. */
     public static final class Mount {
         @Getter
         private final String namespace;
+        /** Absolute. */
         @Getter
         private final File directory;
-        @Getter
-        private final Kind kind;
         /** What to call it where people see it. */
         @Getter
         private final String displayName;
         private final Path absolute;
 
-        private Mount(String namespace, File directory, Kind kind, String displayName) {
+        private Mount(String namespace, File directory, String displayName) {
             this.namespace = namespace;
-            this.directory = directory;
-            this.kind = kind;
-            this.displayName = displayName;
             this.absolute = directory.toPath().toAbsolutePath().normalize();
+            this.directory = absolute.toFile();
+            this.displayName = displayName;
         }
 
         /** Whether {@code file} is this mount's folder or inside it, however it is spelled. */
@@ -110,8 +100,8 @@ public final class AssetMounts {
         if (initialized) return;
         initialized = true;
         for (var entry : System.getProperties().entrySet()) {
-            if (!(entry.getKey() instanceof String key) || !key.startsWith(DEVELOPMENT_PROPERTY_PREFIX)) continue;
-            var namespace = key.substring(DEVELOPMENT_PROPERTY_PREFIX.length());
+            if (!(entry.getKey() instanceof String key) || !key.startsWith(PROPERTY_PREFIX)) continue;
+            var namespace = key.substring(PROPERTY_PREFIX.length());
             var folder = String.valueOf(entry.getValue());
             if (!ResourceLocation.isValidNamespace(namespace) || folder.isBlank()) {
                 LDLib2.LOGGER.error("Ignoring {}={}: not a namespace and a folder", key, folder);
@@ -123,7 +113,7 @@ public final class AssetMounts {
                 continue;
             }
             try {
-                mount(namespace, directory, Kind.DEVELOPMENT, namespace);
+                mount(namespace, directory, namespace);
             } catch (IllegalArgumentException e) {
                 LDLib2.LOGGER.error("Ignoring {}={}: {}", key, folder, e.getMessage());
             }
@@ -136,11 +126,21 @@ public final class AssetMounts {
     /**
      * Makes {@code directory} the home of {@code namespace}, replacing whatever was its home before. From then on,
      * every reference into the namespace resolves there, and a file there is referenced as part of the namespace.
+     *
+     * @throws IllegalArgumentException when the folder is in or around {@code ldlib2/assets}, or another namespace's
+     *                                  mount: a file is in one namespace
      */
-    public static synchronized Mount mount(String namespace, File directory, Kind kind, String displayName) {
-        var mount = new Mount(namespace, directory, kind, displayName);
-        if (mount.absolute.startsWith(LDLib2.getAssetsDir().toPath().toAbsolutePath().normalize())) {
-            throw new IllegalArgumentException("A mount cannot be under ldlib2/assets: " + directory);
+    public static synchronized Mount mount(String namespace, File directory, String displayName) {
+        var mount = new Mount(namespace, directory, displayName);
+        var assets = LDLib2.getAssetsDir().toPath().toAbsolutePath().normalize();
+        if (overlap(mount.absolute, assets)) {
+            throw new IllegalArgumentException("A mount cannot be in or around ldlib2/assets: " + directory);
+        }
+        for (var other : mounts.values()) {
+            if (!other.namespace.equals(namespace) && overlap(mount.absolute, other.absolute)) {
+                throw new IllegalArgumentException("A mount cannot be in or around the mount of " + other.namespace
+                        + ": " + directory);
+            }
         }
         var grown = new LinkedHashMap<>(mounts);
         grown.put(namespace, mount);
@@ -148,6 +148,10 @@ public final class AssetMounts {
         version++;
         LDLib2.LOGGER.info("Mounted {}", mount);
         return mount;
+    }
+
+    private static boolean overlap(Path one, Path other) {
+        return one.startsWith(other) || other.startsWith(one);
     }
 
     /** Sends the namespace back to the game directory. */
@@ -175,7 +179,6 @@ public final class AssetMounts {
         return mount != null ? mount.directory : new File(LDLib2.getAssetsDir(), namespace);
     }
 
-    /** The mount {@code file} is in, if any. */
     @Nullable
     public static Mount containing(File file) {
         var current = mounts;

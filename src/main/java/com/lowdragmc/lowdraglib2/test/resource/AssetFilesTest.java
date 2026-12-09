@@ -4,6 +4,7 @@ import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.editor.ui.browser.FileOps;
 import com.lowdragmc.lowdraglib2.utils.AssetFiles;
+import com.lowdragmc.lowdraglib2.utils.AssetMounts;
 import com.lowdragmc.lowdraglib2.utils.FileUtility;
 import com.lowdragmc.lowdraglib2.utils.PackAssets;
 import net.minecraft.gametest.framework.GameTest;
@@ -124,6 +125,84 @@ public class AssetFilesTest {
             elsewhere.delete();
             made.forEach(File::delete);
         }
+    }
+
+    /** A name no path can hold, as one typed into a file dialog, or a path leaving its namespace: nowhere, no throw. */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void badNamesAreNowhere(GameTestHelper helper) {
+        var typed = new File(new File(LDLib2.getAssetsDir(), LDLib2.MOD_ID), "a?b");
+        helper.assertFalse(AssetFiles.exists(typed) || AssetFiles.isFile(typed) || AssetFiles.isDirectory(typed),
+                "A name no path holds is somewhere");
+        helper.assertTrue(AssetFiles.sourceOf(typed) == null && AssetFiles.lastModified(typed) == 0,
+                "A name no path holds is read from somewhere");
+        var shipped = EXAMPLES + "/button.ui.nbt";
+        for (var path : List.of("", ".", "..", "resources//examples/button.ui.nbt", "../" + LDLib2.MOD_ID + "/" + shipped,
+                "resources/../" + shipped)) {
+            helper.assertTrue(PackAssets.open(LDLib2.MOD_ID, path) == null
+                    && PackAssets.sourceOf(LDLib2.MOD_ID, path) == null, "Read " + path);
+        }
+        helper.assertTrue(PackAssets.open(LDLib2.MOD_ID, shipped) != null, "The plain path is not read");
+        helper.succeed();
+    }
+
+    /** A namespace mounted on a folder is that folder only: what the packs hold for it is not read, listed or offered. */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void aMountHidesThePacks(GameTestHelper helper) {
+        PackAssets.registerSuffix(SUFFIX);
+        var file = new File(examples(), "example_layout.ui.nbt");
+        var shipped = EXAMPLES + "/example_layout.ui.nbt";
+        var directory = new File(Platform.getGamePath().toFile(), LDLib2.MOD_ID + "/gametest/pack_mounted");
+        try {
+            directory.mkdirs();
+            AssetMounts.mount(LDLib2.MOD_ID, directory, LDLib2.MOD_ID);
+            helper.assertTrue(PackAssets.open(LDLib2.MOD_ID, shipped) == null, "Read from the packs");
+            helper.assertFalse(PackAssets.namespaces().contains(LDLib2.MOD_ID), "Listed");
+            helper.assertTrue(PackAssets.folder(LDLib2.MOD_ID, EXAMPLES) == null, "Its folder is listed");
+            helper.assertFalse(PackAssets.foldersHolding(SUFFIX).contains(new PackAssets.Place(LDLib2.MOD_ID, EXAMPLES)),
+                    "Its folder is offered");
+            helper.assertFalse(AssetFiles.exists(file) || AssetFiles.isPacked(file),
+                    "The game folder's spelling still finds it");
+        } finally {
+            AssetMounts.unmount(LDLib2.MOD_ID);
+            directory.delete();
+        }
+        helper.assertTrue(AssetFiles.isPacked(file), "Unmounted, the mod's is not back");
+        helper.succeed();
+    }
+
+    /** What the packs hold is stamped once per set of packs: the same on every ask, and never a file's time or none. */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void packedStampsHoldStill(GameTestHelper helper) {
+        var file = new File(examples(), "example_layout.ui.nbt");
+        var stamp = AssetFiles.lastModified(file);
+        helper.assertTrue(stamp < -1, "Stamped " + stamp);
+        helper.assertTrue(stamp == AssetFiles.lastModified(file), "The packs were worked out again");
+        helper.assertTrue(AssetFiles.lastModified(new File(examples(), "missing.ui.nbt")) == 0, "A missing file is stamped");
+        helper.succeed();
+    }
+
+    /**
+     * A reload's packs are picked up by themselves, once: nothing has to tell the layers, so it does not matter whether
+     * a side hands the packs over before or after the reload listeners run.
+     */
+    @GameTest(template = "empty", batch = "ldlib2_pack_reload", timeoutTicks = 1200)
+    @PrefixGameTestTemplate(false)
+    public static void aReloadIsPickedUp(GameTestHelper helper) {
+        var shipped = EXAMPLES + "/example_layout.ui.nbt";
+        var before = PackAssets.generation();
+        var server = helper.getLevel().getServer();
+        var reload = server.reloadResources(server.getPackRepository().getSelectedIds());
+        helper.succeedWhen(() -> {
+            helper.assertTrue(reload.isDone(), "Still reloading");
+            helper.assertFalse(reload.isCompletedExceptionally(), "The reload failed");
+            var after = PackAssets.generation();
+            helper.assertTrue(after > before, "The new packs were not picked up");
+            helper.assertTrue(after == PackAssets.generation(), "The packs were worked out again");
+            helper.assertTrue(PackAssets.open(LDLib2.MOD_ID, shipped) != null, "Not read after the reload");
+        });
     }
 
     private static File examples() {

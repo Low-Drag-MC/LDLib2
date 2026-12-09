@@ -6,6 +6,7 @@ import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.VanillaPackResources;
 import net.minecraft.server.packs.resources.IoSupplier;
+import net.minecraft.server.packs.resources.ResourceManager;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforgespi.language.IModFileInfo;
 import org.jetbrains.annotations.Nullable;
@@ -15,6 +16,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -36,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * all of them.
  * <p>
  * A file is looked up in the packs holding its namespace, topmost first, as vanilla looks one up; which packs hold which
- * namespace is worked out once per resource reload ({@link #clear}).
+ * namespace is worked out once per set of packs.
  * <p>
  * What is <em>listed</em> (what an editor browses, what a loader collects) is what the mods' jars hold, in the
  * namespaces holding a file some registered suffix ends ({@link #registerSuffix}): every mod has textures and lang
@@ -66,13 +68,18 @@ public final class PackAssets {
     /** A namespace's folder in one mod's jar, and the jar's name, which is what NeoForge titles the mod's pack. */
     private record Root(Path path, String source) {}
 
+    /**
+     * By namespace, the packs holding it, topmost first, worked out from {@code manager}'s packs while {@code top} was
+     * the topmost of them.
+     */
+    private record Packs(ResourceManager manager, @Nullable PackResources top,
+                         Map<String, List<PackResources>> byNamespace) {}
+
     private static final Set<String> SUFFIXES = ConcurrentHashMap.newKeySet();
 
-    /** By namespace, the packs holding it, topmost first; null until worked out after a reload. */
     @Nullable
-    private static volatile Map<String, List<PackResources>> packs;
-    /** Moves on every reload, so what was read from the packs can tell it is from before. */
-    private static volatile int generation = 1;
+    private static volatile Packs packs;
+    private static volatile int generation;
 
     @Nullable
     private static volatile Map<String, Namespace> jars;
@@ -91,16 +98,9 @@ public final class PackAssets {
         }
     }
 
-    /** Forgets which packs hold what: the packs were reloaded. */
-    public static void clear() {
-        synchronized (PackAssets.class) {
-            packs = null;
-            generation++;
-        }
-    }
-
-    /** Moves on every reload: stamp what was read from the packs with it. */
+    /** Moves whenever the packs change: stamp what was read from the packs with it. */
     public static int generation() {
+        currentPacks();
         return generation;
     }
 
@@ -114,6 +114,7 @@ public final class PackAssets {
      */
     @Nullable
     public static IoSupplier<InputStream> open(String namespace, String path) {
+        if (!isPlain(path)) return null;
         var location = ResourceLocation.tryBuild(namespace, path);
         if (location != null) {
             for (var pack : packsHolding(namespace)) {
@@ -121,7 +122,7 @@ public final class PackAssets {
                 if (resource != null) return resource;
             }
         }
-        if (path.isEmpty() || AssetMounts.get(namespace) != null) return null;
+        if (AssetMounts.get(namespace) != null) return null;
         var held = jars().get(namespace);
         if (held == null) return null;
         for (var root : held.roots()) {
@@ -142,6 +143,7 @@ public final class PackAssets {
      */
     @Nullable
     public static String sourceOf(String namespace, String path) {
+        if (!isPlain(path)) return null;
         var location = ResourceLocation.tryBuild(namespace, path);
         var pack = location == null ? null : packOf(location);
         if (pack != null) return pack.location().title().getString();
@@ -166,7 +168,7 @@ public final class PackAssets {
     /** The topmost jar holding a file at {@code path} in {@code namespace}. */
     @Nullable
     private static Root rootHolding(String namespace, String path) {
-        if (path.isEmpty() || AssetMounts.get(namespace) != null) return null;
+        if (AssetMounts.get(namespace) != null) return null;
         var held = jars().get(namespace);
         if (held == null) return null;
         for (var root : held.roots()) {
@@ -175,30 +177,60 @@ public final class PackAssets {
         return null;
     }
 
+    /** Vanilla's packs refuse, loudly, a path with an empty, {@code .} or {@code ..} name; so does every layer here. */
+    private static boolean isPlain(String path) {
+        if (path.isEmpty()) return false;
+        for (var name : path.split("/", -1)) {
+            if (name.isEmpty() || name.equals(".") || name.equals("..")) return false;
+        }
+        return true;
+    }
+
     /** The file at {@code path} under {@code root}, or null when there is none; never anything outside it. */
     @Nullable
     static Path find(Path root, String path) {
-        var file = root.resolve(path).normalize();
-        return file.startsWith(root) && Files.isRegularFile(file) ? file : null;
+        try {
+            var file = root.resolve(path).normalize();
+            // a jar's path compares only as many names as the shorter has: the root itself would pass
+            return file.getNameCount() > root.getNameCount() && file.startsWith(root) && Files.isRegularFile(file)
+                    ? file : null;
+        } catch (InvalidPathException e) {
+            return null;
+        }
     }
 
     private static List<PackResources> packsHolding(String namespace) {
         if (AssetMounts.get(namespace) != null) return List.of();
-        var known = packs;
-        if (known == null) {
-            known = workOutPacks();
-        }
-        return known.getOrDefault(namespace, List.of());
+        return currentPacks().getOrDefault(namespace, List.of());
     }
 
-    private static synchronized Map<String, List<PackResources>> workOutPacks() {
-        var known = packs;
-        if (known != null) return known;
+    /**
+     * Which packs hold which namespace, for the packs in place now. A reload hands over its packs apart from LDLib2's
+     * listener: on a server after it has run, on a client before. So what is known is checked against the packs, not
+     * the listener: the manager (a server's is new on every reload) and its topmost pack (a client's is new on every
+     * reload). Known from closed packs would read the old files and reopen their zips.
+     */
+    private static Map<String, List<PackResources>> currentPacks() {
         var manager = ResourceHelper.getResourceManager();
         // nothing loaded yet: asked again once there is
         if (manager == null) return Map.of();
+        var known = packs;
+        if (known != null && known.manager() == manager && known.top() == topOf(manager)) return known.byNamespace();
+        return workOutPacks(manager);
+    }
+
+    @Nullable
+    private static PackResources topOf(ResourceManager manager) {
+        return manager.listPacks().reduce((lower, higher) -> higher).orElse(null);
+    }
+
+    private static synchronized Map<String, List<PackResources>> workOutPacks(ResourceManager manager) {
+        var topFirst = ResourceHelper.packsTopFirst(manager);
+        var top = topFirst.isEmpty() ? null : topFirst.getFirst();
+        var known = packs;
+        if (known != null && known.manager() == manager && known.top() == top) return known.byNamespace();
         var byNamespace = new HashMap<String, List<PackResources>>();
-        for (var pack : ResourceHelper.packsTopFirst(manager)) {
+        for (var pack : topFirst) {
             if (pack instanceof CustomResourcePack || pack instanceof VanillaPackResources) continue;
             var namespaces = new HashSet<>(pack.getNamespaces(PackType.CLIENT_RESOURCES));
             namespaces.addAll(pack.getNamespaces(PackType.SERVER_DATA));
@@ -208,9 +240,9 @@ public final class PackAssets {
         }
         var frozen = new HashMap<String, List<PackResources>>();
         byNamespace.forEach((namespace, holding) -> frozen.put(namespace, List.copyOf(holding)));
-        known = Map.copyOf(frozen);
-        packs = known;
-        return known;
+        packs = new Packs(manager, top, Map.copyOf(frozen));
+        generation++;
+        return packs.byNamespace();
     }
 
     // ------------------------------------------------------------------------------------- listing
@@ -304,7 +336,7 @@ public final class PackAssets {
             var source = info.getFile().getFileName();
             try (var namespaces = Files.list(assets)) {
                 for (var folder : namespaces.toList()) {
-                    var namespace = folder.getFileName().toString().replace("/", "");
+                    var namespace = folder.getFileName().toString();
                     if (!Files.isDirectory(folder) || !ResourceLocation.isValidNamespace(namespace)) continue;
                     roots.computeIfAbsent(namespace, key -> new ArrayList<>()).add(new Root(folder, source));
                     addSuffixes(folder, suffixes.computeIfAbsent(namespace, key -> new HashSet<>()));

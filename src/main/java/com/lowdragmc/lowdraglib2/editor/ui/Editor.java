@@ -1169,7 +1169,7 @@ public abstract class Editor extends UIElement implements EditorHost {
                     defaultSaveFile,
                     Dialog.suffixFilter(suffix), file -> {
                         // a folder picked with no name: nothing was saved
-                        if (file == null || file.isDirectory()) return;
+                        if (file == null || AssetFiles.isDirectory(file)) return;
                         if (!file.getName().endsWith(suffix)) {
                             file = new File(file.getParentFile(), file.getName() + suffix);
                         }
@@ -1199,6 +1199,9 @@ public abstract class Editor extends UIElement implements EditorHost {
             return false;
         }
         try {
+            // a folder only the packs hold is not on disk yet
+            var parent = file.getParentFile();
+            if (parent != null) parent.mkdirs();
             currentProject.getProjectType().saveProjectToFile(currentProject, file);
             return true;
         } catch (Exception e) {
