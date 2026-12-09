@@ -19,8 +19,8 @@ import lombok.Setter;
 import net.minecraft.Util;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
 import com.lowdragmc.lowdraglib2.utils.AssetMounts;
-import com.lowdragmc.lowdraglib2.utils.FileUtility;
 import net.minecraft.nbt.NbtIo;
 
 import javax.annotation.Nonnull;
@@ -70,10 +70,10 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
             }
             Dialog.showFileDialog("ldlib.gui.resource.add_provider", List.copyOf(roots.keySet()), roots::get, true,
                     null, file -> true, Dialog.FileFeature.ALL, result -> {
-                if (result.isFile()) {
+                if (AssetFiles.isFile(result)) {
                     result = result.getParentFile();
                 }
-                if (result.isDirectory()) {
+                if (AssetFiles.isDirectory(result)) {
                     container.resourceInstance.addCustomProvider(new FileResourceProvider<>(container.resourceInstance, result));
                 }
             }).show(container.editor);
@@ -98,9 +98,6 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
     private final Map<IResourcePath, WeakReference<T>> released = new ConcurrentHashMap<>();
     @Getter @Setter
     private String name;
-    private volatile boolean readOnly;
-    /** The {@link AssetMounts#getVersion()} {@link #readOnly} was worked out at; never a real one to begin with. */
-    private volatile int readOnlyVersion = -1;
 
     public FileResourceProvider(ResourceInstance<T> resourceInstance, File resourceLocation) {
         super(resourceInstance, new ConcurrentHashMap<>());
@@ -131,36 +128,28 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
     }
 
     /**
-     * Whether the folder is in a mount nothing may write to, a mod's copy ({@link AssetMounts}). Whatever would write
-     * is refused; copying out is not, it is how a mod's resource is made one's own.
+     * Whether the file at {@code path} is only in the packs ({@link AssetFiles}): a mod's, or a resource pack's.
+     * Whatever would write it is refused; copying is not, it is how a mod's resource is made one's own. What is added
+     * to the folder is written to the folder, as ever.
      */
-    public boolean isReadOnly() {
-        var version = AssetMounts.getVersion();
-        if (readOnlyVersion != version) {
-            readOnly = AssetMounts.isReadOnly(resourceLocation);
-            readOnlyVersion = version;
-        }
-        return readOnly;
+    public boolean isReadOnly(IResourcePath path) {
+        var file = known.get(path);
+        return file != null && AssetFiles.isReadOnly(file);
     }
 
     @Override
     public boolean canRemove(IResourcePath path) {
-        return !isReadOnly() && super.canRemove(path);
+        return !isReadOnly(path) && super.canRemove(path);
     }
 
     @Override
     public boolean canRename(IResourcePath path) {
-        return !isReadOnly() && super.canRename(path);
+        return !isReadOnly(path) && super.canRename(path);
     }
 
     @Override
     public boolean canEdit(IResourcePath path) {
-        return !isReadOnly() && super.canEdit(path);
-    }
-
-    @Override
-    public boolean supportAdd() {
-        return !isReadOnly();
+        return !isReadOnly(path) && super.canEdit(path);
     }
 
     @Override
@@ -331,7 +320,7 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
         // A resource type is free to assume the thing it is asked to write exists — most reach
         // straight into a field of it — so null is refused here rather than handed on as a crash
         // inside somebody's serializeResource.
-        if (content == null || isReadOnly()) return false;
+        if (content == null || isReadOnly(path)) return false;
         if (supportResourcePath(path) && path instanceof FilePath filePath) {
             var file = filePath.file;
             try {
@@ -363,7 +352,8 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
 
     @Override
     public T removeResource(IResourcePath path) {
-        if (!isReadOnly() && supportResourcePath(path) && path instanceof FilePath filePath && filePath.file.isFile()) {
+        // a file in the folder: one only in the packs is not there to delete
+        if (supportResourcePath(path) && path instanceof FilePath filePath && filePath.file.isFile()) {
             // read before the file goes: the base class returns what was cached, and with a lazy
             // provider nothing may have read it yet — a caller relying on the removed value (an
             // undo entry) would otherwise get null for a resource that was perfectly good
@@ -443,26 +433,27 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
             // built here and published together at the end — see the note on `known`
             var paths = new LinkedHashMap<IResourcePath, File>();
             var ordered = new ArrayList<IResourcePath>();
-            var files = resourceLocation.listFiles((file, name) -> name.endsWith(resourceSuffix));
-            if (files != null) {
-                for (var file : files) {
-                    var path = new FilePath(file);
-                    found.add(file);
-                    paths.put(path, file);
-                    ordered.add(path);
-                    var seen = resourcesLastModified.get(file);
-                    var stamp = file.lastModified();
-                    if (seen != null && seen == stamp) {
-                        continue;
-                    }
-                    // new, or rewritten on disk. ⚠️ NOTHING is read here: whatever was decoded from
-                    // the old bytes is dropped, and the next getResource pays for the new ones.
-                    // The stamp first: a read in flight on another thread checks it after publishing.
-                    resourcesLastModified.put(file, stamp);
-                    contents.remove(path);
-                    released.remove(path);
-                    changed = true;
+            // the folder's own files, then those only the packs hold under it (AssetFiles): a mod's are listed too
+            for (var entry : AssetFiles.list(resourceLocation)) {
+                if (!entry.regularFile() || !entry.file().getName().endsWith(resourceSuffix)) continue;
+                var file = entry.file();
+                var path = new FilePath(file);
+                found.add(file);
+                paths.put(path, file);
+                ordered.add(path);
+                var seen = resourcesLastModified.get(file);
+                // a packed file's stamp moves with the packs, and a file saved over it brings its own
+                var stamp = entry.lastModified();
+                if (seen != null && seen == stamp) {
+                    continue;
                 }
+                // new, or rewritten on disk. ⚠️ NOTHING is read here: whatever was decoded from
+                // the old bytes is dropped, and the next getResource pays for the new ones.
+                // The stamp first: a read in flight on another thread checks it after publishing.
+                resourcesLastModified.put(file, stamp);
+                contents.remove(path);
+                released.remove(path);
+                changed = true;
             }
             if (found.size() != resourcesLastModified.size()) {
                 var removed = new HashSet<>(resourcesLastModified.keySet());
@@ -489,7 +480,7 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
     @Nullable
     private T readResourceFromFile(File file) {
         try {
-            var fileData = FileUtility.readNbt(file.toPath());
+            var fileData = AssetFiles.readNbt(file);
             if (fileData != null) {
                 var data = deserializeNBT(fileData, Platform.getFrozenRegistry());
                 if (data != null) return data;

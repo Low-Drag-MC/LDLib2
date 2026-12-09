@@ -36,11 +36,13 @@ import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.util.FileNode;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
 import com.lowdragmc.lowdraglib2.utils.AssetMounts;
-import com.lowdragmc.lowdraglib2.utils.FileUtility;
+import com.lowdragmc.lowdraglib2.utils.PackAssets;
 import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.FlexWrap;
+import dev.vfyjxf.taffy.style.TaffyPosition;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.Util;
@@ -372,7 +374,7 @@ public class AssetBrowser extends UIElement {
                                     createMultiSelectionMenu(List.copyOf(selectedFiles)));
                         }
                     } else {
-                        openMenu(event, hit, hit.isDirectory());
+                        openMenu(event, hit, AssetFiles.isDirectory(hit));
                     }
                 }
             }
@@ -411,7 +413,6 @@ public class AssetBrowser extends UIElement {
             event.stopPropagation();
         } else if (CommandEvents.PASTE.equals(event.command)
                 && currentDirectory != null
-                && !isReadOnly(currentDirectory)
                 && ClipboardManager.INSTANCE.getClipboardType() == ClipboardAssets.class) {
             event.stopPropagation();
         }
@@ -467,24 +468,31 @@ public class AssetBrowser extends UIElement {
             layout.height(10);
         }).addChildren(icon, label);
         var mount = AssetMounts.containing(folder);
-        // on a mount's own folder only: what is in there is read-only, or mounted, by being in there
+        // on a mount's own folder only: what is in there is mounted by being in there
         if (mount != null && mount.isFolder(folder)) {
-            if (!mount.isWritable()) {
-                var badge = new UIElement().layout(layout -> {
-                    layout.setAspectRatio(1);
-                    layout.heightPercent(100);
-                }).style(style -> style.backgroundTexture(Icons.EDIT_OFF));
-                badge.addClass("__asset-browser_tree-node-read-only__").moveInlineAsDefault();
-                row.addChild(badge);
-                row.style(style -> style.tooltips(
-                        Component.translatable("editor.assets.read_only", mount.getDisplayName())));
-            } else {
-                row.style(style -> style.tooltips(Component.translatable("editor.assets.mounted",
-                        mount.getNamespace(), mount.getDirectory().getAbsolutePath())));
-            }
+            row.style(style -> style.tooltips(Component.translatable("editor.assets.mounted",
+                    mount.getNamespace(), mount.getDirectory().getAbsolutePath())));
+        } else if (node.isPacked()) {
+            row.addChild(readOnlyBadge("__asset-browser_tree-node-read-only__"));
+            row.style(style -> style.tooltips(readOnlyTooltip(folder)));
         }
         row.addClass("__asset-browser_tree-node__").moveInlineAsDefault();
         return row;
+    }
+
+    /** The lock on what only the packs hold ({@link AssetFiles}). */
+    private static UIElement readOnlyBadge(String styleClass) {
+        var badge = new UIElement().layout(layout -> {
+            layout.setAspectRatio(1);
+            layout.heightPercent(100);
+        }).style(style -> style.backgroundTexture(Icons.EDIT_OFF));
+        badge.addClass(styleClass).moveInlineAsDefault();
+        return badge;
+    }
+
+    private static Component readOnlyTooltip(File file) {
+        var source = AssetFiles.sourceOf(file);
+        return Component.translatable("editor.assets.read_only", source == null ? "" : source);
     }
 
     /** A folder's name, or for a mount shown as a root of its own, its namespace's. */
@@ -594,7 +602,7 @@ public class AssetBrowser extends UIElement {
     }
 
     public void openDirectory(@Nullable File directory) {
-        if (directory == null || !directory.isDirectory()) return;
+        if (directory == null || !AssetFiles.isDirectory(directory)) return;
         directory = spelledFromRoot(directory);
         if (isGlobalSearchActive()) {
             exitGlobalSearch();
@@ -617,7 +625,7 @@ public class AssetBrowser extends UIElement {
     public void revealFile(File file) {
         file = spelledFromRoot(file);
         var parent = file.getParentFile();
-        if (parent == null || !parent.isDirectory()) return;
+        if (parent == null || !AssetFiles.isDirectory(parent)) return;
         openDirectory(parent);
         pendingSelection = file;
     }
@@ -804,7 +812,7 @@ public class AssetBrowser extends UIElement {
      * tens of thousands of stat syscalls on a directory of any size.
      */
     private record GridEntry(File file, @Nullable ResourceBehaviorCache.Behavior<?> behavior,
-                             boolean directory, long size, long lastModified) {}
+                             boolean directory, long size, long lastModified, boolean packed) {}
 
     protected void rebuildGrid() {
         if (isGlobalSearchActive()) {
@@ -824,13 +832,14 @@ public class AssetBrowser extends UIElement {
         directoryStamp = stampOf(directory);
 
         var entries = new ArrayList<GridEntry>();
-        for (var listed : FileUtility.listDirectory(directory)) {
+        for (var listed : AssetFiles.list(directory)) {
             var file = listed.file();
             var isDirectory = listed.directory();
             // resolved once per entry: every lookup scans all loaded resource types
             var behavior = isDirectory ? null : behaviors.forNonDirectory(file);
             if (!isDirectory && !accepts(file, behavior)) continue;
-            entries.add(new GridEntry(file, behavior, isDirectory, listed.size(), listed.lastModified()));
+            entries.add(new GridEntry(file, behavior, isDirectory, listed.size(), listed.lastModified(),
+                    listed.packed()));
         }
         sortEntries(entries);
 
@@ -840,6 +849,9 @@ public class AssetBrowser extends UIElement {
             var ui = createEntryUI(entry.file(), behavior, entry.directory(),
                     behavior != null && liveThumbnails < LIVE_THUMBNAIL_LIMIT);
             if (behavior != null) liveThumbnails++;
+            if (entry.packed()) {
+                markReadOnly(ui, entry.file());
+            }
             entryUIs.put(entry.file(), ui);
             gridScroller.addScrollViewChild(ui);
         }
@@ -858,6 +870,21 @@ public class AssetBrowser extends UIElement {
         } else {
             setSelectedEntries(previous);
         }
+    }
+
+    /** Locks the cell of something only the packs hold, and says what it is read from. */
+    private static void markReadOnly(UIElement cell, File file) {
+        var badge = new UIElement().layout(layout -> {
+            layout.positionType(TaffyPosition.ABSOLUTE);
+            layout.right(0);
+            layout.top(0);
+            layout.widthPercent(35);
+            layout.setAspectRatio(1);
+        }).style(style -> style.backgroundTexture(Icons.EDIT_OFF));
+        badge.addClass("__asset-browser_entry-read-only__").moveInlineAsDefault();
+        var thumbnail = cell.getChildren().isEmpty() ? cell : cell.getChildren().getFirst();
+        thumbnail.addChild(badge);
+        cell.style(style -> style.tooltips(readOnlyTooltip(file)));
     }
 
     /** Whether a file passes the "show all files" toggle, the type filter and the search box. */
@@ -1160,7 +1187,7 @@ public class AssetBrowser extends UIElement {
             bottomBar.setText("");
             return;
         }
-        var behavior = selected.isDirectory() ? null : behaviors.forFile(selected);
+        var behavior = AssetFiles.isDirectory(selected) ? null : behaviors.forFile(selected);
         // a resource shows the reference you would paste into a project, anything else its plain path
         bottomBar.setText(behavior == null
                 ? FilePath.toGameRelative(selected.getPath())
@@ -1172,7 +1199,7 @@ public class AssetBrowser extends UIElement {
      * and hand anything else to the operating system.
      */
     public void activate(File file) {
-        if (file.isDirectory()) {
+        if (AssetFiles.isDirectory(file)) {
             openDirectory(file);
             return;
         }
@@ -1191,7 +1218,10 @@ public class AssetBrowser extends UIElement {
         }
         // the same route the File menu's open entry takes, prompt about the open project included
         if (editor != null && editor.fileMenu != null && editor.fileMenu.openProject(file)) return;
-        Util.getPlatform().openFile(file);
+        // one only in the packs is not a file the system can open
+        if (file.exists()) {
+            Util.getPlatform().openFile(file);
+        }
     }
 
     // --------------------------------------------------------------------------- drag and drop
@@ -1218,14 +1248,13 @@ public class AssetBrowser extends UIElement {
         }, true);
     }
 
-    /** Whether nothing may be made in {@code directory}: it is in a mod's copy. */
-    private static boolean isReadOnly(@Nullable File directory) {
-        return directory != null && AssetMounts.isReadOnly(directory);
-    }
-
-    /** Whether {@code file} stays where it is: a root, in a mod's copy, or a folder a mount is in. */
+    /**
+     * Whether {@code file} stays where it is: a root, a folder a mount is in, or something the packs hold — itself or,
+     * for a folder, some of what is in it ({@link AssetFiles}): moved, renamed or deleted, that would stay behind. It
+     * can still be copied, and what is made in its folder goes into the folder as anywhere else.
+     */
     private boolean isFixed(File file) {
-        return roots.contains(spelledFromRoot(file)) || AssetMounts.isReadOnly(file) || AssetMounts.holdsMount(file);
+        return roots.contains(spelledFromRoot(file)) || AssetFiles.holdsPacked(file) || AssetMounts.holdsMount(file);
     }
 
     private void attachDropTarget(UIElement ui, Supplier<File> directory) {
@@ -1263,7 +1292,7 @@ public class AssetBrowser extends UIElement {
     }
 
     private boolean acceptsDrop(UIEvent event, @Nullable File directory) {
-        if (event.dragHandler == null || directory == null || !directory.isDirectory() || isReadOnly(directory)) {
+        if (event.dragHandler == null || directory == null || !AssetFiles.isDirectory(directory)) {
             return false;
         }
         var payload = event.dragHandler.getDraggingObject();
@@ -1297,8 +1326,7 @@ public class AssetBrowser extends UIElement {
         return !file.equals(directory) &&
                 !directory.equals(file.getParentFile()) &&
                 !FileOps.isDescendant(directory, file) &&
-                !isFixed(file) &&
-                !isReadOnly(directory);
+                !isFixed(file);
     }
 
     private void moveFiles(List<File> files, File directory) {
@@ -1348,10 +1376,6 @@ public class AssetBrowser extends UIElement {
             return;
         }
         var target = directoryOf(event.target);
-        if (isReadOnly(target)) {
-            Dialog.showNotification("editor.resource.import_failed", "editor.assets.read_only_drop", null).show(this);
-            return;
-        }
         var cell = entryUIs.get(target);
         ResourceProviderContainer.flashDropTarget(cell == null ? gridScroller : cell);
         if (editor == null) {
@@ -1367,7 +1391,7 @@ public class AssetBrowser extends UIElement {
             // the hit element is the thumbnail or the label inside a cell, so match on the whole path
             var path = target.getStructurePath();
             for (var entry : entryUIs.entrySet()) {
-                if (entry.getKey().isDirectory() && path.contains(entry.getValue())) {
+                if (AssetFiles.isDirectory(entry.getKey()) && path.contains(entry.getValue())) {
                     return entry.getKey();
                 }
             }
@@ -1417,34 +1441,33 @@ public class AssetBrowser extends UIElement {
 
     /** Menu of the empty grid area, or of a folder: creating things and pasting into them. */
     protected TreeBuilder.Menu createDirectoryMenu(@Nullable File target) {
-        var directory = target != null && target.isDirectory() ? target : currentDirectory;
+        var directory = target != null && AssetFiles.isDirectory(target) ? target : currentDirectory;
         var menu = TreeBuilder.Menu.start();
         if (directory == null) return menu;
         // resources are only created into the directory the browser is showing: the behavior objects
         // that know how to create them are bound to it. Another folder gets an "open" entry instead.
         var isCurrent = directory.equals(currentDirectory);
-        var writable = !isReadOnly(directory);
-        if (writable) {
-            menu.branch(Icons.ADD_FILE, "ldlib.gui.editor.menu.new", branch -> {
-                branch.leaf(Icons.FOLDER, "ldlib.gui.file_dialog.new_folder", () ->
-                        FileOps.promptNewFolder(this, directory, this::requestGridRebuild));
-                if (isCurrent) {
-                    branch.crossLine();
-                    buildCreateResourceMenu(branch);
-                }
-            });
-        }
+        menu.branch(Icons.ADD_FILE, "ldlib.gui.editor.menu.new", branch -> {
+            branch.leaf(Icons.FOLDER, "ldlib.gui.file_dialog.new_folder", () ->
+                    FileOps.promptNewFolder(this, directory, this::requestGridRebuild));
+            if (isCurrent) {
+                branch.crossLine();
+                buildCreateResourceMenu(branch);
+            }
+        });
         if (!isCurrent) {
             menu.leaf(Icons.OPEN_FILE, "editor.assets.open", () -> openDirectory(directory));
         }
         menu.crossLine();
-        if (writable && ClipboardManager.INSTANCE.getClipboardType() == ClipboardAssets.class) {
+        if (ClipboardManager.INSTANCE.getClipboardType() == ClipboardAssets.class) {
             menu.leaf(Icons.PASTE, "editor.assets.paste", () -> pasteInto(directory));
         }
-        menu.leaf(Icons.FOLDER, "ldlib.gui.tips.open_folder", () -> Util.getPlatform().openFile(directory));
+        if (directory.exists()) {
+            menu.leaf(Icons.FOLDER, "ldlib.gui.tips.open_folder", () -> Util.getPlatform().openFile(directory));
+        }
         menu.leaf("editor.assets.refresh", this::requestGridRebuild);
         appendAddProviderMenu(menu, directory);
-        if (target != null && target.isDirectory() && !roots.contains(spelledFromRoot(target))) {
+        if (target != null && AssetFiles.isDirectory(target) && !roots.contains(spelledFromRoot(target))) {
             var fixed = isFixed(target);
             menu.crossLine();
             if (!fixed) {
@@ -1489,7 +1512,12 @@ public class AssetBrowser extends UIElement {
         if (!fixed) {
             menu.leaf(Icons.CUT, "editor.assets.cut", () -> copyToClipboard(target, true));
         }
-        if (container != null && container.getCanCopy().test(path) && !isReadOnly(target.getParentFile())) {
+        if (AssetFiles.isPacked(target)) {
+            // the way to change it: a copy of your own at its path, read instead of it; deleting the copy undoes that
+            menu.leaf(Icons.EDIT_FILE, "editor.assets.override", () ->
+                    FileOps.override(this, target, this::afterStructureChange));
+        }
+        if (container != null && container.getCanCopy().test(path)) {
             menu.leaf("editor.assets.duplicate", () -> {
                 // duplicateResource, not copyResource: this entry means "make one here" and rebuilds
                 // the grid on the next line, so it needs the copy to have happened already.
@@ -1509,8 +1537,10 @@ public class AssetBrowser extends UIElement {
             });
         }
         menu.crossLine();
-        menu.leaf(Icons.OPEN_FILE, "ldlib.gui.tips.open_folder", () ->
-                Util.getPlatform().openFile(target.getParentFile()));
+        var parent = target.getParentFile();
+        if (parent != null && parent.exists()) {
+            menu.leaf(Icons.OPEN_FILE, "ldlib.gui.tips.open_folder", () -> Util.getPlatform().openFile(parent));
+        }
         if (container != null) {
             // contextual entries of the resource type itself, e.g. "copy color", which read the
             // container's selection while the menu is being built
@@ -1540,7 +1570,7 @@ public class AssetBrowser extends UIElement {
     }
 
     private String copyablePathOf(File file) {
-        var behavior = file.isDirectory() ? null : behaviors.forFile(file);
+        var behavior = AssetFiles.isDirectory(file) ? null : behaviors.forFile(file);
         return behavior == null ? file.getAbsolutePath() : behaviors.pathOf(file).getPathWithType();
     }
 
@@ -1557,7 +1587,7 @@ public class AssetBrowser extends UIElement {
                         }).collect(Collectors.joining("\n"))));
                 menu.crossLine();
             } else {
-                if (target.isDirectory()) {
+                if (AssetFiles.isDirectory(target)) {
                     menu.leaf(Icons.OPEN_FILE, "editor.assets.open", () -> openDirectory(target));
                 }
                 menu.leaf(Icons.FOLDER, "editor.assets.show_in_folder", () -> revealFile(target));
@@ -1565,10 +1595,10 @@ public class AssetBrowser extends UIElement {
                 menu.leaf("ldlib.gui.editor.menu.copy_path", () -> ClipboardManager.INSTANCE.copyDirect(
                         resource == null ? target.getAbsolutePath() : behaviors.pathOf(target).getPathWithType()));
                 var parent = target.getParentFile();
-                if (parent != null) {
+                if (parent != null && parent.exists()) {
                     menu.leaf(Icons.OPEN_FILE, "ldlib.gui.tips.open_folder", () -> Util.getPlatform().openFile(parent));
                 }
-                if (target.isDirectory()) {
+                if (AssetFiles.isDirectory(target)) {
                     appendAddProviderMenu(menu, target);
                 }
                 menu.crossLine();
@@ -1598,7 +1628,7 @@ public class AssetBrowser extends UIElement {
 
     /** @return false when the folder already is a file provider of that type. */
     public <T> boolean addFileProvider(ResourceInstance<T> instance, File directory) {
-        if (!directory.isDirectory() || ResourceBehaviorCache.findFileProvider(instance, directory) != null) {
+        if (!AssetFiles.isDirectory(directory) || ResourceBehaviorCache.findFileProvider(instance, directory) != null) {
             return false;
         }
         instance.addCustomProvider(new FileResourceProvider<>(instance, directory));
@@ -1651,8 +1681,8 @@ public class AssetBrowser extends UIElement {
     protected void duplicateEntries(List<File> files) {
         boolean anyChanged = false;
         for (var file : files) {
-            if (file == null || !file.exists() || isReadOnly(file.getParentFile())) continue;
-            var behavior = file.isDirectory() ? null : behaviors.forFile(file);
+            if (file == null || !AssetFiles.exists(file)) continue;
+            var behavior = AssetFiles.isDirectory(file) ? null : behaviors.forFile(file);
             var path = behavior == null ? null : behaviors.pathOf(file);
             if (behavior != null && behavior.isLoaded(path) && behavior.container().getCanCopy().test(path)) {
                 behavior.container().duplicateResource(path);
@@ -1679,7 +1709,7 @@ public class AssetBrowser extends UIElement {
         var resources = new LinkedHashMap<ResourceProviderContainer<?>, List<IResourcePath>>();
         var others = new ArrayList<File>();
         for (var file : deletable) {
-            var behavior = file.isDirectory() ? null : behaviors.forFile(file);
+            var behavior = AssetFiles.isDirectory(file) ? null : behaviors.forFile(file);
             var path = behavior == null ? null : behaviors.pathOf(file);
             if (behavior != null && behavior.isLoaded(path) && behavior.container().getCanRemove().test(path)) {
                 resources.computeIfAbsent(behavior.container(), container -> new ArrayList<>()).add(path);
@@ -1706,11 +1736,10 @@ public class AssetBrowser extends UIElement {
     }
 
     protected void pasteInto(File directory) {
-        if (isReadOnly(directory)) return;
         ClipboardAssets assets = ClipboardManager.INSTANCE.paste();
         if (assets == null || assets.files().isEmpty()) return;
         for (var file : assets.files()) {
-            if (!file.exists()) continue;
+            if (!AssetFiles.exists(file)) continue;
             if (assets.cut()) {
                 FileOps.moveInto(file, directory);
             } else {
@@ -1754,8 +1783,9 @@ public class AssetBrowser extends UIElement {
                     if (!FileOps.isValidName(name)) return;
                     var renamed = new File(file.getParentFile(), name);
                     if (renamed.equals(file)) return;
-                    if (renamed.exists() || !file.renameTo(renamed)) {
-                        FileOps.showRenameError(this, renamed.exists());
+                    var taken = AssetFiles.exists(renamed);
+                    if (taken || !file.renameTo(renamed)) {
+                        FileOps.showRenameError(this, taken);
                         return;
                     }
                     afterStructureChange();
@@ -1780,7 +1810,7 @@ public class AssetBrowser extends UIElement {
 
     /** Files appeared/disappeared: refresh the grid and let the tree pick the change up on its own. */
     protected void afterStructureChange() {
-        if (currentDirectory != null && !currentDirectory.isDirectory()) {
+        if (currentDirectory != null && !AssetFiles.isDirectory(currentDirectory)) {
             openDirectory(root);
             return;
         }
@@ -1823,7 +1853,7 @@ public class AssetBrowser extends UIElement {
             // cleared: go to the picked result's folder, as Unity does
             var picked = selected != null ? selected : pendingSelection;
             stopSearch();
-            if (picked != null && picked.exists()) {
+            if (picked != null && AssetFiles.exists(picked)) {
                 revealFile(picked);
                 return;
             }
@@ -1844,7 +1874,7 @@ public class AssetBrowser extends UIElement {
             search.cancel();
         }
         var extensions = behaviors.availableResources().stream().map(Resource::getFileExtension).toList();
-        search = AssetSearch.start(roots, searchFilter, extensions, SEARCH_LIMIT);
+        search = AssetSearch.start(roots, searchFilter, extensions, SEARCH_LIMIT, AssetFiles::list);
         searchHits.clear();
         searchRendered = 0;
         searchReplacesGrid = replaceGrid;
@@ -1937,7 +1967,7 @@ public class AssetBrowser extends UIElement {
         var file = hit.file();
         var behavior = hit.directory() ? null : behaviors.forNonDirectory(file);
         if (!hit.directory() && !accepts(file, behavior)) return;
-        var entry = new GridEntry(file, behavior, hit.directory(), hit.size(), hit.lastModified());
+        var entry = new GridEntry(file, behavior, hit.directory(), hit.size(), hit.lastModified(), hit.packed());
         var index = Collections.binarySearch(searchEntries, entry, searchComparator);
         if (index < 0) {
             index = -index - 1;
@@ -1945,6 +1975,10 @@ public class AssetBrowser extends UIElement {
         searchEntries.add(index, entry);
         // no live thumbnails, the behaviors only load the open folder
         var ui = createEntryUI(file, behavior, hit.directory(), false);
+        if (hit.packed()) {
+            markReadOnly(ui, file);
+        }
+        // where it is says more here than where it is read from
         ui.style(style -> style.tooltips(Component.literal(relativePathOf(file))));
         entryUIs.put(file, ui);
         gridScroller.addScrollViewChildAt(ui, index);
@@ -2038,11 +2072,15 @@ public class AssetBrowser extends UIElement {
      * through the behavior containers instead, as {@link #screenTick()} describes. Reading each entry's
      * own timestamp would catch those too, but at one stat syscall per entry it is the poll itself that
      * would then cost the most in a large folder.
+     * <p>
+     * What the packs hold there ({@link AssetFiles}) only changes when they are reloaded, which moves
+     * {@link PackAssets#generation()}.
      */
     private static long stampOf(File directory) {
+        var packs = PackAssets.generation();
         var names = directory.list();
-        if (names == null) return -1;
-        return directory.lastModified() * 31 + names.length;
+        if (names == null) return -packs;
+        return (directory.lastModified() * 31 + names.length) * 31 + packs;
     }
 
     @Nullable

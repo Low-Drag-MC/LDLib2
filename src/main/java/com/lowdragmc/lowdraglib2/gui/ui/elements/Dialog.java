@@ -16,6 +16,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.style.StyleOrigin;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
 import com.lowdragmc.lowdraglib2.gui.util.FileNode;
 import com.lowdragmc.lowdraglib2.gui.util.WindowDragHelper;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
 import com.lowdragmc.lowdraglib2.integration.kjs.KJSBindings;
 import dev.vfyjxf.taffy.style.*;
 import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
@@ -741,7 +742,7 @@ public class Dialog extends UIElement {
             var typedDir = target != null && FileDialogActions.isWithinAny(shown, target)
                     ? FileDialogActions.navigationDirectory(target, !isSelector) : null;
             var initialDir = typedDir != null ? typedDir : FileDialogActions.openTargetDir(treeList, dir);
-            var initialName = isSelector || target == null || target.isDirectory() ? "" : target.getName();
+            var initialName = isSelector || target == null || AssetFiles.isDirectory(target) ? "" : target.getName();
             // the native picker takes no "." segments: given one it opens at its default location
             var initialPath = FileDialogDefaults.normalizeFile(initialDir).getPath();
             // The native modal may remain open for a while; keep rendering the game underneath it.
@@ -817,7 +818,7 @@ public class Dialog extends UIElement {
                         var file = new File(textField.getText());
                         if (!FileDialogActions.isWithinAny(shown, file)) {
                             if (parent != null) Dialog.showNotification("editor.error", "ldlib.gui.file_dialog.outside_root", null).show(parent);
-                        } else if (file.isDirectory() || file.exists()) {
+                        } else if (AssetFiles.exists(file)) {
                             result.accept(file);
                         } else if (parent != null){
                             Dialog.showNotification("editor.error", "editor.file_not_found", null).show(parent);
@@ -828,10 +829,10 @@ public class Dialog extends UIElement {
                             var first = nodes.stream().findFirst().get();
                             var file = first.getKey();
                             var fileName = textField.getText();
-                            if (file.isFile()) {
+                            if (first.isFile()) {
                                 file = file.getParentFile();
                             }
-                            if (!file.isDirectory()) return;
+                            if (file == null || !AssetFiles.isDirectory(file)) return;
                             var picked = new File(file, fileName);
                             if (FileDialogActions.isWithinAny(shown, picked)) {
                                 result.accept(picked);

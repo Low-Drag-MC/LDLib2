@@ -1,6 +1,7 @@
 package com.lowdragmc.lowdraglib2.gui.ui.elements;
 
 import com.lowdragmc.lowdraglib2.gui.util.FileNode;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
@@ -22,7 +23,7 @@ final class FileDialogDefaults {
             }
             return new DefaultSelection(selectedNode, selectedNode.getKey().toString());
         }
-        if (defaultValue.isDirectory()) {
+        if (AssetFiles.isDirectory(defaultValue)) {
             return new DefaultSelection(findVisibleFileNode(root, defaultValue), "");
         }
         var parent = defaultValue.getParentFile();

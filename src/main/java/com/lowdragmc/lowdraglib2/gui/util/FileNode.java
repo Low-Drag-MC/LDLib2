@@ -1,6 +1,6 @@
 package com.lowdragmc.lowdraglib2.gui.util;
 
-import com.lowdragmc.lowdraglib2.utils.FileUtility;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
 import lombok.Getter;
 import org.jetbrains.annotations.Nullable;
 
@@ -52,6 +52,8 @@ public class FileNode implements ITreeNode<File, Void> {
     private Boolean directory;
     @Nullable
     private Boolean regularFile;
+    @Nullable
+    private Boolean packed;
 
     // Cached listing, valid while the directory's stamp holds and the entry has not aged out.
     @Nullable
@@ -116,7 +118,7 @@ public class FileNode implements ITreeNode<File, Void> {
      */
     public boolean isDirectory() {
         if (directory == null) {
-            directory = key.isDirectory();
+            directory = AssetFiles.isDirectory(key);
         }
         return directory;
     }
@@ -130,9 +132,17 @@ public class FileNode implements ITreeNode<File, Void> {
      */
     public boolean isFile() {
         if (regularFile == null) {
-            regularFile = key.isFile();
+            regularFile = AssetFiles.isFile(key);
         }
         return regularFile;
+    }
+
+    /** Whether this entry is only in the packs, read-only ({@link AssetFiles#isPacked}), answered as the others are. */
+    public boolean isPacked() {
+        if (packed == null) {
+            packed = AssetFiles.isPacked(key);
+        }
+        return packed;
     }
 
     /**
@@ -160,10 +170,12 @@ public class FileNode implements ITreeNode<File, Void> {
         // so the next poll re-reads rather than trusting a half-old snapshot
         var stamp = key.lastModified();
         var children = new ArrayList<FileNode>();
-        for (var entry : FileUtility.listDirectory(key)) {
+        // a namespace's folder lists what only the packs hold there too (AssetFiles), read-only
+        for (var entry : AssetFiles.list(key)) {
             var node = new FileNode(this, dimension + 1, entry.file());
             node.directory = entry.directory();
             node.regularFile = entry.regularFile();
+            node.packed = entry.packed();
             node.valid = valid;
             if (valid != null && !valid.test(node)) continue;
             children.add(node);

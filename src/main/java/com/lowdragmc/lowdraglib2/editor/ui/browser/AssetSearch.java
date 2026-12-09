@@ -1,20 +1,17 @@
 package com.lowdragmc.lowdraglib2.editor.ui.browser;
 
+import com.lowdragmc.lowdraglib2.utils.FileUtility;
 import org.jetbrains.annotations.Nullable;
 
-import javax.annotation.Nonnull;
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.FileVisitOption;
-import java.nio.file.FileVisitResult;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.SimpleFileVisitor;
-import java.nio.file.attribute.BasicFileAttributes;
-import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.Function;
 
 /**
  * A name search over everything under some folders, walked on a virtual thread. Matches are queued as they
@@ -22,12 +19,15 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * {@link #cancel() cancelled}.
  * <p>
  * Only the name is matched, the way the grid shows it (a resource file without its extension); the
- * browser's other filters are applied as the matches are taken off. Free of game classes so it can be
- * unit tested.
+ * browser's other filters are applied as the matches are taken off. Needs nothing of the game running when
+ * it lists the disk, so it can be unit tested.
  */
 public final class AssetSearch {
-    /** Carries the attributes the walk already read, so the browser never stats the file again. */
-    public record Hit(File file, boolean directory, long size, long lastModified) {}
+    /**
+     * Carries the attributes the walk already read, so the browser never stats the file again. {@code packed}: only in
+     * the packs ({@link FileUtility.DirEntry#packed()}).
+     */
+    public record Hit(File file, boolean directory, long size, long lastModified, boolean packed) {}
 
     @Nullable
     private final Thread thread;
@@ -43,11 +43,15 @@ public final class AssetSearch {
     private volatile boolean truncated;
     private volatile int found;
 
-    private AssetSearch(List<File> roots, String query, List<String> resourceExtensions, int limit, boolean async) {
+    private final Function<File, List<FileUtility.DirEntry>> lister;
+
+    private AssetSearch(List<File> roots, String query, List<String> resourceExtensions, int limit,
+                        Function<File, List<FileUtility.DirEntry>> lister, boolean async) {
         this.roots = List.copyOf(roots);
         this.query = query.toLowerCase(Locale.ROOT);
         this.resourceExtensions = List.copyOf(resourceExtensions);
         this.limit = limit;
+        this.lister = lister;
         this.thread = async ? Thread.ofVirtual().name("ldlib2-asset-search").start(this::run) : null;
     }
 
@@ -55,14 +59,22 @@ public final class AssetSearch {
      * @param roots              walked one after another; a root itself is never a match.
      * @param resourceExtensions snapshotted by the caller, the resource view is not thread safe.
      * @param limit              the walk stops at this many matches.
+     * @param lister             what a folder holds: {@link FileUtility#listDirectory}, or
+     *                           {@link com.lowdragmc.lowdraglib2.utils.AssetFiles#list} to take in what the packs hold.
      */
+    public static AssetSearch start(List<File> roots, String query, List<String> resourceExtensions, int limit,
+                                    Function<File, List<FileUtility.DirEntry>> lister) {
+        return new AssetSearch(roots, query, resourceExtensions, limit, lister, true);
+    }
+
+    /** {@link #start}, listing what is on disk. */
     public static AssetSearch start(List<File> roots, String query, List<String> resourceExtensions, int limit) {
-        return new AssetSearch(roots, query, resourceExtensions, limit, true);
+        return start(roots, query, resourceExtensions, limit, FileUtility::listDirectory);
     }
 
     /** Runs on the calling thread and returns finished, for tests. */
     public static AssetSearch runNow(List<File> roots, String query, List<String> resourceExtensions, int limit) {
-        var search = new AssetSearch(roots, query, resourceExtensions, limit, false);
+        var search = new AssetSearch(roots, query, resourceExtensions, limit, FileUtility::listDirectory, false);
         search.run();
         return search;
     }
@@ -102,51 +114,43 @@ public final class AssetSearch {
         try {
             for (var root : roots) {
                 if (cancelled || truncated) break;
-                walk(root.toPath());
+                var seen = new HashSet<Path>();
+                enter(root, seen);
+                walk(root, seen);
             }
+        } catch (RuntimeException ignored) {
         } finally {
             finished = true;
         }
     }
 
-    private void walk(Path root) {
+    /** Depth first, a folder offered before what is in it. @return false once the walk is to stop. */
+    private boolean walk(File directory, Set<Path> seen) {
+        for (var entry : lister.apply(directory)) {
+            if (cancelled) return false;
+            if (!offer(entry)) return false;
+            if (entry.directory() && enter(entry.file(), seen) && !walk(entry.file(), seen)) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Whether a folder is yet to be walked: links are followed, so one leading back up the tree would never end. A
+     * folder only the packs hold is not on disk and cannot lead anywhere but down.
+     */
+    private static boolean enter(File directory, Set<Path> seen) {
         try {
-            Files.walkFileTree(root, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE,
-                    new SimpleFileVisitor<>() {
-                        @Override
-                        @Nonnull
-                        public FileVisitResult preVisitDirectory(@Nonnull Path dir, @Nonnull BasicFileAttributes attrs) {
-                            if (cancelled) return FileVisitResult.TERMINATE;
-                            if (!dir.equals(root) && !offer(dir, attrs, true)) {
-                                return FileVisitResult.TERMINATE;
-                            }
-                            return FileVisitResult.CONTINUE;
-                        }
-
-                        @Override
-                        @Nonnull
-                        public FileVisitResult visitFile(@Nonnull Path file, @Nonnull BasicFileAttributes attrs) {
-                            if (cancelled) return FileVisitResult.TERMINATE;
-                            // a directory lands here only when it cannot be descended into
-                            return offer(file, attrs, attrs.isDirectory())
-                                    ? FileVisitResult.CONTINUE : FileVisitResult.TERMINATE;
-                        }
-
-                        @Override
-                        @Nonnull
-                        public FileVisitResult visitFileFailed(@Nonnull Path file, @Nonnull IOException e) {
-                            return cancelled ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
-                        }
-                    });
-        } catch (IOException | RuntimeException ignored) {
+            return seen.add(directory.toPath().toRealPath());
+        } catch (IOException | RuntimeException e) {
+            return true;
         }
     }
 
     /** @return false once the limit is reached. */
-    private boolean offer(Path path, BasicFileAttributes attrs, boolean directory) {
-        var name = path.getFileName();
-        if (name == null || !matches(name.toString(), directory, query, resourceExtensions)) return true;
-        hits.add(new Hit(path.toFile(), directory, attrs.size(), attrs.lastModifiedTime().toMillis()));
+    private boolean offer(FileUtility.DirEntry entry) {
+        var file = entry.file();
+        if (!matches(file.getName(), entry.directory(), query, resourceExtensions)) return true;
+        hits.add(new Hit(file, entry.directory(), entry.size(), entry.lastModified(), entry.packed()));
         found++;
         if (found >= limit) {
             truncated = true;

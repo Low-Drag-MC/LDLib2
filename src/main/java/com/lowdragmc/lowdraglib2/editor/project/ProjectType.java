@@ -5,9 +5,9 @@ import com.lowdragmc.lowdraglib2.editor.ui.Editor;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
-import lombok.AllArgsConstructor;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
+import com.lowdragmc.lowdraglib2.utils.PackAssets;
 import lombok.Getter;
-import com.lowdragmc.lowdraglib2.utils.FileUtility;
 import net.minecraft.nbt.NbtIo;
 
 import org.jetbrains.annotations.Nullable;
@@ -16,7 +16,6 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 @Getter
-@AllArgsConstructor
 public class ProjectType {
     /**
      * The icon of this project type, as it is shown in the file menu and in the asset browser.
@@ -43,6 +42,15 @@ public class ProjectType {
      */
     public ProjectType(String name, String suffix, Supplier<IProject> projectCreator) {
         this(null, name, suffix, projectCreator);
+    }
+
+    public ProjectType(@Nullable IGuiTexture icon, String name, String suffix, Supplier<IProject> projectCreator) {
+        this.icon = icon;
+        this.name = name;
+        this.suffix = suffix;
+        this.projectCreator = projectCreator;
+        // a mod's jar holding one of these is a mod with assets: its namespace is listed with the packed files
+        PackAssets.registerSuffix(suffix);
     }
 
     public static ProjectType of(IGuiTexture icon, String name, String suffix, Supplier<IProject> projectCreator) {
@@ -149,7 +157,7 @@ public class ProjectType {
      * @throws Exception If any error occurs during file reading, data deserialization, or object creation.
      */
     public IProject loadProjectFromFile(File file) throws Exception {
-        var data = FileUtility.readNbt(file.toPath());
+        var data = AssetFiles.readNbt(file);
         var project = getProjectCreator().get();
         project.deserializeNBT(Platform.getFrozenRegistry(), Objects.requireNonNull(data));
         return project;
@@ -207,7 +215,7 @@ public class ProjectType {
      */
     public boolean isProjectDirty(IProject project, File file) throws Exception {
         var data = project.serializeNBT(Platform.getFrozenRegistry());
-        var fileData = FileUtility.readNbt(file.toPath());
+        var fileData = AssetFiles.readNbt(file);
         return !data.equals(fileData);
     }
 

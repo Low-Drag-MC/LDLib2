@@ -10,48 +10,36 @@ import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
- * Where a namespace's resource files live, when that is not the game directory's {@code ldlib2/assets/<namespace>/}.
+ * Where a namespace's own files live, when that is not the game directory's {@code ldlib2/assets/<namespace>/}: the
+ * top layer of the namespace's files ({@link AssetFiles}).
  * <p>
  * A reference names a namespace and a path ({@code file(./ldlib2/assets/<namespace>/<path>)}), not where the
  * namespace is on disk. {@link com.lowdragmc.lowdraglib2.editor.resource.FilePath} asks this table when it turns a
- * reference into a file and a file back into a reference, so the assets a mod ships are found by the same references
- * they were made with, in its dev run and in a player's game alike. Unreal's plugin mount points: {@code /PluginName/}
- * is the plugin's {@code Content} folder, wherever the plugin is.
+ * reference into a file and a file back into a reference, so what a mod's dev run saves into its source folder is
+ * referenced as it will be once the mod is a jar, where the packs serve it ({@link PackAssets}).
  * <p>
- * Not in the editor's package: a dedicated server reads a mod's assets through it too.
+ * Not in the editor's package: a dedicated server reads through it too.
  * <p>
- * One home per namespace: a mounted namespace is looked up in its mount only, never also in the game directory. An
- * overlay of several folders would cost a file check per folder on every reference resolved, and references are
- * resolved on hot paths.
+ * A mounted namespace is its folder and nothing else: the game directory's folder of that name is not read, and
+ * neither are the packs, so in a dev run the build's copy of the source folder never shows through.
  * <p>
- * The mounts made at startup ({@link #init}):
- * <ul>
- *     <li>development, writable: {@code -Dldlib2.assets.<namespace>=<folder>}, a mod's own source folder in its dev
- *     run, so what the editor saves there is what gets committed;</li>
- *     <li>mod, read-only: a mod that sets {@code ldlib2_assets = true} under {@code [modproperties.<modid>]} in its
- *     {@code neoforge.mods.toml} has its {@code assets/<modid>/} copied out of its jar into
- *     {@code ldlib2/mods/<modid>/} ({@link AssetMirror}). A copy rather than reading the jar, because everything
- *     that handles a resource file — the asset browser, the providers, {@code FilePath#file} — works on files.</li>
- * </ul>
+ * The mounts made at startup ({@link #init}) come from {@code -Dldlib2.assets.<namespace>=<folder>}: a mod's own
+ * source folder in its dev run, so what the editor saves there is what gets committed and shipped.
  */
 public final class AssetMounts {
-    /** {@code -Dldlib2.assets.<namespace>=<folder>} mounts a namespace on a folder, writable. */
+    /** {@code -Dldlib2.assets.<namespace>=<folder>} mounts a namespace on a folder. */
     public static final String DEVELOPMENT_PROPERTY_PREFIX = "ldlib2.assets.";
-    /** The key under {@code [modproperties.<modid>]} by which a mod declares its assets folder holds resources. */
-    public static final String MOD_PROPERTY = "ldlib2_assets";
     private static final String ASSETS_PREFIX = "./ldlib2/assets/";
 
     public enum Kind {
         /** A mod's source folder in its dev run. */
         DEVELOPMENT,
-        /** What a mod ships, copied out of its jar. */
-        MOD,
         /** Mounted from code. */
         CUSTOM
     }
@@ -63,18 +51,15 @@ public final class AssetMounts {
         @Getter
         private final File directory;
         @Getter
-        private final boolean writable;
-        @Getter
         private final Kind kind;
-        /** What to call it where people see it: the mod's name, or the namespace. */
+        /** What to call it where people see it. */
         @Getter
         private final String displayName;
         private final Path absolute;
 
-        private Mount(String namespace, File directory, boolean writable, Kind kind, String displayName) {
+        private Mount(String namespace, File directory, Kind kind, String displayName) {
             this.namespace = namespace;
             this.directory = directory;
-            this.writable = writable;
             this.kind = kind;
             this.displayName = displayName;
             this.absolute = directory.toPath().toAbsolutePath().normalize();
@@ -102,7 +87,7 @@ public final class AssetMounts {
 
         @Override
         public String toString() {
-            return namespace + " -> " + directory + (writable ? "" : " (read-only)");
+            return namespace + " -> " + directory;
         }
     }
 
@@ -120,11 +105,7 @@ public final class AssetMounts {
 
     private AssetMounts() {}
 
-    /**
-     * Makes the startup mounts: the development ones from the system properties, then a read-only copy of each
-     * declaring mod's assets whose namespace has none ({@link AssetMirror#mirrorDeclaredMods}). Once; the mods are
-     * all known by the time LDLib2 is constructed.
-     */
+    /** Makes the mounts the system properties ask for. Once. */
     public static synchronized void init() {
         if (initialized) return;
         initialized = true;
@@ -142,12 +123,11 @@ public final class AssetMounts {
                 continue;
             }
             try {
-                mount(namespace, directory, true, Kind.DEVELOPMENT, namespace);
+                mount(namespace, directory, Kind.DEVELOPMENT, namespace);
             } catch (IllegalArgumentException e) {
                 LDLib2.LOGGER.error("Ignoring {}={}: {}", key, folder, e.getMessage());
             }
         }
-        AssetMirror.mirrorDeclaredMods(Set.copyOf(mounts.keySet()));
         for (var mount : mounts.values()) {
             warnIfShadowed(mount);
         }
@@ -157,15 +137,14 @@ public final class AssetMounts {
      * Makes {@code directory} the home of {@code namespace}, replacing whatever was its home before. From then on,
      * every reference into the namespace resolves there, and a file there is referenced as part of the namespace.
      */
-    public static synchronized Mount mount(String namespace, File directory, boolean writable, Kind kind,
-                                           String displayName) {
-        var mount = new Mount(namespace, directory, writable, kind, displayName);
+    public static synchronized Mount mount(String namespace, File directory, Kind kind, String displayName) {
+        var mount = new Mount(namespace, directory, kind, displayName);
         if (mount.absolute.startsWith(LDLib2.getAssetsDir().toPath().toAbsolutePath().normalize())) {
             throw new IllegalArgumentException("A mount cannot be under ldlib2/assets: " + directory);
         }
         var grown = new LinkedHashMap<>(mounts);
         grown.put(namespace, mount);
-        mounts = Map.copyOf(grown);
+        mounts = Collections.unmodifiableMap(grown);
         version++;
         LDLib2.LOGGER.info("Mounted {}", mount);
         return mount;
@@ -176,7 +155,7 @@ public final class AssetMounts {
         if (!mounts.containsKey(namespace)) return false;
         var shrunk = new LinkedHashMap<>(mounts);
         shrunk.remove(namespace);
-        mounts = Map.copyOf(shrunk);
+        mounts = Collections.unmodifiableMap(shrunk);
         version++;
         return true;
     }
@@ -190,7 +169,7 @@ public final class AssetMounts {
         return List.copyOf(mounts.values());
     }
 
-    /** The folder a namespace's files are in: its mount's, or {@code ldlib2/assets/<namespace>/}. */
+    /** The folder a namespace's own files are in: its mount's, or {@code ldlib2/assets/<namespace>/}. */
     public static File directoryOf(String namespace) {
         var mount = mounts.get(namespace);
         return mount != null ? mount.directory : new File(LDLib2.getAssetsDir(), namespace);
@@ -206,12 +185,6 @@ public final class AssetMounts {
             if (mount.contains(path)) return mount;
         }
         return null;
-    }
-
-    /** Whether {@code file} is in a mount nothing may write to: a mod's copy. */
-    public static boolean isReadOnly(File file) {
-        var mount = containing(file);
-        return mount != null && !mount.writable;
     }
 
     /** Whether {@code file} is a mount's folder or holds one: moved or deleted, it would take a namespace with it. */

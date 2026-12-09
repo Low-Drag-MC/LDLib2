@@ -13,6 +13,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.SearchComponent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.UIElementProvider;
 import com.lowdragmc.lowdraglib2.utils.AssetMounts;
+import com.lowdragmc.lowdraglib2.utils.PackAssets;
 import com.lowdragmc.lowdraglib2.utils.search.IResultHandler;
 import lombok.Getter;
 import net.minecraft.core.HolderLookup;
@@ -66,6 +67,8 @@ public class ResourceInstance<T> implements INBTSerializable<CompoundTag> {
 
     public ResourceInstance(Resource<T> resource) {
         this.resource = resource;
+        // a mod's jar holding one of these is a mod with assets: its namespace is listed with the packed files
+        PackAssets.registerSuffix(resource.getFileExtension());
         this.displayMode = resource.getDefaultDisplayMode();
         this.uiWidth = resource.getDefaultUIWidth();
         this.loadResource();
@@ -84,10 +87,19 @@ public class ResourceInstance<T> implements INBTSerializable<CompoundTag> {
 
     protected void buildBuiltin() {
         this.resource.buildBuiltin(this);
-        // the mods' folders, offered as the global folder is, and never saved in the meta file
-        for (var folder : AssetMounts.foldersHolding(resource.getFileExtension())) {
+        // the mods' folders, offered as the global folder is, and never saved in the meta file: those a dev run's
+        // source folders hold, then those the mods' jars hold, each read through its namespace's layers
+        var suffix = resource.getFileExtension();
+        for (var folder : AssetMounts.foldersHolding(suffix)) {
             var provider = new FileResourceProvider<>(this, folder.directory());
             provider.setName(folder.name());
+            addBuiltinProvider(provider);
+        }
+        for (var place : PackAssets.foldersHolding(suffix)) {
+            var namespace = new File(LDLib2.getAssetsDir(), place.namespace());
+            var provider = new FileResourceProvider<>(this,
+                    place.path().isEmpty() ? namespace : new File(namespace, place.path()));
+            provider.setName(place.path().isEmpty() ? place.namespace() : place.namespace() + "/" + place.path());
             addBuiltinProvider(provider);
         }
     }

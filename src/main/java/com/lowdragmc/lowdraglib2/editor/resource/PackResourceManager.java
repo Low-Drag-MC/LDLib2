@@ -1,5 +1,6 @@
 package com.lowdragmc.lowdraglib2.editor.resource;
 
+import com.lowdragmc.lowdraglib2.utils.PackAssets;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 
@@ -26,6 +27,7 @@ public final class PackResourceManager implements ResourceManagerReloadListener 
     @Override
     @ParametersAreNonnullByDefault
     public void onResourceManagerReload(ResourceManager resourceManager) {
+        PackAssets.clear();
         for (var provider : providers) {
             provider.clear();
             provider.resourceInstance.clearCache();

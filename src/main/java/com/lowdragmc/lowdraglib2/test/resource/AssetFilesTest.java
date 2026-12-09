@@ -1,0 +1,145 @@
+package com.lowdragmc.lowdraglib2.test.resource;
+
+import com.lowdragmc.lowdraglib2.LDLib2;
+import com.lowdragmc.lowdraglib2.Platform;
+import com.lowdragmc.lowdraglib2.editor.ui.browser.FileOps;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
+import com.lowdragmc.lowdraglib2.utils.FileUtility;
+import com.lowdragmc.lowdraglib2.utils.PackAssets;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtIo;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * A namespace's files in layers ({@link AssetFiles}), on what LDLib2's own mod file ships: the UI examples in
+ * {@code assets/ldlib2/resources/examples/}. They are read, listed and offered from there, read-only; a file of the
+ * same path in the game folder lies over theirs, and deleting it brings theirs back.
+ */
+@GameTestHolder(LDLib2.MOD_ID)
+public class AssetFilesTest {
+    private static final String EXAMPLES = "resources/examples";
+    private static final String SUFFIX = ".ui.nbt";
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void whatAModShipsIsReadOnlyAndListed(GameTestHelper helper) {
+        PackAssets.registerSuffix(SUFFIX);
+        var folder = examples();
+        var file = new File(folder, "example_layout.ui.nbt");
+        try {
+            helper.assertFalse(file.exists(), "The game folder holds " + file + ", the mod's cannot be tested");
+            helper.assertTrue(PackAssets.namespaces().contains(LDLib2.MOD_ID), "Listed " + PackAssets.namespaces());
+            helper.assertTrue(AssetFiles.exists(file) && AssetFiles.isFile(file) && !AssetFiles.isDirectory(file),
+                    "Not a file in the layers");
+            helper.assertTrue(AssetFiles.isPacked(file) && AssetFiles.isReadOnly(file), "Not read-only");
+            helper.assertTrue(AssetFiles.isDirectory(folder), "Its folder is not one");
+            // moved or deleted, these would leave the mod's files behind
+            helper.assertTrue(AssetFiles.holdsPacked(folder) && AssetFiles.holdsPacked(folder.getParentFile()),
+                    "Its folders do not hold it");
+            var listed = entriesOf(folder, file);
+            helper.assertTrue(listed.size() == 1 && listed.getFirst().packed() && listed.getFirst().regularFile(),
+                    "Listed as " + listed);
+            var tag = AssetFiles.readNbt(file);
+            helper.assertTrue(tag != null && !tag.isEmpty(), "Not read");
+            helper.assertTrue(AssetFiles.sourceOf(file) != null, "Read from nowhere");
+            helper.assertTrue(PackAssets.foldersHolding(SUFFIX).contains(new PackAssets.Place(LDLib2.MOD_ID, EXAMPLES)),
+                    "Its folder is not offered: " + PackAssets.foldersHolding(SUFFIX));
+            helper.succeed();
+        } catch (IOException e) {
+            helper.fail("IO failure: " + e);
+        }
+    }
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void aFileInTheGameFolderLiesOverTheMods(GameTestHelper helper) {
+        PackAssets.registerSuffix(SUFFIX);
+        var folder = examples();
+        var file = new File(folder, "button.ui.nbt");
+        var made = missingFolders(folder);
+        try {
+            helper.assertFalse(file.exists(), "The game folder holds " + file + ", the mod's cannot be tested");
+            var shipped = AssetFiles.readNbt(file);
+            helper.assertTrue(shipped != null, "The mod's file is not read");
+
+            var own = new CompoundTag();
+            own.putString("type", "mine");
+            Files.createDirectories(folder.toPath());
+            NbtIo.write(own, file.toPath());
+            helper.assertFalse(AssetFiles.isPacked(file) || AssetFiles.isReadOnly(file), "The game folder's is read-only");
+            helper.assertTrue(own.equals(AssetFiles.readNbt(file)), "The mod's is read over the game folder's");
+            var listed = entriesOf(folder, file);
+            helper.assertTrue(listed.size() == 1 && !listed.getFirst().packed(), "Listed as " + listed);
+            helper.assertTrue(AssetFiles.holdsPacked(folder), "The folder no longer holds the mod's other files");
+
+            Files.delete(file.toPath());
+            helper.assertTrue(AssetFiles.isPacked(file) && shipped.equals(AssetFiles.readNbt(file)),
+                    "Deleted, the mod's is not back");
+            helper.succeed();
+        } catch (IOException e) {
+            helper.fail("IO failure: " + e);
+        } finally {
+            file.delete();
+            made.forEach(File::delete);
+        }
+    }
+
+    /** Copied out of the mod as any file is; into its own folder, beside it rather than over it. */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void whatAModShipsCopiesOut(GameTestHelper helper) {
+        PackAssets.registerSuffix(SUFFIX);
+        var folder = examples();
+        var file = new File(folder, "example_layout.ui.nbt");
+        var elsewhere = new File(Platform.getGamePath().toFile(), LDLib2.MOD_ID + "/gametest/pack_copy");
+        var made = missingFolders(folder);
+        File copy = null, beside = null;
+        try {
+            elsewhere.mkdirs();
+            var shipped = AssetFiles.readNbt(file);
+            copy = FileOps.copyInto(file, elsewhere);
+            helper.assertTrue(copy != null && copy.isFile() && Objects.equals(shipped, AssetFiles.readNbt(copy)),
+                    "Copied to " + copy);
+
+            beside = FileOps.copyInto(file, folder);
+            helper.assertTrue(beside != null && beside.isFile() && !beside.equals(file),
+                    "Copied into its folder as " + beside);
+            helper.assertTrue(AssetFiles.isPacked(file), "The copy lies over the mod's");
+            helper.succeed();
+        } catch (IOException e) {
+            helper.fail("IO failure: " + e);
+        } finally {
+            if (copy != null) copy.delete();
+            if (beside != null) beside.delete();
+            elsewhere.delete();
+            made.forEach(File::delete);
+        }
+    }
+
+    private static File examples() {
+        return new File(LDLib2.getAssetsDir(), LDLib2.MOD_ID + "/" + EXAMPLES);
+    }
+
+    private static List<FileUtility.DirEntry> entriesOf(File folder, File file) {
+        return AssetFiles.list(folder).stream().filter(entry -> entry.file().equals(file)).toList();
+    }
+
+    /** {@code folder} and those above it that are not there yet, innermost first: what a test made, to delete. */
+    private static List<File> missingFolders(File folder) {
+        var missing = new ArrayList<File>();
+        for (var directory = folder; directory != null && !directory.exists(); directory = directory.getParentFile()) {
+            missing.add(directory);
+        }
+        return missing;
+    }
+}
