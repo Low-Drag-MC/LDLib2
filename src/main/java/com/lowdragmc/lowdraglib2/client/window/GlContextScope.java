@@ -1,5 +1,6 @@
 package com.lowdragmc.lowdraglib2.client.window;
 
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.UIDrawBatcher;
 import com.lowdragmc.lowdraglib2.utils.Scope;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.neoforged.api.distmarker.Dist;
@@ -49,6 +50,7 @@ public final class GlContextScope implements Scope {
      */
     public static GlContextScope enter(long handle, GLCapabilities capabilities) {
         RenderSystem.assertOnRenderThread();
+        UIDrawBatcher.barrier();
         var previousHandle = GLFW.glfwGetCurrentContext();
         var previousCapabilities = GL.getCapabilities();
         // Publish this context's writes before the other one reads the shared textures.
@@ -68,6 +70,7 @@ public final class GlContextScope implements Scope {
      */
     public static GLCapabilities createCapabilitiesFor(long handle) {
         RenderSystem.assertOnRenderThread();
+        UIDrawBatcher.barrier();
         var previousHandle = GLFW.glfwGetCurrentContext();
         var previousCapabilities = GL.getCapabilities();
         GLFW.glfwMakeContextCurrent(handle);

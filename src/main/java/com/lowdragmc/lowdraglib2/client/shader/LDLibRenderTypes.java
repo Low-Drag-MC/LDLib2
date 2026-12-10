@@ -1,6 +1,9 @@
 package com.lowdragmc.lowdraglib2.client.shader;
 
 import com.lowdragmc.lowdraglib2.client.LDLibClientConfig;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.BatchableRenderTypes;
+import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.Util;
@@ -41,7 +44,7 @@ public class LDLibRenderTypes extends RenderType {
     private static final RenderStateShard.ShaderStateShard GUI_TEXTURE_SHADER = new RenderStateShard.ShaderStateShard(
             LDLibShaders::getGuiTexture);
 
-    private static final Function<ResourceLocation, RenderType> GUI_TEXTURE = Util.memoize(
+    private static final Function<ResourceLocation, RenderType> GUI_TEXTURE = Util.<ResourceLocation, RenderType>memoize(
             texture -> create(
                     "gui_texture",
                     DefaultVertexFormat.POSITION_TEX_COLOR,
@@ -55,7 +58,7 @@ public class LDLibRenderTypes extends RenderType {
                             .setWriteMaskState(COLOR_WRITE)
                             .createCompositeState(false)
             )
-    );
+    ).andThen(BatchableRenderTypes::mark);
 
     private static final RenderStateShard.ShaderStateShard HSB_SHADER = new RenderStateShard.ShaderStateShard(
             LDLibShaders::getHsbShader);
@@ -111,25 +114,25 @@ public class LDLibRenderTypes extends RenderType {
      * These mirror vanilla's {@code RenderType.text*} states one for one, only swapping the shader and turning
      * on linear filtering, so LDLib text layers against the rest of the GUI exactly like vanilla text does.
      */
-    private static final Function<ResourceLocation, RenderType> SDF_TEXT = Util.memoize(
+    private static final Function<ResourceLocation, RenderType> SDF_TEXT = Util.<ResourceLocation, RenderType>memoize(
             texture -> create("ldlib_sdf_text", DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP,
                     VertexFormat.Mode.QUADS, 786432, false, true,
-                    sdfTextState(texture).createCompositeState(false)));
+                    sdfTextState(texture).createCompositeState(false))).andThen(BatchableRenderTypes::mark);
 
-    private static final Function<ResourceLocation, RenderType> SDF_TEXT_SEE_THROUGH = Util.memoize(
+    private static final Function<ResourceLocation, RenderType> SDF_TEXT_SEE_THROUGH = Util.<ResourceLocation, RenderType>memoize(
             texture -> create("ldlib_sdf_text_see_through", DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP,
                     VertexFormat.Mode.QUADS, 1536, false, true,
                     sdfTextState(texture)
                             .setDepthTestState(NO_DEPTH_TEST)
                             .setWriteMaskState(COLOR_WRITE)
-                            .createCompositeState(false)));
+                            .createCompositeState(false))).andThen(BatchableRenderTypes::mark);
 
-    private static final Function<ResourceLocation, RenderType> SDF_TEXT_POLYGON_OFFSET = Util.memoize(
+    private static final Function<ResourceLocation, RenderType> SDF_TEXT_POLYGON_OFFSET = Util.<ResourceLocation, RenderType>memoize(
             texture -> create("ldlib_sdf_text_polygon_offset", DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP,
                     VertexFormat.Mode.QUADS, 1536, false, true,
                     sdfTextState(texture)
                             .setLayeringState(POLYGON_OFFSET_LAYERING)
-                            .createCompositeState(false)));
+                            .createCompositeState(false))).andThen(BatchableRenderTypes::mark);
 
     private static CompositeState.CompositeStateBuilder sdfTextState(ResourceLocation texture) {
         return CompositeState.builder()
@@ -152,6 +155,44 @@ public class LDLibRenderTypes extends RenderType {
                     .setWriteMaskState(COLOR_WRITE)
                     .createCompositeState(false)
     );
+
+    private static final RenderStateShard.ShaderStateShard SDF_RECT_SHADER = new RenderStateShard.ShaderStateShard(
+            LDLibShaders::getSDFRectBatched);
+
+    /**
+     * Premultiplied alpha, which is what the SDF rect fragment shader outputs.
+     */
+    private static final RenderStateShard.TransparencyStateShard PREMULTIPLIED_TRANSPARENCY =
+            new RenderStateShard.TransparencyStateShard("ldlib2_premultiplied_transparency", () -> {
+                RenderSystem.enableBlend();
+                RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+                        GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
+            }, () -> {
+                RenderSystem.disableBlend();
+                RenderSystem.defaultBlendFunc();
+            });
+
+    /**
+     * Rounded, bordered rects whose shape and colors travel per vertex in
+     * {@link LDLibShaders#SDF_RECT_VERTEX_FORMAT}. Depth test and write mask are left to the caller, like the
+     * immediate SDF rect draw this replaces.
+     */
+    private static final RenderType SDF_RECT = create("ldlib2_sdf_rect",
+            LDLibShaders.SDF_RECT_VERTEX_FORMAT, VertexFormat.Mode.QUADS, 1536, false, false,
+            CompositeState.builder()
+                    .setShaderState(SDF_RECT_SHADER)
+                    .setTransparencyState(PREMULTIPLIED_TRANSPARENCY)
+                    .setDepthTestState(NO_DEPTH_TEST)
+                    .createCompositeState(false));
+
+    static {
+        BatchableRenderTypes.mark(SDF_RECT);
+        BatchableRenderTypes.mark(POSITION_COLOR_NO_DEPTH);
+        BatchableRenderTypes.mark(HSB);
+        BatchableRenderTypes.mark(RECT);
+        BatchableRenderTypes.mark(STRIP_LINES);
+        BatchableRenderTypes.mark(GRAPH_WIRE);
+    }
 
     public LDLibRenderTypes(String name, VertexFormat format, VertexFormat.Mode mode, int bufferSize, boolean affectsCrumbling, boolean sortOnUpload, Runnable setupState, Runnable clearState) {
         super(name, format, mode, bufferSize, affectsCrumbling, sortOnUpload, setupState, clearState);
@@ -185,10 +226,14 @@ public class LDLibRenderTypes extends RenderType {
         return GRAPH_WIRE;
     }
 
+    public static RenderType sdfRect() {
+        return SDF_RECT;
+    }
+
     private static final RenderStateShard.ShaderStateShard RASTER_TEXT_SHADER =
             new RenderStateShard.ShaderStateShard(LDLibShaders::getRasterText);
 
-    private static final Function<ResourceLocation, RenderType> RASTER_TEXT = Util.memoize(
+    private static final Function<ResourceLocation, RenderType> RASTER_TEXT = Util.<ResourceLocation, RenderType>memoize(
             texture -> create("ldlib_raster_text", DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP,
                     VertexFormat.Mode.QUADS, 786432, false, true,
                     CompositeState.builder()
@@ -198,7 +243,7 @@ public class LDLibRenderTypes extends RenderType {
                             .setTextureState(new TextureStateShard(texture, false, false))
                             .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
                             .setLightmapState(LIGHTMAP)
-                            .createCompositeState(false)));
+                            .createCompositeState(false))).andThen(BatchableRenderTypes::mark);
 
     /**
      * Render types for glyphs rasterized at the size they are drawn at. Unlike the distance field they need no

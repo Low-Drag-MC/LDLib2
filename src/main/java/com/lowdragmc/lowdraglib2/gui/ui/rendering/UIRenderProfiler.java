@@ -40,6 +40,9 @@ public final class UIRenderProfiler {
     private static int renderTypeDraws;
     private static int immediateDraws;
     private static int barrierFlushes;
+    private static int batchFlushes;
+    private static int batchedCommands;
+    private static int batches;
 
     private static final LongArrayList cpuNanos = new LongArrayList();
     private static final LongArrayList gpuNanos = new LongArrayList();
@@ -50,6 +53,9 @@ public final class UIRenderProfiler {
     private static final LongArrayList renderTypeDrawSamples = new LongArrayList();
     private static final LongArrayList immediateDrawSamples = new LongArrayList();
     private static final LongArrayList barrierSamples = new LongArrayList();
+    private static final LongArrayList flushSamples = new LongArrayList();
+    private static final LongArrayList commandSamples = new LongArrayList();
+    private static final LongArrayList batchSamples = new LongArrayList();
     private static final Object2IntLinkedOpenHashMap<String> renderTypeCounts = new Object2IntLinkedOpenHashMap<>();
     private static final Object2IntLinkedOpenHashMap<String> immediateCounts = new Object2IntLinkedOpenHashMap<>();
 
@@ -92,6 +98,7 @@ public final class UIRenderProfiler {
         var result = new Result(cpuNanos.toLongArray(), gpuNanos.toLongArray(), framePeriods.toLongArray(),
                 drawCallSamples.toLongArray(), shaderApplySamples.toLongArray(), uploadSamples.toLongArray(),
                 renderTypeDrawSamples.toLongArray(), immediateDrawSamples.toLongArray(), barrierSamples.toLongArray(),
+                flushSamples.toLongArray(), commandSamples.toLongArray(), batchSamples.toLongArray(),
                 new Object2IntLinkedOpenHashMap<>(renderTypeCounts), new Object2IntLinkedOpenHashMap<>(immediateCounts));
         reset();
         return result;
@@ -110,6 +117,9 @@ public final class UIRenderProfiler {
         renderTypeDrawSamples.clear();
         immediateDrawSamples.clear();
         barrierSamples.clear();
+        flushSamples.clear();
+        commandSamples.clear();
+        batchSamples.clear();
         renderTypeCounts.clear();
         immediateCounts.clear();
         java.util.Arrays.fill(queryPending, false);
@@ -123,6 +133,7 @@ public final class UIRenderProfiler {
     public static void beginUIFrame() {
         if (!enabled || depth++ > 0) return;
         drawCalls = shaderApplies = bufferUploads = renderTypeDraws = immediateDraws = barrierFlushes = 0;
+        batchFlushes = batchedCommands = batches = 0;
         if (queries != null) {
             drainQueries(false);
             if (!queryPending[queryCursor]) {
@@ -152,6 +163,9 @@ public final class UIRenderProfiler {
         renderTypeDrawSamples.add(renderTypeDraws);
         immediateDrawSamples.add(immediateDraws);
         barrierSamples.add(barrierFlushes);
+        flushSamples.add(batchFlushes);
+        commandSamples.add(batchedCommands);
+        batchSamples.add(batches);
     }
 
     private static void drainQueries(boolean wait) {
@@ -185,9 +199,24 @@ public final class UIRenderProfiler {
         if (counting()) barrierFlushes++;
     }
 
+    /** The batcher replayed {@code commands} recorded draws as {@code batches} draw calls. */
+    public static void onBatchFlush(int commands, int batches) {
+        if (!counting()) return;
+        batchFlushes++;
+        batchedCommands += commands;
+        UIRenderProfiler.batches += batches;
+    }
+
     public static void onRenderTypeDraw(RenderType renderType) {
         if (!counting()) return;
         inRenderTypeDraw++;
+        renderTypeDraws++;
+        if (detailed) renderTypeCounts.addTo(renderTypeName(renderType), 1);
+    }
+
+    /** A render type draw the batcher took over; it is counted but did not draw by itself. */
+    public static void onRenderTypeRecorded(RenderType renderType) {
+        if (!counting()) return;
         renderTypeDraws++;
         if (detailed) renderTypeCounts.addTo(renderTypeName(renderType), 1);
     }
@@ -206,7 +235,7 @@ public final class UIRenderProfiler {
         }
     }
 
-    private static String renderTypeName(RenderType renderType) {
+    public static String renderTypeName(RenderType renderType) {
         var full = renderType.toString();
         // CompositeRenderType#toString appends the whole state; the name is enough to group by
         if (full.startsWith("RenderType[")) {
@@ -223,6 +252,7 @@ public final class UIRenderProfiler {
     public record Result(long[] cpuNanos, long[] gpuNanos, long[] framePeriods,
                          long[] drawCalls, long[] shaderApplies, long[] bufferUploads,
                          long[] renderTypeDraws, long[] immediateDraws, long[] barrierFlushes,
+                         long[] batchFlushes, long[] batchedCommands, long[] batches,
                          Object2IntLinkedOpenHashMap<String> renderTypeCounts,
                          Object2IntLinkedOpenHashMap<String> immediateCounts) {
 

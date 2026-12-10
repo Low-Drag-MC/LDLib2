@@ -1,6 +1,7 @@
 package com.lowdragmc.lowdraglib2.client.scene;
 
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.UIDrawBatcher;
 import com.mojang.blaze3d.pipeline.MainTarget;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -156,6 +157,7 @@ public class FBOWorldSceneRenderer extends WorldSceneRenderer {
     }
 
     private RenderTargetScope bindFBO(){
+        UIDrawBatcher.barrier();
         if (!checkFBOValid()) {
             createFBO();
         }

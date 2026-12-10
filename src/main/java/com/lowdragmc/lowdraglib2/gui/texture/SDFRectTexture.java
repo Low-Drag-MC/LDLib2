@@ -1,29 +1,28 @@
 package com.lowdragmc.lowdraglib2.gui.texture;
 
+import com.lowdragmc.lowdraglib2.client.shader.LDLibRenderTypes;
 import com.lowdragmc.lowdraglib2.client.shader.LDLibShaders;
 import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigColor;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigNumber;
 import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigSetter;
 import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
+import com.lowdragmc.lowdraglib2.core.mixins.accessor.BufferBuilderAccessor;
 import com.lowdragmc.lowdraglib2.gui.ui.data.Transform2D;
 import com.lowdragmc.lowdraglib2.integration.kjs.KJSBindings;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
-import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferUploader;
-import com.mojang.blaze3d.vertex.Tesselator;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.experimental.Accessors;
 import net.minecraft.client.gui.GuiGraphics;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import org.joml.Matrix4f;
 import org.joml.Vector4f;
-
-import static com.mojang.blaze3d.vertex.DefaultVertexFormat.*;
+import org.lwjgl.system.MemoryUtil;
 
 @KJSBindings
 @LDLRegisterClient(name = "sdf_rect_texture", registry = "ldlib2:gui_texture")
@@ -136,48 +135,52 @@ public class SDFRectTexture extends TransformTexture {
         pose.translate(x + halfWidth, y + halfHeight, 0);
         var mat = pose.last().pose();
 
-        var modelView = RenderSystem.getModelViewStack();
-        modelView.pushMatrix();
-        modelView.mul(mat);
-        RenderSystem.applyModelViewMatrix();
-
-        RenderSystem.enableBlend();
-        // the shader writes premultiplied colour
-        RenderSystem.blendFuncSeparate(
-                GlStateManager.SourceFactor.ONE,
-                GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
-                GlStateManager.SourceFactor.ONE,
-                GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA
-        );
         RenderSystem.disableDepthTest();
 
-        RenderSystem.setShader(LDLibShaders::getSDFRect);
-        var shader = LDLibShaders.getSDFRect();
-        shader.safeGetUniform("Radius").set(radius);
-        shader.safeGetUniform("HalfSize").set(halfWidth, halfHeight);
-        shader.safeGetUniform("FillColor").set(fillVec);
-
-        shader.safeGetUniform("Border").set(stroke);
-
-        if (stroke > 0) {
-            shader.safeGetUniform("BorderColor").set(borderVec);
-        }
-
-        var buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, POSITION);
-
+        // the shape and colors go per vertex rather than in uniforms, so consecutive rects can share a draw
+        var type = LDLibRenderTypes.sdfRect();
+        var bufferSource = graphics.bufferSource();
+        var buffer = bufferSource.getBuffer(type);
         // a margin past the shape, so the anti-aliased edge has pixels to fade out on
         var quadHalfWidth = halfWidth + AA_MARGIN;
         var quadHalfHeight = halfHeight + AA_MARGIN;
-        buffer.addVertex(-quadHalfWidth, quadHalfHeight, 0);
-        buffer.addVertex(quadHalfWidth, quadHalfHeight, 0);
-        buffer.addVertex(quadHalfWidth, -quadHalfHeight, 0);
-        buffer.addVertex(-quadHalfWidth, -quadHalfHeight, 0);
-        BufferUploader.drawWithShader(buffer.buildOrThrow());
-        // back to what the GUI draws with: a blit after this one sets no blend function of its own
-        RenderSystem.defaultBlendFunc();
+        vertex(buffer, mat, -quadHalfWidth, quadHalfHeight, halfWidth, halfHeight, fillVec, borderVec);
+        vertex(buffer, mat, quadHalfWidth, quadHalfHeight, halfWidth, halfHeight, fillVec, borderVec);
+        vertex(buffer, mat, quadHalfWidth, -quadHalfHeight, halfWidth, halfHeight, fillVec, borderVec);
+        vertex(buffer, mat, -quadHalfWidth, -quadHalfHeight, halfWidth, halfHeight, fillVec, borderVec);
+        bufferSource.endBatch(type);
 
-        modelView.popMatrix();
-        RenderSystem.applyModelViewMatrix();
+        // leave the state the way the immediate draw always has: blending on with the GUI's blend function,
+        // so a blit after this one that sets no blend function of its own still blends
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.setShader(LDLibShaders::getSDFRect);
         pose.popPose();
+    }
+
+    @OnlyIn(Dist.CLIENT)
+    private void vertex(VertexConsumer buffer, Matrix4f mat, float localX, float localY, float halfWidth,
+                        float halfHeight, Vector4f fillVec, Vector4f borderVec) {
+        buffer.addVertex(mat, localX, localY, 0).setUv(localX, localY);
+        if (!(buffer instanceof BufferBuilderAccessor accessor)) return;
+        long p = accessor.invokeBeginElement(LDLibShaders.SDF_FILL_COLOR);
+        if (p != -1L) put(p, fillVec.x, fillVec.y, fillVec.z, fillVec.w);
+        p = accessor.invokeBeginElement(LDLibShaders.SDF_BORDER_COLOR);
+        if (p != -1L) put(p, borderVec.x, borderVec.y, borderVec.z, borderVec.w);
+        p = accessor.invokeBeginElement(LDLibShaders.SDF_RADIUS);
+        if (p != -1L) put(p, radius.x, radius.y, radius.z, radius.w);
+        p = accessor.invokeBeginElement(LDLibShaders.SDF_SHAPE);
+        if (p != -1L) {
+            MemoryUtil.memPutFloat(p, halfWidth);
+            MemoryUtil.memPutFloat(p + 4L, halfHeight);
+            MemoryUtil.memPutFloat(p + 8L, stroke);
+        }
+    }
+
+    private static void put(long p, float a, float b, float c, float d) {
+        MemoryUtil.memPutFloat(p, a);
+        MemoryUtil.memPutFloat(p + 4L, b);
+        MemoryUtil.memPutFloat(p + 8L, c);
+        MemoryUtil.memPutFloat(p + 12L, d);
     }
 }

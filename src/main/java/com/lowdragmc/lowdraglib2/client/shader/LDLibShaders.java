@@ -103,6 +103,8 @@ public class LDLibShaders {
     @Getter
     private static ShaderInstance SDFRect;
     @Getter
+    private static ShaderInstance SDFRectBatched;
+    @Getter
     private static ShaderInstance guiTexture;
     @Getter
     private static ShaderInstance sdfText;
@@ -119,6 +121,28 @@ public class LDLibShaders {
 			.add("Position", POSITION)
 			.add("HSB_ALPHA", HSB_Alpha)
 			.build();
+
+    /**
+     * Per-vertex parameters of {@link LDLibRenderTypes#sdfRect()}: fill color, border color, corner radii, and
+     * (half width, half height, border width). They carry what the immediate SDF rect passes as uniforms, so
+     * rects with different parameters can still share a draw call.
+     */
+    public static final VertexFormatElement SDF_FILL_COLOR = VertexFormatElement.register(VertexFormatElement.findNextId(), 0, VertexFormatElement.Type.FLOAT, VertexFormatElement.Usage.GENERIC, 4);
+    public static final VertexFormatElement SDF_BORDER_COLOR = VertexFormatElement.register(VertexFormatElement.findNextId(), 0, VertexFormatElement.Type.FLOAT, VertexFormatElement.Usage.GENERIC, 4);
+    public static final VertexFormatElement SDF_RADIUS = VertexFormatElement.register(VertexFormatElement.findNextId(), 0, VertexFormatElement.Type.FLOAT, VertexFormatElement.Usage.GENERIC, 4);
+    public static final VertexFormatElement SDF_SHAPE = VertexFormatElement.register(VertexFormatElement.findNextId(), 0, VertexFormatElement.Type.FLOAT, VertexFormatElement.Usage.GENERIC, 3);
+
+    /**
+     * Position, the position relative to the rect's center, then the {@code SDF_*} elements.
+     */
+    public static final VertexFormat SDF_RECT_VERTEX_FORMAT = VertexFormat.builder()
+            .add("Position", POSITION)
+            .add("LocalPos", VertexFormatElement.UV0)
+            .add("FillColor", SDF_FILL_COLOR)
+            .add("BorderColor", SDF_BORDER_COLOR)
+            .add("Radius", SDF_RADIUS)
+            .add("Shape", SDF_SHAPE)
+            .build();
 
     public static void registerShaders(RegisterShadersEvent registerShadersEvent) {
 		var resourceProvider = registerShadersEvent.getResourceProvider();
@@ -144,6 +168,9 @@ public class LDLibShaders {
             registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
                             LDLib2.id("sdf_rect"), DefaultVertexFormat.POSITION),
                     shaderInstance -> SDFRect = shaderInstance);
+            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
+                            LDLib2.id("sdf_rect_batched"), SDF_RECT_VERTEX_FORMAT),
+                    shaderInstance -> SDFRectBatched = shaderInstance);
             registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
                             LDLib2.id("gui_texture"), DefaultVertexFormat.POSITION_TEX_COLOR),
                     shaderInstance -> guiTexture = shaderInstance);

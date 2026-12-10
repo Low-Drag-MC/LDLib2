@@ -9,11 +9,13 @@ import org.apache.commons.lang3.tuple.Pair;
 import java.util.Locale;
 
 /**
- * Client only settings for LDLib2, everything currently under the {@code font} section.
+ * Client only settings for LDLib2: text rendering under the {@code font} section and UI drawing under the
+ * {@code rendering} section.
  * <p>
- * This is the only place these are configured. Changes reach
+ * This is the only place these are configured. Font changes reach
  * {@link com.lowdragmc.lowdraglib2.client.font.LDFontManager} through {@code ModConfigEvent}, so editing the
- * file, using the config screen and calling a setter here all take effect on their own.
+ * file, using the config screen and calling a setter here all take effect on their own. Rendering changes
+ * apply from the next frame.
  */
 public class LDLibClientConfig {
 
@@ -75,6 +77,7 @@ public class LDLibClientConfig {
     public final ModConfigSpec.EnumValue<FontRenderMode> fontRenderMode;
     public final ModConfigSpec.IntValue fontRasterMaxSize;
     public final ModConfigSpec.IntValue fontRasterEvictSeconds;
+    public final ModConfigSpec.BooleanValue uiBatching;
 
     private LDLibClientConfig(ModConfigSpec.Builder builder) {
         builder.translation(LANG + "font").push("font");
@@ -119,6 +122,14 @@ public class LDLibClientConfig {
                         "again every frame. Turn off if text ever renders with stale styling.")
                 .translation(LANG + "font.textLayoutCache")
                 .define("textLayoutCache", true);
+        builder.pop();
+
+        builder.translation(LANG + "rendering").push("rendering");
+        uiBatching = builder
+                .comment("Collect the draws of a UI frame and merge those that do not overlap into as few draw",
+                        "calls as possible. Turn off to draw everything immediately, the way it was before.")
+                .translation(LANG + "rendering.uiBatching")
+                .define("uiBatching", true);
         builder.pop();
     }
 
@@ -173,5 +184,12 @@ public class LDLibClientConfig {
 
     public static int rasterEvictSeconds() {
         return SPEC.isLoaded() ? INSTANCE.fontRasterEvictSeconds.get() : 30;
+    }
+
+    /**
+     * @return true when LDLib UI frames batch their draws, see {@code rendering.uiBatching}
+     */
+    public static boolean uiBatching() {
+        return SPEC.isLoaded() ? INSTANCE.uiBatching.get() : true;
     }
 }

@@ -1,5 +1,6 @@
 package com.lowdragmc.lowdraglib2.client.utils;
 
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.UIDrawBatcher;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.*;
 import net.neoforged.api.distmarker.Dist;
@@ -27,6 +28,15 @@ public class RenderUtils {
      * @param renderMaskVisible should mask be rendered too
      */
     public static void useStencil(Runnable mask, Runnable renderInMask, boolean renderMaskVisible) {
+        UIDrawBatcher.suspend();
+        try {
+            useStencilDirect(mask, renderInMask, renderMaskVisible);
+        } finally {
+            UIDrawBatcher.resume();
+        }
+    }
+
+    private static void useStencilDirect(Runnable mask, Runnable renderInMask, boolean renderMaskVisible) {
         GL11.glStencilMask(0xFF);
         GL11.glClearStencil(0);
         GL11.glClear(GL11.GL_STENCIL_BUFFER_BIT);

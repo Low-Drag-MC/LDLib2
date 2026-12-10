@@ -20,6 +20,10 @@ public interface ShaderInstanceAccessor {
     Map<String, Uniform> getUniformMap();
     @Accessor
     Map<String, Object> getSamplerMap();
+    @Accessor("lastAppliedShader")
+    static ShaderInstance ldlib2$getLastAppliedShader() {
+        throw new AssertionError();
+    }
     @Invoker
     static Program invokeGetOrCreate(final ResourceProvider resourceProvider, Program.Type programType, String name) throws IOException {
         throw new AssertionError();
