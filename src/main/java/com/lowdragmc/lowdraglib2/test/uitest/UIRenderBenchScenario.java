@@ -8,11 +8,14 @@ import com.lowdragmc.lowdraglib2.editor.resource.FilePath;
 import com.lowdragmc.lowdraglib2.editor.resource.UIResource;
 import com.lowdragmc.lowdraglib2.gui.editor.view.UIEditorView;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
+import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.ItemStackTexture;
+import com.lowdragmc.lowdraglib2.gui.texture.SpriteTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.UITemplate;
+import com.lowdragmc.lowdraglib2.gui.ui.data.Transform2D;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.ProgressBar;
@@ -25,6 +28,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.codeeditor.language.Languages;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.UIRenderProfiler;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.UIDrawBatcher;
 import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
+import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.MCSprites;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphView;
@@ -115,7 +119,11 @@ public class UIRenderBenchScenario implements UIScenario {
                 new Scene("widgets", "wrap grid of cards, each with label/button/toggle/field/progress/selector",
                         UIRenderBenchScenario::widgetScene),
                 new Scene("list", "scroller with 300 icon/label/button rows", UIRenderBenchScenario::listScene),
-                new Scene("items", "grid of 192 item stacks with labels", UIRenderBenchScenario::itemScene));
+                new Scene("items", "grid of 192 item stacks with labels", UIRenderBenchScenario::itemScene),
+                new Scene("sprites", "grid of 240 nine-slice sprites, mostly tiled (repeat / mirrored), with labels",
+                        ctx -> spriteScene(ctx, false)),
+                new Scene("sprites_legacy", "the sprites scene with the tiled center drawn as before (uniform shader)",
+                        ctx -> spriteScene(ctx, true)));
     }
 
     @Override
@@ -461,6 +469,67 @@ public class UIRenderBenchScenario implements UIScenario {
             root.addChild(cell);
         }
         return themed(ctx, root);
+    }
+
+    record SpriteSpec(SpriteTexture texture, float width, float height, float rotation, boolean label) {
+    }
+
+    static List<SpriteSpec> spriteSpecs(int count) {
+        var grid = LDLib2.id("textures/gui/grid_bg.png");
+        SpriteTexture[] bases = {
+                SpriteTexture.of(MCSprites.MC).setSprite(0, 48, 16, 16).setBorder(2),
+                SpriteTexture.of(MCSprites.MC).setSprite(0, 0, 16, 16).setBorder(5),
+                SpriteTexture.of(grid).setSprite(0, 0, 32, 32),
+                SpriteTexture.of(LDLib2.id("textures/gui/icon.png")),
+                SpriteTexture.of(LDLib2.id("textures/gui/slot.png")).setBorder(1),
+                SpriteTexture.of(MCSprites.MC).setSprite(16, 0, 16, 16).setBorder(3, 1, 2, 4)};
+        SpriteTexture.WrapMode[] modes = {SpriteTexture.WrapMode.REPEAT, SpriteTexture.WrapMode.MIRRORED_REPEAT,
+                SpriteTexture.WrapMode.REPEAT, SpriteTexture.WrapMode.CLAMP};
+        int[] colors = {-1, 0x80FFFFFF, 0xFFFF9090, -1, 0xC080C0FF, -1, 0x40FFFFFF};
+        float[] rotations = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15};
+        var specs = new ArrayList<SpriteSpec>();
+        for (int i = 0; i < count; i++) {
+            var texture = bases[i % bases.length].copy().setWrapMode(modes[(i / 2) % modes.length])
+                    .setColor(colors[i % colors.length]);
+            specs.add(new SpriteSpec(texture, 20 + (i % 7) * 9.5f, 14 + (i % 5) * 6.25f,
+                    rotations[i % rotations.length], i % 3 == 0));
+        }
+        return specs;
+    }
+
+    /**
+     * Sprites from several images, most of them tiled, some tinted or translucent, a few rotated; every third
+     * carries a label. {@code legacy} draws the tiled centers the way they were drawn before they could batch.
+     */
+    static ModularUI spriteScene(TestContext ctx, boolean legacy) {
+        var root = new UIElement();
+        root.layout(layout -> layout.flexDirection(FlexDirection.ROW).flexWrap(FlexWrap.WRAP).paddingAll(4).gapAll(3));
+        var specs = spriteSpecs(240);
+        var elements = new ArrayList<UIElement>();
+        for (var spec : specs) {
+            var element = new UIElement();
+            element.layout(layout -> layout.width(spec.width()).height(spec.height()));
+            if (spec.rotation() != 0) {
+                element.style(style -> style.transform2D(new Transform2D().rotation(spec.rotation())));
+            }
+            if (spec.label()) element.addChild(new Label().setText("sprite"));
+            elements.add(element);
+            root.addChild(element);
+        }
+        ctx.put("sprite_elements", elements);
+        ctx.put("sprite_specs", specs);
+        useSprites(ctx, legacy);
+        return themed(ctx, root);
+    }
+
+    static void useSprites(TestContext ctx, boolean legacy) {
+        List<UIElement> elements = ctx.get("sprite_elements");
+        List<SpriteSpec> specs = ctx.get("sprite_specs");
+        for (int i = 0; i < elements.size(); i++) {
+            var texture = specs.get(i).texture();
+            IGuiTexture background = legacy ? LegacySpriteTexture.of(texture) : texture.copy();
+            elements.get(i).style(style -> style.backgroundTexture(background));
+        }
     }
 
     static List<Item> items(int count) {

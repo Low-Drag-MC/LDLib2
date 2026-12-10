@@ -1,10 +1,16 @@
 package com.lowdragmc.lowdraglib2.test.uitest;
 
+import com.lowdragmc.lowdraglib2.LDLib2;
+import com.lowdragmc.lowdraglib2.client.shader.LDLibRenderTypes;
+import com.lowdragmc.lowdraglib2.editor.ui.sceneeditor.SceneEditor;
+import com.lowdragmc.lowdraglib2.editor.ui.sceneeditor.sceneobject.utils.BlockModelObject;
+import com.lowdragmc.lowdraglib2.editor.ui.sceneeditor.sceneobject.utils.TransformGizmo;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.ItemStackTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.SDFRectTexture;
+import com.lowdragmc.lowdraglib2.gui.texture.SpriteTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.data.Transform2D;
@@ -12,33 +18,70 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.ColorSelector;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.ProgressBar;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Scene;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Toggle;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.UIRenderProfiler;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.UISurface;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.UIBatching;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.UIDrawBatcher;
 import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
+import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.MCSprites;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
+import com.lowdragmc.lowdraglib2.math.Size;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
+import com.lowdragmc.lowdraglib2.test.ui.TestScene;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.lowdraglib2.uitest.capture.FrameCapture;
+import com.lowdragmc.lowdraglib2.utils.virtuallevel.TrackedDummyWorld;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexSorting;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.FlexWrap;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.TimeSource;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
+import net.neoforged.neoforge.client.GlStateBackup;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.joml.Vector4f;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.system.MemoryUtil;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -89,6 +132,20 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
         scene(s, "transforms", UIBatchingEquivalenceScenario::transformScene, ctx -> {});
         scene(s, "layers", UIBatchingEquivalenceScenario::layerScene, ctx -> {});
         scene(s, "sdf_shapes", ctx -> sdfScene(ctx, false), ctx -> {});
+        scene(s, "sprites", ctx -> UIRenderBenchScenario.spriteScene(ctx, false), ctx -> {});
+        scene(s, "third_party", UIBatchingEquivalenceScenario::thirdPartyScene, ctx -> {
+            ThirdPartyRenderTypes.PROBLEMS.clear();
+            ThirdPartyRenderTypes.probes = 0;
+        }, UIBatchingEquivalenceScenario::checkDrawVertices);
+
+        worldScene(s, "scene_perspective", ctx -> worldScene(ctx, false, false, true));
+        worldScene(s, "scene_ortho", ctx -> worldScene(ctx, false, true, false));
+        worldScene(s, "scene_fbo", ctx -> worldScene(ctx, true, false, false));
+        worldScene(s, "scene_editor_gizmo", UIBatchingEquivalenceScenario::gizmoScene);
+        scene(s, "perspective_overlay", UIBatchingEquivalenceScenario::perspectiveScene, ctx -> {});
+        readBack(s, "readback_scene_perspective", ctx -> samplingScene(ctx, false), true);
+        readBack(s, "readback_scene_ortho", ctx -> samplingScene(ctx, true), true);
+        readBack(s, "readback_ui", UIBatchingEquivalenceScenario::samplingUi, false);
 
         s.group("component examples", g -> {
             g.openScreenTest("component_examples")
@@ -104,38 +161,23 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
             g.closeScreen();
         });
 
-        s.group("legacy sdf rect", g -> {
-            g.openModularUI("sdf_legacy", ctx -> sdfScene(ctx, true))
-                    .awaitScreen(ModularUIScreen.class)
-                    .awaitModularUI()
-                    .step("opaque backdrop", UIBatchingEquivalenceScenario::opaqueBackdrop)
-                    .frames(10)
-                    .step("immediate, legacy rects", ctx -> {
-                        freezeClock();
-                        UIDrawBatcher.setOverride(false);
-                        useSdf(ctx, true);
-                    })
-                    .frames(SETTLE_FRAMES)
-                    .step("capture legacy rects", ctx -> ctx.put("legacy_ref", grab()))
-                    .step("immediate, new rects", ctx -> useSdf(ctx, false))
-                    .frames(SETTLE_FRAMES)
-                    .step("new rects match legacy ones drawn immediately",
-                            ctx -> expectSame(ctx, "sdf_legacy_vs_new_immediate", ctx.get("legacy_ref"), grab()))
-                    .step("batched, new rects", ctx -> UIDrawBatcher.setOverride(true))
-                    .frames(SETTLE_FRAMES)
-                    .step("batched rects match legacy ones",
-                            ctx -> expectSame(ctx, "sdf_legacy_vs_new_batched", ctx.get("legacy_ref"), grab()))
-                    .step("release", ctx -> {
-                        ctx.state().remove("legacy_ref");
-                        UIDrawBatcher.setOverride(null);
-                        thawClock();
-                    })
-                    .closeScreen();
-        });
+        legacy(s, "legacy sdf rect", "sdf", ctx -> sdfScene(ctx, true), UIBatchingEquivalenceScenario::useSdf);
+        legacy(s, "legacy tiled sprite", "sprite", ctx -> UIRenderBenchScenario.spriteScene(ctx, true),
+                UIRenderBenchScenario::useSprites);
 
-        s.teardown("default pipeline and live clock", ctx -> {
+        s.teardown("default pipeline, live clock and test textures", ctx -> {
             UIDrawBatcher.setOverride(null);
             thawClock();
+            var textures = Minecraft.getInstance().getTextureManager();
+            textures.release(SWAPPED);
+            if (dynamic != null) {
+                textures.release(DYNAMIC);
+                dynamic = null;
+            }
+            if (depthCopy != null) {
+                depthCopy.destroyBuffers();
+                depthCopy = null;
+            }
         });
     }
 
@@ -153,8 +195,49 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
         liveClock = null;
     }
 
+    /**
+     * Compares a texture's pre-batching implementation, drawn immediately, with its current one drawn both ways.
+     * {@code use} switches every texture of the scene between the two.
+     */
+    private static void legacy(ScenarioBuilder s, String group, String name, Function<TestContext, ModularUI> factory,
+                               BiConsumer<TestContext, Boolean> use) {
+        s.group(group, g -> {
+            g.openModularUI(name + "_legacy", factory)
+                    .awaitScreen(ModularUIScreen.class)
+                    .awaitModularUI()
+                    .step("opaque backdrop", UIBatchingEquivalenceScenario::opaqueBackdrop)
+                    .frames(10)
+                    .step("immediate, legacy " + name, ctx -> {
+                        freezeClock();
+                        UIDrawBatcher.setOverride(false);
+                        use.accept(ctx, true);
+                    })
+                    .frames(SETTLE_FRAMES)
+                    .step("capture legacy " + name, ctx -> ctx.put("legacy_ref", grab()))
+                    .step("immediate, new " + name, ctx -> use.accept(ctx, false))
+                    .frames(SETTLE_FRAMES)
+                    .step("new " + name + " matches legacy drawn immediately",
+                            ctx -> expectSame(ctx, name + "_legacy_vs_new_immediate", ctx.get("legacy_ref"), grab()))
+                    .step("batched, new " + name, ctx -> UIDrawBatcher.setOverride(true))
+                    .frames(SETTLE_FRAMES)
+                    .step("batched " + name + " matches legacy",
+                            ctx -> expectSame(ctx, name + "_legacy_vs_new_batched", ctx.get("legacy_ref"), grab()))
+                    .step("release", ctx -> {
+                        ctx.state().remove("legacy_ref");
+                        UIDrawBatcher.setOverride(null);
+                        thawClock();
+                    })
+                    .closeScreen();
+        });
+    }
+
     private static void scene(ScenarioBuilder s, String name, Function<TestContext, ModularUI> factory,
                               Consumer<TestContext> setup) {
+        scene(s, name, factory, setup, null);
+    }
+
+    private static void scene(ScenarioBuilder s, String name, Function<TestContext, ModularUI> factory,
+                              Consumer<TestContext> setup, @Nullable Consumer<TestContext> verify) {
         s.group(name, g -> {
             g.openModularUI(name, factory)
                     .awaitScreen(ModularUIScreen.class)
@@ -164,7 +247,111 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
                     .step("opaque backdrop", UIBatchingEquivalenceScenario::opaqueBackdrop)
                     .frames(30);
             compare(g, name);
+            if (verify != null) g.step("verify " + name, verify);
             g.closeScreen();
+        });
+    }
+
+    private static void checkDrawVertices(TestContext ctx) {
+        int probes = ThirdPartyRenderTypes.probes;
+        var problems = ThirdPartyRenderTypes.PROBLEMS;
+        ctx.check("third_party: a custom DrawBounds was consulted", probes > 0, "> 0", probes);
+        ctx.check("third_party: DrawVertices kept its contract", problems.isEmpty(), "no problems",
+                problems.size() + " " + problems.stream().distinct().limit(3).toList());
+        ctx.check("third_party: DrawVertices refuses reads once DrawBounds#compute returned",
+                probes > 0 && ThirdPartyRenderTypes.keptViewRefused());
+    }
+
+    /**
+     * A 3D scene inside the UI, compared like any other scene. Its content runs a pass that changes GL state
+     * behind {@link com.mojang.blaze3d.platform.GlStateManager}'s back, as Photon's scene pipeline does, so a
+     * draw deferred from inside the scene would be replayed under the wrong state.
+     */
+    private static void worldScene(ScenarioBuilder s, String name, Function<TestContext, ModularUI> factory) {
+        s.group(name, g -> {
+            g.openModularUI(name, factory)
+                    .awaitScreen(ModularUIScreen.class)
+                    .awaitModularUI()
+                    .step("opaque backdrop", UIBatchingEquivalenceScenario::opaqueBackdrop)
+                    .waitUntil("the scene is ready", ctx -> {
+                        Scene scene = ctx.get(SCENE);
+                        return scene.getRenderer() != null && !scene.getRenderer().isCompiling();
+                    })
+                    .frames(30)
+                    .step("forget earlier frames", ctx -> recordedInScene = false);
+            compare(g, name);
+            g.check(name + ": nothing was recorded while the 3D scene drew", ctx -> !recordedInScene)
+                    .step("release", ctx -> {
+                        ctx.log("%s: %s inside the scene".formatted(name, sceneScissor));
+                        ctx.state().remove(SCENE);
+                    })
+                    .closeScreen();
+        });
+    }
+
+    /**
+     * Content that reads the framebuffer back mid-frame, as scene effects sample colour and depth, must read the
+     * same values with batching on. Reads through {@link GlStateManager} and {@link RenderTarget} copies are
+     * barriers everywhere; a raw GL read is only safe inside a scene, where nothing records, so for plain UI code
+     * it is measured and logged rather than required.
+     */
+    private static void readBack(ScenarioBuilder s, String name, Function<TestContext, ModularUI> factory,
+                                 boolean rawMustMatch) {
+        s.group(name, g -> {
+            g.openModularUI(name, factory)
+                    .awaitScreen(ModularUIScreen.class)
+                    .awaitModularUI()
+                    .step("opaque backdrop", UIBatchingEquivalenceScenario::opaqueBackdrop)
+                    .waitUntil("the content is ready", ctx -> {
+                        Scene scene = ctx.state().containsKey(SCENE) ? ctx.get(SCENE) : null;
+                        return scene == null || scene.getRenderer() != null && !scene.getRenderer().isCompiling();
+                    })
+                    .frames(30)
+                    .step(name + ": immediate", ctx -> {
+                        freezeClock();
+                        UIDrawBatcher.setOverride(false);
+                        lastReadBack = null;
+                    })
+                    .frames(SETTLE_FRAMES)
+                    .step(name + ": keep the immediate read-back", ctx -> ctx.put(name + "_off", lastReadBack))
+                    .step(name + ": batched", ctx -> {
+                        UIDrawBatcher.setOverride(true);
+                        lastReadBack = null;
+                    })
+                    .frames(SETTLE_FRAMES)
+                    .step(name + ": batched read-back equals immediate", ctx -> {
+                        try {
+                            ReadBack off = ctx.get(name + "_off"), on = lastReadBack;
+                            ctx.require(name + ": both modes read the framebuffer back", off != null && on != null);
+                            ctx.check(name + ": the read covers what was drawn just before it", off.covered() > 0,
+                                    "> 0", off.covered());
+                            int stateColor = differing(off.stateColor(), on.stateColor());
+                            int stateDepth = differing(off.stateDepth(), on.stateDepth());
+                            int copiedDepth = differing(off.copiedDepth(), on.copiedDepth());
+                            int rawColor = differing(off.rawColor(), on.rawColor());
+                            int rawDepth = differing(off.rawDepth(), on.rawDepth());
+                            int flushedColor = differing(off.flushedColor(), on.flushedColor());
+                            ctx.log(("%s: differing samples of %d - GlStateManager colour %d, depth %d; depth copied "
+                                    + "through RenderTarget %d; raw GL colour %d, depth %d; raw GL colour after "
+                                    + "UIBatching.flush %d").formatted(name, off.rawColor().length, stateColor,
+                                    stateDepth, copiedDepth, rawColor, rawDepth, flushedColor));
+                            ctx.check(name + ": raw GL colour read after UIBatching.flush", flushedColor == 0, 0,
+                                    flushedColor);
+                            ctx.check(name + ": colour read through GlStateManager", stateColor == 0, 0, stateColor);
+                            ctx.check(name + ": depth read through GlStateManager", stateDepth == 0, 0, stateDepth);
+                            ctx.check(name + ": depth copied through RenderTarget", copiedDepth == 0, 0, copiedDepth);
+                            if (rawMustMatch) {
+                                ctx.check(name + ": colour read with raw GL", rawColor == 0, 0, rawColor);
+                                ctx.check(name + ": depth read with raw GL", rawDepth == 0, 0, rawDepth);
+                            }
+                        } finally {
+                            ctx.state().remove(name + "_off");
+                            UIDrawBatcher.setOverride(null);
+                            thawClock();
+                        }
+                    });
+            compare(g, name);
+            g.step("release", ctx -> ctx.state().remove(SCENE)).closeScreen();
         });
     }
 
@@ -473,6 +660,455 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
                     : new SDFRectTexture().setColor(spec.color()).setBorderColor(spec.border())
                     .setStroke(spec.stroke()).setRadius(new Vector4f(spec.radius()));
             elements.get(i).style(style -> style.backgroundTexture(texture));
+        }
+    }
+
+    private static final ResourceLocation DYNAMIC = LDLib2.id("uitest/batching_dynamic");
+    private static final ResourceLocation SWAPPED = LDLib2.id("uitest/batching_swapped");
+    private static DynamicTexture dynamic;
+
+    /**
+     * Textures written the way another mod might write them: render types of its own, marked or not and with bounds
+     * of their own that may not write anything, vanilla blit, a shader colour set around a fill, a texture
+     * re-uploaded between two draws that sample it, a texture name pointed elsewhere and released between draws,
+     * and raw GL fenced off with {@link UIBatching#drawImmediately}. Labels and some overlap between neighbours
+     * interleave them with LDLib's own batched draws.
+     */
+    private static ModularUI thirdPartyScene(TestContext ctx) {
+        var root = new UIElement();
+        root.layout(layout -> layout.flexDirection(FlexDirection.ROW).flexWrap(FlexWrap.WRAP).paddingAll(6).gapAll(4));
+        var tiled = SpriteTexture.of(MCSprites.MC).setSprite(0, 48, 16, 16).setBorder(2)
+                .setWrapMode(SpriteTexture.WrapMode.REPEAT);
+        for (int i = 0; i < 60; i++) {
+            int color = 0xFF000000 | (i * 0x3C6EF3 & 0xFFFFFF);
+            IGuiTexture texture = switch (i % 12) {
+                case 0 -> quad(ThirdPartyRenderTypes.UNMARKED, color);
+                case 1 -> quad(ThirdPartyRenderTypes.MARKED, color);
+                case 2 -> quad(ThirdPartyRenderTypes.UNBOUNDED, color & 0xA0FFFFFF);
+                case 3 -> quad(ThirdPartyRenderTypes.PADDED, color);
+                case 4 -> (graphics, mouseX, mouseY, x, y, width, height, partialTicks) -> {
+                    graphics.blit(MCSprites.MC, (int) x, (int) y, 0, 0, (int) width, (int) height, 128, 128);
+                    graphics.drawString(Minecraft.getInstance().font, "blit", (int) x + 2, (int) y + 2, 0xFFFFFF00);
+                };
+                case 5 -> (graphics, mouseX, mouseY, x, y, width, height, partialTicks) -> {
+                    graphics.flush();
+                    RenderSystem.setShaderColor(1f, 0.6f, 0.3f, 1f);
+                    graphics.fill((int) x, (int) y, (int) (x + width), (int) (y + height), 0xFFFFFFFF);
+                    graphics.flush();
+                    RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+                };
+                case 6 -> uploaded(color);
+                case 7 -> LegacySpriteTexture.of(tiled);
+                case 8 -> (graphics, mouseX, mouseY, x, y, width, height, partialTicks) -> {
+                    graphics.flush();
+                    int middle = (int) (x + width / 2);
+                    UIBatching.drawImmediately(() -> {
+                        GL11.glColorMask(true, false, false, true);
+                        UIBatching.drawImmediately(() -> {
+                            graphics.fill((int) x, (int) y, middle, (int) (y + height), 0xFFFFFFFF);
+                            graphics.flush();
+                        });
+                        graphics.fill(middle, (int) y, (int) (x + width), (int) (y + height), 0xFFFFFFFF);
+                        graphics.flush();
+                        GL11.glColorMask(true, true, true, true);
+                    });
+                };
+                case 9 -> quad(ThirdPartyRenderTypes.LAZY, color);
+                case 10 -> swapped(color);
+                default -> tiled.copy().setColor(color);
+            };
+            var element = new UIElement();
+            element.layout(layout -> layout.width(70).height(34));
+            if (i % 5 == 4) element.layout(layout -> layout.marginLeft(-18));
+            element.style(style -> style.backgroundTexture(texture));
+            element.addChild(new Label().setText("tp " + i));
+            root.addChild(element);
+        }
+        return UIRenderBenchScenario.themed(ctx, root);
+    }
+
+    private static IGuiTexture quad(RenderType type, int color) {
+        return (graphics, mouseX, mouseY, x, y, width, height, partialTicks) -> {
+            var pose = graphics.pose().last().pose();
+            var buffer = graphics.bufferSource().getBuffer(type);
+            buffer.addVertex(pose, x, y + height, 0).setColor(color);
+            buffer.addVertex(pose, x + width, y + height, 0).setColor(color);
+            buffer.addVertex(pose, x + width, y, 0).setColor(color);
+            buffer.addVertex(pose, x, y, 0).setColor(color);
+        };
+    }
+
+    /**
+     * Fills a shared texture with {@code color} and draws it into the left half, then refills it with the inverse
+     * and draws the right half, so the second upload must wait for the first draw.
+     */
+    private static IGuiTexture uploaded(int color) {
+        return (graphics, mouseX, mouseY, x, y, width, height, partialTicks) -> {
+            if (dynamic == null) {
+                dynamic = new DynamicTexture(4, 4, false);
+                Minecraft.getInstance().getTextureManager().register(DYNAMIC, dynamic);
+            }
+            float half = width / 2;
+            uploadAndDraw(graphics, color, x, y, half, height);
+            uploadAndDraw(graphics, ~color | 0xFF000000, x + half, y, half, height);
+        };
+    }
+
+    private static void uploadAndDraw(GuiGraphics graphics, int color, float x, float y, float width, float height) {
+        dynamic.getPixels().fillRect(0, 0, 4, 4, abgr(color));
+        dynamic.upload();
+        drawTexture(graphics, DYNAMIC, x, y, width, height);
+    }
+
+    /**
+     * Registers a texture under a shared name and draws the left half with it, registers another under the same name
+     * and draws the right half, then releases the name.
+     */
+    private static IGuiTexture swapped(int color) {
+        return (graphics, mouseX, mouseY, x, y, width, height, partialTicks) -> {
+            var first = solid(color);
+            var second = solid(~color | 0xFF000000);
+            var textures = Minecraft.getInstance().getTextureManager();
+            float half = width / 2;
+            textures.register(SWAPPED, first);
+            drawTexture(graphics, SWAPPED, x, y, half, height);
+            textures.register(SWAPPED, second);
+            drawTexture(graphics, SWAPPED, x + half, y, half, height);
+            textures.release(SWAPPED);
+        };
+    }
+
+    private static DynamicTexture solid(int color) {
+        var image = new NativeImage(4, 4, false);
+        image.fillRect(0, 0, 4, 4, abgr(color));
+        return new DynamicTexture(image);
+    }
+
+    private static int abgr(int argb) {
+        return 0xFF000000 | (argb & 0xFF) << 16 | (argb & 0xFF00) | (argb >> 16 & 0xFF);
+    }
+
+    private static void drawTexture(GuiGraphics graphics, ResourceLocation texture, float x, float y, float width,
+                                    float height) {
+        var type = LDLibRenderTypes.guiTexture(texture);
+        var pose = graphics.pose().last().pose();
+        var buffer = graphics.bufferSource().getBuffer(type);
+        buffer.addVertex(pose, x, y + height, 0).setUv(0, 1).setColor(-1);
+        buffer.addVertex(pose, x + width, y + height, 0).setUv(1, 1).setColor(-1);
+        buffer.addVertex(pose, x + width, y, 0).setUv(1, 0).setColor(-1);
+        buffer.addVertex(pose, x, y, 0).setUv(0, 0).setColor(-1);
+        graphics.bufferSource().endBatch(type);
+    }
+
+    private static final String SCENE = "equivalence_scene";
+    private static final GlStateBackup SCISSOR_PROBE = new GlStateBackup();
+    private static boolean recordedInScene;
+    private static String sceneScissor = "scene not drawn";
+
+    private static ModularUI worldScene(TestContext ctx, boolean fbo, boolean ortho, boolean cache) {
+        var world = (TrackedDummyWorld) TestScene.createTestScene();
+        placeSign(world, new BlockPos(0, 1, 1), false);
+        placeSign(world, new BlockPos(2, 1, 1), true);
+        placeSign(world, new BlockPos(1, 3, 0), false);
+        var center = new Vector3f(1.5f, 1.5f, 0);
+
+        var scene = new Scene();
+        scene.layout(layout -> layout.width(360).height(230));
+        if (fbo) {
+            scene.createScene(world, true, Size.of(540, 345));
+        } else {
+            scene.createScene(world);
+        }
+        scene.setTickWorld(false)
+                .setRenderedCore(world.getFilledBlocks().longStream().mapToObj(BlockPos::of).toList());
+        if (cache) scene.useCacheBuffer();
+        if (ortho) scene.useOrtho();
+        scene.setCenter(center);
+        scene.setCameraYawAndPitch(70, 25);
+        scene.setAfterWorldRender(s -> foreignScenePass(center));
+        ctx.put(SCENE, scene);
+        return UIRenderBenchScenario.themed(ctx, sceneFrame(scene));
+    }
+
+    private static ModularUI gizmoScene(TestContext ctx) {
+        var player = ctx.requirePlayer();
+        var origin = player.getOnPos();
+        var position = new Vector3f(origin.getX() + 0.5f, origin.getY() + 1.5f, origin.getZ() + 0.5f);
+        var editor = new SceneEditor() {
+            @Override
+            protected void renderAfterWorld(MultiBufferSource bufferSource, float partialTicks) {
+                super.renderAfterWorld(bufferSource, partialTicks);
+                foreignScenePass(position);
+            }
+        };
+        editor.layout(layout -> layout.width(360).height(230));
+        editor.scene.createScene(player.level())
+                .setTickWorld(false)
+                .setRenderedCore(List.of(origin, origin.offset(1, 0, 0), origin.offset(-1, 0, 0),
+                        origin.offset(0, 0, 1), origin.offset(0, 0, -1)));
+        var target = new BlockModelObject();
+        target.transform().position(position);
+        editor.addSceneObject(target);
+        editor.setTransformGizmoTarget(target.transform());
+        editor.setTransformGizmoMode(TransformGizmo.Mode.ROTATE);
+        editor.scene.setCameraYawAndPitch(35, 30);
+        editor.scene.setZoom(5);
+        editor.scene.setCenter(position);
+        ctx.put(SCENE, editor.scene);
+        return UIRenderBenchScenario.themed(ctx, sceneFrame(editor));
+    }
+
+    /**
+     * 3D drawn by a UI element of its own, the way a mod might preview something without a scene: it sets a
+     * perspective projection and then does what {@link #foreignScenePass} does.
+     */
+    private static ModularUI perspectiveScene(TestContext ctx) {
+        var preview = new UIElement();
+        preview.layout(layout -> layout.width(360).height(230));
+        preview.style(style -> style.backgroundTexture((graphics, mouseX, mouseY, x, y, width, height, partialTicks) -> {
+            graphics.flush();
+            RenderSystem.backupProjectionMatrix();
+            RenderSystem.setProjectionMatrix(new Matrix4f().setPerspective((float) Math.toRadians(60),
+                    (float) Minecraft.getInstance().getWindow().getWidth() / Minecraft.getInstance().getWindow().getHeight(),
+                    0.05f, 100f), VertexSorting.DISTANCE_TO_ORIGIN);
+            var modelView = RenderSystem.getModelViewStack();
+            modelView.pushMatrix();
+            modelView.identity().translate(0, -0.5f, -4).rotateY(0.6f);
+            RenderSystem.applyModelViewMatrix();
+            try {
+                foreignScenePass(new Vector3f(0, 0, 0));
+            } finally {
+                modelView.popMatrix();
+                RenderSystem.applyModelViewMatrix();
+                RenderSystem.restoreProjectionMatrix();
+            }
+        }));
+        return UIRenderBenchScenario.themed(ctx, sceneFrame(preview));
+    }
+
+    private static final int READ_SIZE = 64;
+    private static TextureTarget depthCopy;
+    private static ReadBack lastReadBack;
+
+    /**
+     * One read-back of a square of the framebuffer, made the ways scene effects make it. {@code covered} counts
+     * the pixels the draws just before the read changed, so the read is known to look at fresh content.
+     */
+    private record ReadBack(int[] rawColor, float[] rawDepth, int[] flushedColor, int[] stateColor,
+                            float[] stateDepth, float[] copiedDepth, int covered) {
+    }
+
+    private static ModularUI samplingScene(TestContext ctx, boolean ortho) {
+        ensureDepthCopy();
+        var world = (TrackedDummyWorld) TestScene.createTestScene();
+        placeSign(world, new BlockPos(1, 1, 1), false);
+        var center = new Vector3f(1.5f, 1.5f, 0);
+        var scene = new Scene();
+        scene.layout(layout -> layout.width(360).height(230));
+        scene.createScene(world);
+        scene.setTickWorld(false)
+                .setRenderedCore(world.getFilledBlocks().longStream().mapToObj(BlockPos::of).toList());
+        if (ortho) scene.useOrtho();
+        scene.setCenter(center);
+        scene.setCameraYawAndPitch(70, 25);
+        scene.setAfterWorldRender(s -> {
+            int x = GlStateManager.Viewport.x() + GlStateManager.Viewport.width() / 2;
+            int y = GlStateManager.Viewport.y() + GlStateManager.Viewport.height() / 2;
+            int[] before = rawColor(x, y);
+            sceneContent(center);
+            lastReadBack = readBack(x, y, before);
+        });
+        ctx.put(SCENE, scene);
+        return UIRenderBenchScenario.themed(ctx, sceneFrame(scene));
+    }
+
+    /** Plain UI code reading back what the cards under it drew, as a backdrop effect would. */
+    private static ModularUI samplingUi(TestContext ctx) {
+        ensureDepthCopy();
+        var root = new UIElement();
+        root.layout(layout -> layout.flexDirection(FlexDirection.ROW).flexWrap(FlexWrap.WRAP).paddingAll(8).gapAll(4));
+        for (int i = 0; i < 12; i++) root.addChild(card(i));
+        var sampler = new UIElement();
+        sampler.layout(layout -> layout.positionType(TaffyPosition.ABSOLUTE).left(60).top(30).width(40).height(40));
+        sampler.style(style -> style.backgroundTexture((graphics, mouseX, mouseY, x, y, width, height, partialTicks) -> {
+            var surface = UISurface.current();
+            var at = graphics.pose().last().pose().transformPosition(x + width / 2, y + height / 2, 0, new Vector3f());
+            int px = (int) (at.x * surface.guiScale());
+            int py = surface.framebufferHeight() - (int) (at.y * surface.guiScale());
+            lastReadBack = readBack(px, py, null);
+        }));
+        root.addChild(sampler);
+        return UIRenderBenchScenario.themed(ctx, root);
+    }
+
+    /** Batchable draws inside the scene: a depth-writing GUI quad and a gizmo-style overlay, both facing +Z. */
+    private static void sceneContent(Vector3f at) {
+        var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
+        var quad = buffers.getBuffer(RenderType.gui());
+        float x = at.x, y = at.y, z = at.z + 0.8f;
+        for (int side = 0; side < 2; side++) {
+            float[][] corners = {{x - 0.5f, y - 0.5f}, {x + 0.5f, y - 0.5f}, {x + 0.5f, y + 0.5f}, {x - 0.5f, y + 0.5f}};
+            for (int i = 0; i < 4; i++) {
+                var c = corners[side == 0 ? i : 3 - i];
+                quad.addVertex(c[0], c[1], z).setColor(0.2f, 0.8f, 0.3f, 1f);
+            }
+        }
+        buffers.endBatch(RenderType.gui());
+        var overlay = buffers.getBuffer(LDLibRenderTypes.positionColorNoDepth());
+        float[][] tri = {{x - 0.3f, y - 0.2f}, {x + 0.3f, y - 0.2f}, {x, y + 0.35f}};
+        for (int side = 0; side < 2; side++) {
+            for (int i = 0; i < 3; i++) {
+                var c = tri[side == 0 ? i : 2 - i];
+                overlay.addVertex(c[0], c[1], z + 0.1f).setColor(1f, 0.5f, 0f, 0.8f);
+            }
+        }
+        buffers.endBatch(LDLibRenderTypes.positionColorNoDepth());
+    }
+
+    private static void ensureDepthCopy() {
+        var target = UISurface.current().target();
+        if (depthCopy != null && depthCopy.width == target.width && depthCopy.height == target.height) return;
+        if (depthCopy != null) depthCopy.destroyBuffers();
+        depthCopy = new TextureTarget(target.width, target.height, true, Minecraft.ON_OSX);
+        target.bindWrite(true);
+    }
+
+    private static int[] rawColor(int centerX, int centerY) {
+        int n = READ_SIZE * READ_SIZE;
+        var buffer = MemoryUtil.memAlloc(n * 4);
+        try {
+            GL11.glReadPixels(centerX - READ_SIZE / 2, centerY - READ_SIZE / 2, READ_SIZE, READ_SIZE,
+                    GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buffer);
+            int[] out = new int[n];
+            buffer.asIntBuffer().get(out);
+            return out;
+        } finally {
+            MemoryUtil.memFree(buffer);
+        }
+    }
+
+    /**
+     * Reads the square around a window pixel: raw GL first, so it sees exactly what is in the framebuffer, then
+     * through {@link GlStateManager}, then from a depth copy made the way {@link RenderTarget#copyDepthFrom} makes
+     * it, which is how Photon hands scene depth to its particles.
+     */
+    private static ReadBack readBack(int centerX, int centerY, int[] before) {
+        int x = centerX - READ_SIZE / 2, y = centerY - READ_SIZE / 2, n = READ_SIZE * READ_SIZE;
+        var target = UISurface.current().target();
+        var buffer = MemoryUtil.memAlloc(n * 4);
+        try {
+            int[] rawColor = rawColor(centerX, centerY);
+            GL11.glReadPixels(x, y, READ_SIZE, READ_SIZE, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, buffer);
+            float[] rawDepth = floats(buffer, n);
+            UIBatching.flush();
+            int[] flushedColor = rawColor(centerX, centerY);
+            GlStateManager._readPixels(x, y, READ_SIZE, READ_SIZE, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buffer);
+            int[] stateColor = new int[n];
+            buffer.asIntBuffer().get(stateColor);
+            GlStateManager._readPixels(x, y, READ_SIZE, READ_SIZE, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, buffer);
+            float[] stateDepth = floats(buffer, n);
+            float[] copiedDepth = new float[0];
+            if (depthCopy != null && depthCopy.width == target.width && depthCopy.height == target.height) {
+                depthCopy.copyDepthFrom(target);
+                GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, depthCopy.frameBufferId);
+                GlStateManager._readPixels(x, y, READ_SIZE, READ_SIZE, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, buffer);
+                copiedDepth = floats(buffer, n);
+                target.bindWrite(false);
+            }
+            int covered = before != null ? differing(before, stateColor) : varied(stateColor);
+            return new ReadBack(rawColor, rawDepth, flushedColor, stateColor, stateDepth, copiedDepth, covered);
+        } finally {
+            MemoryUtil.memFree(buffer);
+        }
+    }
+
+    private static float[] floats(ByteBuffer buffer, int n) {
+        float[] out = new float[n];
+        buffer.asFloatBuffer().get(out);
+        return out;
+    }
+
+    /** Pixels unlike the first one: a read of drawn UI is not one flat colour. */
+    private static int varied(int[] pixels) {
+        int count = 0;
+        for (int p : pixels) if (p != pixels[0]) count++;
+        return count;
+    }
+
+    private static int differing(int[] a, int[] b) {
+        if (a.length != b.length) return Math.max(a.length, b.length);
+        int count = 0;
+        for (int i = 0; i < a.length; i++) if (a[i] != b[i]) count++;
+        return count;
+    }
+
+    private static int differing(float[] a, float[] b) {
+        if (a.length != b.length) return Math.max(a.length, b.length);
+        int count = 0;
+        for (int i = 0; i < a.length; i++) if (Float.compare(a[i], b[i]) != 0) count++;
+        return count;
+    }
+
+    /** UI around and on top of the scene, so batched draws come before, after and over it. */
+    private static UIElement sceneFrame(UIElement scene) {
+        var root = new UIElement();
+        root.layout(layout -> layout.paddingAll(8).gapAll(4));
+        root.addChild(card(0));
+        var holder = new UIElement();
+        holder.addChild(scene);
+        // stacked down the left edge, over the scene but clear of its middle
+        for (int i = 0; i < 3; i++) {
+            var badge = card(i + 1);
+            int offset = i * 8;
+            badge.layout(layout -> layout.positionType(TaffyPosition.ABSOLUTE).left(4 + offset).top(4 + offset * 7));
+            holder.addChild(badge);
+        }
+        root.addChild(holder);
+        root.addChild(card(4));
+        return root;
+    }
+
+    private static void placeSign(TrackedDummyWorld world, BlockPos pos, boolean glowing) {
+        world.setBlockAndUpdate(pos, Blocks.OAK_SIGN.defaultBlockState());
+        if (world.getBlockEntity(pos) instanceof SignBlockEntity sign) {
+            sign.setText(sign.getFrontText()
+                    .setMessage(0, Component.literal("UI"))
+                    .setMessage(1, Component.literal("batching"))
+                    .setColor(glowing ? DyeColor.LIME : DyeColor.BLACK)
+                    .setHasGlowingText(glowing), true);
+        }
+    }
+
+    /**
+     * Scene content of the kind Photon draws: an overlay through a batchable type, as the transform gizmo
+     * draws, then a wireframe pass that sets the polygon mode with raw GL around an immediate draw.
+     */
+    private static void foreignScenePass(Vector3f at) {
+        recordedInScene |= UIDrawBatcher.isRecording();
+        GlStateManager._backupGlState(SCISSOR_PROBE);
+        sceneScissor = "cached scissor " + SCISSOR_PROBE.scissorEnabled;
+        var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
+        var overlay = buffers.getBuffer(LDLibRenderTypes.positionColorNoDepth());
+        float x = at.x, y = at.y + 0.4f, z = at.z;
+        // both windings, so culling keeps one of them whichever side the camera is on
+        overlay.addVertex(x - 0.7f, y, z).setColor(1f, 0.5f, 0f, 0.8f);
+        overlay.addVertex(x + 0.7f, y, z).setColor(1f, 0.5f, 0f, 0.8f);
+        overlay.addVertex(x, y + 0.9f, z).setColor(1f, 0.5f, 0f, 0.8f);
+        overlay.addVertex(x + 0.7f, y, z).setColor(1f, 0.5f, 0f, 0.8f);
+        overlay.addVertex(x - 0.7f, y, z).setColor(1f, 0.5f, 0f, 0.8f);
+        overlay.addVertex(x, y + 0.9f, z).setColor(1f, 0.5f, 0f, 0.8f);
+        buffers.endBatch(LDLibRenderTypes.positionColorNoDepth());
+
+        GL11.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_LINE);
+        try {
+            RenderSystem.setShader(GameRenderer::getPositionColorShader);
+            var wire = Tesselator.getInstance().begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
+            wire.addVertex(x - 0.5f, y - 1.2f, z + 0.6f).setColor(0f, 1f, 1f, 1f);
+            wire.addVertex(x + 0.5f, y - 1.2f, z + 0.6f).setColor(0f, 1f, 1f, 1f);
+            wire.addVertex(x, y - 0.4f, z + 0.6f).setColor(0f, 1f, 1f, 1f);
+            BufferUploader.drawWithShader(wire.buildOrThrow());
+        } finally {
+            GL11.glPolygonMode(GL11.GL_FRONT_AND_BACK, GL11.GL_FILL);
         }
     }
 
