@@ -47,6 +47,7 @@
     "ui.render.GlStateManagerMixin",
     "ui.render.RenderTypeMixin",
     "ui.render.ShaderInstanceRenderMixin",
+    "ui.render.TextureManagerMixin",
     "ui.render.VertexBufferMixin"
   ],
   "mixins": [

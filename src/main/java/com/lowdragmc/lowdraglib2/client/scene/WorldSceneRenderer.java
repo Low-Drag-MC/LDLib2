@@ -3,6 +3,7 @@ package com.lowdragmc.lowdraglib2.client.scene;
 import com.lowdragmc.lowdraglib2.client.RenderTargetScope;
 import com.lowdragmc.lowdraglib2.client.shader.management.ShaderManager;
 import com.lowdragmc.lowdraglib2.client.utils.glu.Project;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.UIDrawBatcher;
 import com.lowdragmc.lowdraglib2.math.Position;
 import com.lowdragmc.lowdraglib2.math.PositionedRect;
 import com.lowdragmc.lowdraglib2.math.Size;
@@ -350,6 +351,16 @@ public abstract class WorldSceneRenderer {
         if (Minecraft.getInstance().getOverlay() instanceof LoadingOverlay) {
             return;
         }
+        // world content may set GL state behind GlStateManager's back, so a scene draws strictly in order
+        UIDrawBatcher.suspend();
+        try {
+            renderScene(poseStack, x, y, width, height, mouseX, mouseY);
+        } finally {
+            UIDrawBatcher.resume();
+        }
+    }
+
+    private void renderScene(PoseStack poseStack, float x, float y, float width, float height, int mouseX, int mouseY) {
         flushPendingGuiBatches();
         // setupCamera
         var pose = poseStack.last().pose();
@@ -1172,18 +1183,23 @@ public abstract class WorldSceneRenderer {
      * @return RayTraceResult Hit
      */
     protected BlockHitResult screenPos2BlockPosFace(int mouseX, int mouseY, int x, int y, int width, int height) {
-        // render a frame
-        RenderSystem.enableDepthTest();
-        setupCamera(getPositionedRect(x, y, width, height));
+        UIDrawBatcher.suspend();
+        try {
+            // render a frame
+            RenderSystem.enableDepthTest();
+            setupCamera(getPositionedRect(x, y, width, height));
 
-        drawWorld();
+            drawWorld();
 
-        Vector3f hitPos = this.lastHit == null ? unProject(mouseX, mouseY) : this.lastHit;
-        BlockHitResult result = rayTrace(hitPos);
+            Vector3f hitPos = this.lastHit == null ? unProject(mouseX, mouseY) : this.lastHit;
+            BlockHitResult result = rayTrace(hitPos);
 
-        resetCamera();
+            resetCamera();
 
-        return result;
+            return result;
+        } finally {
+            UIDrawBatcher.resume();
+        }
     }
 
     /***
@@ -1193,16 +1209,21 @@ public abstract class WorldSceneRenderer {
      * @return x, y, z
      */
     protected Vector3f blockPos2ScreenPos(BlockPos pos, boolean depth, int x, int y, int width, int height) {
-        // render a frame
-        RenderSystem.enableDepthTest();
-        setupCamera(getPositionedRect(x, y, width, height));
+        UIDrawBatcher.suspend();
+        try {
+            // render a frame
+            RenderSystem.enableDepthTest();
+            setupCamera(getPositionedRect(x, y, width, height));
 
-        drawWorld();
-        Vector3f winPos = project(new Vector3f(pos.getX() + 0.5f, pos.getY() + 0.5f, pos.getZ() + 0.5f));
+            drawWorld();
+            Vector3f winPos = project(new Vector3f(pos.getX() + 0.5f, pos.getY() + 0.5f, pos.getZ() + 0.5f));
 
-        resetCamera();
+            resetCamera();
 
-        return winPos;
+            return winPos;
+        } finally {
+            UIDrawBatcher.resume();
+        }
     }
 
     public static class VertexConsumerWrapper implements VertexConsumer {

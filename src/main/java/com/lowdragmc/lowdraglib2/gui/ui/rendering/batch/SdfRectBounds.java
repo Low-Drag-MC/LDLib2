@@ -1,5 +1,11 @@
 package com.lowdragmc.lowdraglib2.gui.ui.rendering.batch;
 
+import com.lowdragmc.lowdraglib2.client.shader.LDLibRenderTypes;
+import com.lowdragmc.lowdraglib2.client.shader.LDLibShaders;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormatElement;
+import org.jetbrains.annotations.ApiStatus;
+
 /**
  * Window-space bounds of the pixels one quad of {@code sdf_rect_batched} can change, which is much less than the
  * quad: the quad carries a margin past the shape so the anti-aliased edge has room, and most of that margin the
@@ -11,13 +17,73 @@ package com.lowdragmc.lowdraglib2.gui.ui.rendering.batch;
  * distance of the shape's local box. Unequal radii make the corner choice, and with it {@code d}, jump at the axes,
  * so callers fall back to the whole quad for those.
  */
-final class SdfRectBounds {
+@ApiStatus.Internal
+public final class SdfRectBounds {
     /** Window pixels added on every side against rounding differences between this and the GPU. */
     static final float SLACK = 0.5f;
     /** The shader never lets {@code fwidth} fall below this. */
     private static final float MIN_AA = 1e-3f;
 
+    private static final float[] QUAD_WINDOW = new float[8];
+    private static final float[] QUAD_LOCAL = new float[8];
+    private static final float[] QUAD_BOUNDS = new float[4];
+
+    /**
+     * Bounds of {@link LDLibRenderTypes#sdfRect()} draws: the tight bounds of every quad, or the box around the
+     * vertices when one of them cannot be vouched for.
+     */
+    public static final DrawBounds DRAW_BOUNDS = (draw, out) -> draw(draw, out) || draw.vertexBounds(out);
+
     private SdfRectBounds() {
+    }
+
+    private static boolean draw(DrawVertices draw, float[] out) {
+        int vertexCount = draw.vertexCount();
+        if (!draw.isAffine() || draw.mode() != VertexFormat.Mode.QUADS || vertexCount % 4 != 0) return false;
+        var format = draw.format();
+        if (!format.contains(VertexFormatElement.UV0) || !format.contains(LDLibShaders.SDF_RADIUS)
+                || !format.contains(LDLibShaders.SDF_SHAPE)) {
+            return false;
+        }
+        var m = draw.toWindow();
+        float[] quadWindow = QUAD_WINDOW, quadLocal = QUAD_LOCAL, quadBounds = QUAD_BOUNDS;
+        float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY;
+        float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY;
+        for (int first = 0; first < vertexCount; first += 4) {
+            float r = draw.getFloat(first, LDLibShaders.SDF_RADIUS, 0);
+            float halfW = draw.getFloat(first, LDLibShaders.SDF_SHAPE, 0);
+            float halfH = draw.getFloat(first, LDLibShaders.SDF_SHAPE, 1);
+            float border = draw.getFloat(first, LDLibShaders.SDF_SHAPE, 2);
+            for (int k = 0; k < 4; k++) {
+                int v = first + k;
+                // flat attributes come from each triangle's provoking vertex, so all four must agree
+                for (int i = 0; i < 4; i++) {
+                    if (draw.getFloat(v, LDLibShaders.SDF_RADIUS, i) != r) return false;
+                }
+                if (draw.getFloat(v, LDLibShaders.SDF_SHAPE, 0) != halfW
+                        || draw.getFloat(v, LDLibShaders.SDF_SHAPE, 1) != halfH
+                        || draw.getFloat(v, LDLibShaders.SDF_SHAPE, 2) != border) {
+                    return false;
+                }
+                float x = draw.getFloat(v, VertexFormatElement.POSITION, 0);
+                float y = draw.getFloat(v, VertexFormatElement.POSITION, 1);
+                float z = draw.getFloat(v, VertexFormatElement.POSITION, 2);
+                quadWindow[2 * k] = m.m00() * x + m.m10() * y + m.m20() * z + m.m30();
+                quadWindow[2 * k + 1] = m.m01() * x + m.m11() * y + m.m21() * z + m.m31();
+                quadLocal[2 * k] = draw.getFloat(v, VertexFormatElement.UV0, 0);
+                quadLocal[2 * k + 1] = draw.getFloat(v, VertexFormatElement.UV0, 1);
+            }
+            if (!quad(quadWindow, quadLocal, halfW, halfH, quadBounds)) return false;
+            minX = Math.min(minX, quadBounds[0]);
+            minY = Math.min(minY, quadBounds[1]);
+            maxX = Math.max(maxX, quadBounds[2]);
+            maxY = Math.max(maxY, quadBounds[3]);
+        }
+        out[0] = minX;
+        out[1] = minY;
+        out[2] = maxX;
+        out[3] = maxY;
+        return true;
     }
 
     /**

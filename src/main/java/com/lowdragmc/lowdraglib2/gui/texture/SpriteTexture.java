@@ -9,6 +9,7 @@ import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
 import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigColor;
 import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
+import com.lowdragmc.lowdraglib2.core.mixins.accessor.BufferBuilderAccessor;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
@@ -37,8 +38,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 import org.joml.Matrix4f;
 
 import org.jetbrains.annotations.Nullable;
-
-import static com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION_TEX_COLOR;
+import org.lwjgl.system.MemoryUtil;
 
 @KJSBindings
 @LDLRegisterClient(name = "sprite_texture", registry = "ldlib2:gui_texture")
@@ -297,24 +297,15 @@ public class SpriteTexture extends TransformTexture {
                     return;
                 }
 
-                // Risky?
-                RenderSystem.setShader(LDLibShaders::getSpriteBlitShader);
-                RenderSystem.setShaderTexture(0, imageLocation);
-                var buffer2 = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, POSITION_TEX_COLOR);
-                var shader = LDLibShaders.getSpriteBlitShader();
-                shader.safeGetUniform("UVBounds").set(uCenterStart, vCenterStart, uCenterEnd, vCenterEnd);
-                shader.safeGetUniform("WrapMode").set(wrapMode.ordinal());
-
                 var u1 = centerWidth / centerSpriteWidth * (uCenterEnd - uCenterStart) + uCenterStart;
                 var v1 = centerHeight / centerSpriteHeight * (vCenterEnd - vCenterStart) + vCenterStart;
-                drawQuad(buffer2, matrix, x + borderLeft, y + borderTop, centerWidth, centerHeight,
-                        uCenterStart, vCenterStart, u1, v1, color);
-
-                // draw border first
-                var bufferData = buffer2.build();
-                if (bufferData != null) {
-                    BufferUploader.drawWithShader(bufferData);
-                }
+                // endBatch rather than flush: flush turns depth testing off around the draw, the old path did not
+                var wrapType = LDLibRenderTypes.spriteWrap(imageLocation);
+                var bufferSource = graphics.bufferSource();
+                drawWrapQuad(bufferSource.getBuffer(wrapType), matrix, x + borderLeft, y + borderTop, centerWidth,
+                        centerHeight, uCenterStart, vCenterStart, u1, v1, color,
+                        uCenterStart, vCenterStart, uCenterEnd, vCenterEnd);
+                bufferSource.endBatch(wrapType);
             }
         }
     }
@@ -332,6 +323,41 @@ public class SpriteTexture extends TransformTexture {
         buffer.addVertex(matrix, x + w, y + h, 0).setUv(u2, v2).setColor(r, g, b, a);
         buffer.addVertex(matrix, x + w, y, 0).setUv(u2, v1).setColor(r, g, b, a);
         buffer.addVertex(matrix, x, y, 0).setUv(u1, v1).setColor(r, g, b, a);
+    }
+
+    @OnlyIn(Dist.CLIENT)
+    private void drawWrapQuad(VertexConsumer buffer, Matrix4f matrix,
+                              float x, float y, float w, float h,
+                              float u1, float v1, float u2, float v2, int color,
+                              float boundsU1, float boundsV1, float boundsU2, float boundsV2) {
+        float r = (color >> 16 & 255) / 255.0F;
+        float g = (color >> 8 & 255) / 255.0F;
+        float b = (color & 255) / 255.0F;
+        float a = (color >> 24 & 255) / 255.0F;
+        float mode = wrapMode.ordinal();
+
+        buffer.addVertex(matrix, x, y + h, 0).setUv(u1, v2).setColor(r, g, b, a);
+        putWrap(buffer, boundsU1, boundsV1, boundsU2, boundsV2, mode);
+        buffer.addVertex(matrix, x + w, y + h, 0).setUv(u2, v2).setColor(r, g, b, a);
+        putWrap(buffer, boundsU1, boundsV1, boundsU2, boundsV2, mode);
+        buffer.addVertex(matrix, x + w, y, 0).setUv(u2, v1).setColor(r, g, b, a);
+        putWrap(buffer, boundsU1, boundsV1, boundsU2, boundsV2, mode);
+        buffer.addVertex(matrix, x, y, 0).setUv(u1, v1).setColor(r, g, b, a);
+        putWrap(buffer, boundsU1, boundsV1, boundsU2, boundsV2, mode);
+    }
+
+    @OnlyIn(Dist.CLIENT)
+    private static void putWrap(VertexConsumer buffer, float u1, float v1, float u2, float v2, float mode) {
+        if (!(buffer instanceof BufferBuilderAccessor accessor)) return;
+        long p = accessor.invokeBeginElement(LDLibShaders.SPRITE_UV_BOUNDS);
+        if (p != -1L) {
+            MemoryUtil.memPutFloat(p, u1);
+            MemoryUtil.memPutFloat(p + 4L, v1);
+            MemoryUtil.memPutFloat(p + 8L, u2);
+            MemoryUtil.memPutFloat(p + 12L, v2);
+        }
+        p = accessor.invokeBeginElement(LDLibShaders.SPRITE_WRAP_MODE);
+        if (p != -1L) MemoryUtil.memPutFloat(p, mode);
     }
 
     @Override

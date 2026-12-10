@@ -8,22 +8,13 @@ import net.minecraft.client.renderer.RenderType;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.ApiStatus;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Set;
 
 /**
- * Decides which render types the UI batcher may defer and merge. A type qualifies only if replaying it later is
- * indistinguishable from drawing it immediately:
- * <ul>
- *     <li>its shader reads nothing but the uniforms {@code ShaderInstance#setDefaultUniforms} fills, plus values
- *     its own shards set during setup;</li>
- *     <li>its shards bind every sampler the shader declares;</li>
- *     <li>its shards leave the model-view and projection matrices and the bound framebuffer alone;</li>
- *     <li>its vertex shader does not move vertices away from where their positions put them;</li>
- *     <li>any other batchable type that binds the same texture sets the same filtering on it, since replay order
- *     decides which setup touched the texture last.</li>
- * </ul>
- * Vanilla GUI and text types are recognised by identity; library types opt in through {@link #mark}.
+ * Decides which render types the UI batcher may defer and merge: vanilla GUI and text types by identity, and
+ * types marked through {@link UIBatching#batchable}, whose Javadoc lists what a marked type must meet.
  */
 @ApiStatus.Internal
 @OnlyIn(Dist.CLIENT)
@@ -42,11 +33,22 @@ public final class BatchableRenderTypes {
         byte ldlib2$batchClass();
 
         void ldlib2$setBatchClass(byte value);
+
+        @Nullable
+        DrawBounds ldlib2$drawBounds();
+
+        void ldlib2$setDrawBounds(@Nullable DrawBounds bounds);
     }
 
-    public static <T extends RenderType> T mark(T type) {
-        ((Holder) type).ldlib2$setBatchClass(YES);
-        return type;
+    static void mark(RenderType type, @Nullable DrawBounds bounds) {
+        var holder = (Holder) type;
+        holder.ldlib2$setDrawBounds(bounds);
+        holder.ldlib2$setBatchClass(YES);
+    }
+
+    @Nullable
+    static DrawBounds bounds(RenderType type) {
+        return ((Holder) type).ldlib2$drawBounds();
     }
 
     static boolean isBatchable(RenderType type) {

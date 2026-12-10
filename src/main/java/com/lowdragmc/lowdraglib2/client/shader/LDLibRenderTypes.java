@@ -1,7 +1,8 @@
 package com.lowdragmc.lowdraglib2.client.shader;
 
 import com.lowdragmc.lowdraglib2.client.LDLibClientConfig;
-import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.BatchableRenderTypes;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.SdfRectBounds;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.UIBatching;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
@@ -58,7 +59,7 @@ public class LDLibRenderTypes extends RenderType {
                             .setWriteMaskState(COLOR_WRITE)
                             .createCompositeState(false)
             )
-    ).andThen(BatchableRenderTypes::mark);
+    ).andThen(UIBatching::batchable);
 
     private static final RenderStateShard.ShaderStateShard HSB_SHADER = new RenderStateShard.ShaderStateShard(
             LDLibShaders::getHsbShader);
@@ -117,7 +118,7 @@ public class LDLibRenderTypes extends RenderType {
     private static final Function<ResourceLocation, RenderType> SDF_TEXT = Util.<ResourceLocation, RenderType>memoize(
             texture -> create("ldlib_sdf_text", DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP,
                     VertexFormat.Mode.QUADS, 786432, false, true,
-                    sdfTextState(texture).createCompositeState(false))).andThen(BatchableRenderTypes::mark);
+                    sdfTextState(texture).createCompositeState(false))).andThen(UIBatching::batchable);
 
     private static final Function<ResourceLocation, RenderType> SDF_TEXT_SEE_THROUGH = Util.<ResourceLocation, RenderType>memoize(
             texture -> create("ldlib_sdf_text_see_through", DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP,
@@ -125,14 +126,14 @@ public class LDLibRenderTypes extends RenderType {
                     sdfTextState(texture)
                             .setDepthTestState(NO_DEPTH_TEST)
                             .setWriteMaskState(COLOR_WRITE)
-                            .createCompositeState(false))).andThen(BatchableRenderTypes::mark);
+                            .createCompositeState(false))).andThen(UIBatching::batchable);
 
     private static final Function<ResourceLocation, RenderType> SDF_TEXT_POLYGON_OFFSET = Util.<ResourceLocation, RenderType>memoize(
             texture -> create("ldlib_sdf_text_polygon_offset", DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP,
                     VertexFormat.Mode.QUADS, 1536, false, true,
                     sdfTextState(texture)
                             .setLayeringState(POLYGON_OFFSET_LAYERING)
-                            .createCompositeState(false))).andThen(BatchableRenderTypes::mark);
+                            .createCompositeState(false))).andThen(UIBatching::batchable);
 
     private static CompositeState.CompositeStateBuilder sdfTextState(ResourceLocation texture) {
         return CompositeState.builder()
@@ -186,13 +187,34 @@ public class LDLibRenderTypes extends RenderType {
                     .createCompositeState(false));
 
     static {
-        BatchableRenderTypes.mark(SDF_RECT);
-        BatchableRenderTypes.mark(POSITION_COLOR_NO_DEPTH);
-        BatchableRenderTypes.mark(HSB);
-        BatchableRenderTypes.mark(RECT);
-        BatchableRenderTypes.mark(STRIP_LINES);
-        BatchableRenderTypes.mark(GRAPH_WIRE);
+        UIBatching.batchable(SDF_RECT, SdfRectBounds.DRAW_BOUNDS);
+        UIBatching.batchable(POSITION_COLOR_NO_DEPTH);
+        UIBatching.batchable(HSB);
+        UIBatching.batchable(RECT);
+        UIBatching.batchable(STRIP_LINES);
+        UIBatching.batchable(GRAPH_WIRE);
     }
+
+    private static final RenderStateShard.ShaderStateShard SPRITE_WRAP_SHADER = new RenderStateShard.ShaderStateShard(
+            LDLibShaders::getSpriteBlitBatched);
+
+    private static final RenderStateShard.TransparencyStateShard KEEP_TRANSPARENCY =
+            new RenderStateShard.TransparencyStateShard("ldlib2_keep_transparency", () -> {}, () -> {});
+
+    /**
+     * Tiled sprite centers, whose UV bounds and wrap mode travel per vertex in
+     * {@link LDLibShaders#SPRITE_WRAP_VERTEX_FORMAT}. Blending, depth test and write masks are left to the caller,
+     * like the immediate tiled draw this replaces; the texture is sampled nearest, like {@link #guiTexture}.
+     */
+    private static final Function<ResourceLocation, RenderType> SPRITE_WRAP = Util.<ResourceLocation, RenderType>memoize(
+            texture -> create("ldlib2_sprite_wrap", LDLibShaders.SPRITE_WRAP_VERTEX_FORMAT,
+                    VertexFormat.Mode.QUADS, 1536, false, false,
+                    CompositeState.builder()
+                            .setShaderState(SPRITE_WRAP_SHADER)
+                            .setTextureState(new TextureStateShard(texture, false, false))
+                            .setTransparencyState(KEEP_TRANSPARENCY)
+                            .setDepthTestState(NO_DEPTH_TEST)
+                            .createCompositeState(false))).andThen(UIBatching::batchable);
 
     public LDLibRenderTypes(String name, VertexFormat format, VertexFormat.Mode mode, int bufferSize, boolean affectsCrumbling, boolean sortOnUpload, Runnable setupState, Runnable clearState) {
         super(name, format, mode, bufferSize, affectsCrumbling, sortOnUpload, setupState, clearState);
@@ -230,6 +252,15 @@ public class LDLibRenderTypes extends RenderType {
         return SDF_RECT;
     }
 
+    /**
+     * @param texture the sprite's image
+     * @return the render type for the tiled center of a {@code SpriteTexture} in {@code REPEAT} or
+     * {@code MIRRORED_REPEAT} mode, in {@link LDLibShaders#SPRITE_WRAP_VERTEX_FORMAT}
+     */
+    public static RenderType spriteWrap(ResourceLocation texture) {
+        return SPRITE_WRAP.apply(texture);
+    }
+
     private static final RenderStateShard.ShaderStateShard RASTER_TEXT_SHADER =
             new RenderStateShard.ShaderStateShard(LDLibShaders::getRasterText);
 
@@ -243,7 +274,7 @@ public class LDLibRenderTypes extends RenderType {
                             .setTextureState(new TextureStateShard(texture, false, false))
                             .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
                             .setLightmapState(LIGHTMAP)
-                            .createCompositeState(false))).andThen(BatchableRenderTypes::mark);
+                            .createCompositeState(false))).andThen(UIBatching::batchable);
 
     /**
      * Render types for glyphs rasterized at the size they are drawn at. Unlike the distance field they need no
