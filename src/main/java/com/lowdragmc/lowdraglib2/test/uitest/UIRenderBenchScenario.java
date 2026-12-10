@@ -23,6 +23,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Toggle;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.codeeditor.CodeEditor;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.codeeditor.language.Languages;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.UIRenderProfiler;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.UIDrawBatcher;
 import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
@@ -42,6 +43,7 @@ import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.FlexWrap;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import org.joml.Vector2f;
@@ -62,9 +64,11 @@ import java.util.function.Function;
  * ({@code -PldTest=ui_render_bench}), and writes {@code bench/ui_render_bench.{json,txt}} into the run's
  * output directory.
  *
- * <p>Every scene is warmed up, timed with the profiler in its cheap mode, then counted with the
- * per-render-type breakdown on — the breakdown costs a map lookup per draw, so it never shares a pass
- * with the timing.
+ * <p>Every scene is warmed up and then measured once per pipeline in the same process: draws issued
+ * immediately ({@code immediate}, batching off) and through the batcher ({@code batched}). Timing passes
+ * alternate between the two in several rounds so drift in clocks or background load hits both alike.
+ * Each pipeline is then counted with the per-render-type breakdown on — the breakdown costs a map lookup
+ * per draw, so it never shares a pass with the timing.
  */
 @LDLRegisterClient(name = UIRenderBenchScenario.NAME, group = "ldlib2", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
@@ -73,7 +77,9 @@ public class UIRenderBenchScenario implements UIScenario {
     private static final int WARMUP_FRAMES = Integer.getInteger("ldlib2.bench.warmup", 120);
     private static final int MEASURE_FRAMES = Integer.getInteger("ldlib2.bench.frames", 400);
     private static final int COUNT_FRAMES = 30;
-    private static final String PIPELINE = "legacy";
+    private static final int ROUNDS = Integer.getInteger("ldlib2.bench.rounds", 4);
+    private static final int SETTLE_FRAMES = 20;
+    private static final String[] PIPELINES = {"immediate", "batched"};
 
     private record Scene(String name, String description, Function<TestContext, ModularUI> factory,
                          Consumer<TestContext> setup) {
@@ -83,6 +89,8 @@ public class UIRenderBenchScenario implements UIScenario {
     }
 
     private final Map<String, JsonObject> results = new LinkedHashMap<>();
+    private final Map<String, List<UIRenderProfiler.Result>> timings = new LinkedHashMap<>();
+    private final Map<String, String> plans = new LinkedHashMap<>();
 
     @Override
     public void configure(ScenarioOptions options) {
@@ -123,24 +131,48 @@ public class UIRenderBenchScenario implements UIScenario {
             ctx.mc().getWindow().updateVsync(false);
         });
         for (var scene : scenes()) {
-            s.group(scene.name(), g -> g
-                    .openModularUI(scene.name(), scene.factory())
-                    .awaitScreen(ModularUIScreen.class)
-                    .awaitModularUI()
-                    .frames(5)
-                    .step("set up " + scene.name(), scene.setup())
-                    .frames(WARMUP_FRAMES)
-                    .screenshot(scene.name())
-                    .step("time " + scene.name(), ctx -> UIRenderProfiler.start(false))
-                    .frames(MEASURE_FRAMES)
-                    .step("collect timing", ctx -> record(scene, "timing", UIRenderProfiler.stop()))
-                    .step("count " + scene.name(), ctx -> UIRenderProfiler.start(true))
-                    .frames(COUNT_FRAMES)
-                    .step("collect counts", ctx -> record(scene, "counts", UIRenderProfiler.stop()))
-                    .closeScreen());
+            s.group(scene.name(), g -> {
+                g.openModularUI(scene.name(), scene.factory())
+                        .awaitScreen(ModularUIScreen.class)
+                        .awaitModularUI()
+                        .frames(5)
+                        .step("set up " + scene.name(), scene.setup())
+                        .frames(WARMUP_FRAMES);
+                for (var pipeline : PIPELINES) {
+                    usePipeline(g, pipeline).screenshot(scene.name() + "_" + pipeline);
+                }
+                for (int round = 0; round < ROUNDS; round++) {
+                    for (int i = 0; i < PIPELINES.length; i++) {
+                        var pipeline = PIPELINES[round % 2 == 0 ? i : PIPELINES.length - 1 - i];
+                        usePipeline(g, pipeline)
+                                .step("time " + scene.name() + " " + pipeline, ctx -> UIRenderProfiler.start(false))
+                                .frames(Math.max(1, MEASURE_FRAMES / ROUNDS))
+                                .step("collect timing", ctx -> timings
+                                        .computeIfAbsent(scene.name() + "/" + pipeline, k -> new ArrayList<>())
+                                        .add(UIRenderProfiler.stop()));
+                    }
+                }
+                for (var pipeline : PIPELINES) {
+                    usePipeline(g, pipeline)
+                            .step("count " + scene.name() + " " + pipeline, ctx -> {
+                                UIRenderProfiler.start(true);
+                                if (pipeline.equals("batched")) {
+                                    UIDrawBatcher.capturePlan(plan -> plans.put(scene.name(), plan));
+                                }
+                            })
+                            .frames(COUNT_FRAMES)
+                            .step("collect counts", ctx -> {
+                                var counts = UIRenderProfiler.stop();
+                                record(scene, pipeline, "timing", merge(timings.get(scene.name() + "/" + pipeline)));
+                                record(scene, pipeline, "counts", counts);
+                            });
+                }
+                g.step("default pipeline", ctx -> UIDrawBatcher.setOverride(null)).closeScreen();
+            });
         }
         s.step("write results", this::writeResults)
                 .teardown("restore the frame rate", ctx -> {
+                    UIDrawBatcher.setOverride(null);
                     var options = ctx.mc().options;
                     options.enableVsync().set(previousVsync[0]);
                     options.framerateLimit().set(previousLimit[0]);
@@ -148,12 +180,35 @@ public class UIRenderBenchScenario implements UIScenario {
                 });
     }
 
-    private void record(Scene scene, String pass, UIRenderProfiler.Result result) {
-        var json = results.computeIfAbsent(scene.name(), name -> {
+    private static ScenarioBuilder usePipeline(ScenarioBuilder g, String pipeline) {
+        return g.step("pipeline " + pipeline, ctx -> UIDrawBatcher.setOverride(pipeline.equals("batched")))
+                .frames(SETTLE_FRAMES);
+    }
+
+    private static UIRenderProfiler.Result merge(List<UIRenderProfiler.Result> parts) {
+        var first = parts.get(0);
+        return new UIRenderProfiler.Result(
+                concat(parts, UIRenderProfiler.Result::cpuNanos), concat(parts, UIRenderProfiler.Result::gpuNanos),
+                concat(parts, UIRenderProfiler.Result::framePeriods), concat(parts, UIRenderProfiler.Result::drawCalls),
+                concat(parts, UIRenderProfiler.Result::shaderApplies), concat(parts, UIRenderProfiler.Result::bufferUploads),
+                concat(parts, UIRenderProfiler.Result::renderTypeDraws), concat(parts, UIRenderProfiler.Result::immediateDraws),
+                concat(parts, UIRenderProfiler.Result::barrierFlushes), concat(parts, UIRenderProfiler.Result::batchFlushes),
+                concat(parts, UIRenderProfiler.Result::batchedCommands), concat(parts, UIRenderProfiler.Result::batches),
+                first.renderTypeCounts(), first.immediateCounts());
+    }
+
+    private static long[] concat(List<UIRenderProfiler.Result> parts, Function<UIRenderProfiler.Result, long[]> field) {
+        return parts.stream().map(field).flatMapToLong(Arrays::stream).toArray();
+    }
+
+    private void record(Scene scene, String pipeline, String pass, UIRenderProfiler.Result result) {
+        var sceneJson = results.computeIfAbsent(scene.name(), name -> {
             var o = new JsonObject();
             o.addProperty("description", scene.description());
             return o;
         });
+        var json = sceneJson.has(pipeline) ? sceneJson.getAsJsonObject(pipeline) : new JsonObject();
+        sceneJson.add(pipeline, json);
         var o = new JsonObject();
         o.addProperty("frames", result.frames());
         o.add("cpuMs", statsMs(result.cpuNanos()));
@@ -165,6 +220,9 @@ public class UIRenderBenchScenario implements UIScenario {
         o.add("renderTypeDraws", statsCount(result.renderTypeDraws()));
         o.add("immediateDraws", statsCount(result.immediateDraws()));
         o.add("barrierFlushes", statsCount(result.barrierFlushes()));
+        o.add("batchFlushes", statsCount(result.batchFlushes()));
+        o.add("batchedCommands", statsCount(result.batchedCommands()));
+        o.add("batches", statsCount(result.batches()));
         if (pass.equals("counts")) {
             o.add("renderTypes", toArray(result.topBreakdown(result.renderTypeCounts(), 20)));
             o.add("immediateShaders", toArray(result.topBreakdown(result.immediateCounts(), 20)));
@@ -202,7 +260,8 @@ public class UIRenderBenchScenario implements UIScenario {
 
     private void writeResults(TestContext ctx) {
         var root = new JsonObject();
-        root.addProperty("pipeline", PIPELINE);
+        root.addProperty("format", 2);
+        root.addProperty("rounds", ROUNDS);
         root.addProperty("window", ctx.mc().getWindow().getWidth() + "x" + ctx.mc().getWindow().getHeight());
         root.addProperty("guiScale", ctx.mc().getWindow().getGuiScale());
         root.addProperty("warmupFrames", WARMUP_FRAMES);
@@ -212,30 +271,36 @@ public class UIRenderBenchScenario implements UIScenario {
         root.add("scenes", scenes);
 
         var text = new StringBuilder();
-        text.append("pipeline=%s window=%s guiScale=%s\n".formatted(PIPELINE,
-                root.get("window").getAsString(), root.get("guiScale").getAsString()));
-        text.append("%-8s %9s %9s %9s %9s %9s %8s %8s %8s %8s\n".formatted("scene", "cpu_avg", "cpu_p95",
-                "gpu_avg", "frame_avg", "fps", "draws", "applies", "uploads", "barrier"));
-        results.forEach((name, o) -> {
-            var timing = o.getAsJsonObject("timing");
-            var counts = o.getAsJsonObject("counts");
-            double frameMs = timing.getAsJsonObject("frameMs").get("mean").getAsDouble();
-            text.append("%-8s %9.3f %9.3f %9.3f %9.3f %9.1f %8.1f %8.1f %8.1f %8.1f\n".formatted(name,
-                    timing.getAsJsonObject("cpuMs").get("mean").getAsDouble(),
-                    timing.getAsJsonObject("cpuMs").get("p95").getAsDouble(),
-                    timing.getAsJsonObject("gpuMs").get("mean").getAsDouble(),
-                    frameMs, frameMs > 0 ? 1000 / frameMs : 0,
-                    counts.getAsJsonObject("drawCalls").get("mean").getAsDouble(),
-                    counts.getAsJsonObject("shaderApplies").get("mean").getAsDouble(),
-                    counts.getAsJsonObject("bufferUploads").get("mean").getAsDouble(),
-                    counts.getAsJsonObject("barrierFlushes").get("mean").getAsDouble()));
+        text.append("window=%s guiScale=%s rounds=%d\n".formatted(
+                root.get("window").getAsString(), root.get("guiScale").getAsString(), ROUNDS));
+        text.append("%-8s %-9s %9s %9s %9s %9s %9s %8s %8s %8s %8s\n".formatted("scene", "pipeline", "cpu_avg",
+                "cpu_p95", "gpu_avg", "frame_avg", "fps", "draws", "applies", "uploads", "barrier"));
+        results.forEach((name, scene) -> {
+            for (var pipeline : PIPELINES) {
+                var o = scene.getAsJsonObject(pipeline);
+                var timing = o.getAsJsonObject("timing");
+                var counts = o.getAsJsonObject("counts");
+                double frameMs = timing.getAsJsonObject("frameMs").get("mean").getAsDouble();
+                text.append("%-8s %-9s %9.3f %9.3f %9.3f %9.3f %9.1f %8.1f %8.1f %8.1f %8.1f\n".formatted(name,
+                        pipeline,
+                        timing.getAsJsonObject("cpuMs").get("mean").getAsDouble(),
+                        timing.getAsJsonObject("cpuMs").get("p95").getAsDouble(),
+                        timing.getAsJsonObject("gpuMs").get("mean").getAsDouble(),
+                        frameMs, frameMs > 0 ? 1000 / frameMs : 0,
+                        counts.getAsJsonObject("drawCalls").get("mean").getAsDouble(),
+                        counts.getAsJsonObject("shaderApplies").get("mean").getAsDouble(),
+                        counts.getAsJsonObject("bufferUploads").get("mean").getAsDouble(),
+                        counts.getAsJsonObject("barrierFlushes").get("mean").getAsDouble()));
+            }
         });
-        results.forEach((name, o) -> {
-            var counts = o.getAsJsonObject("counts");
-            text.append("\n[").append(name).append("] render types per frame: ")
-                    .append(counts.get("renderTypes")).append("\n");
-            text.append("[").append(name).append("] immediate shaders per frame: ")
-                    .append(counts.get("immediateShaders")).append("\n");
+        results.forEach((name, scene) -> {
+            for (var pipeline : PIPELINES) {
+                var counts = scene.getAsJsonObject(pipeline).getAsJsonObject("counts");
+                text.append("\n[").append(name).append("/").append(pipeline).append("] render types per frame: ")
+                        .append(counts.get("renderTypes")).append("\n");
+                text.append("[").append(name).append("/").append(pipeline).append("] immediate shaders per frame: ")
+                        .append(counts.get("immediateShaders")).append("\n");
+            }
         });
 
         var dir = ctx.outDir().resolve("bench");
@@ -243,6 +308,9 @@ public class UIRenderBenchScenario implements UIScenario {
             Files.createDirectories(dir);
             Files.writeString(dir.resolve(NAME + ".json"), new GsonBuilder().setPrettyPrinting().create().toJson(root));
             Files.writeString(dir.resolve(NAME + ".txt"), text);
+            for (var plan : plans.entrySet()) {
+                Files.writeString(dir.resolve("plan_" + plan.getKey() + ".txt"), plan.getValue());
+            }
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
@@ -251,9 +319,13 @@ public class UIRenderBenchScenario implements UIScenario {
 
     // region scenes
 
-    private static ModularUI themed(TestContext ctx, UIElement root) {
+    static ModularUI themed(TestContext ctx, UIElement root) {
+        return themed(ctx, root, StylesheetManager.MODERN);
+    }
+
+    static ModularUI themed(TestContext ctx, UIElement root, ResourceLocation theme) {
         root.layout(layout -> layout.widthPercent(100).heightPercent(100));
-        return new ModularUI(UI.of(root, StylesheetManager.MODERN), ctx.player());
+        return new ModularUI(UI.of(root, theme), ctx.player());
     }
 
     private static String[] lssSource(TestContext ctx) {
@@ -268,7 +340,7 @@ public class UIRenderBenchScenario implements UIScenario {
         }
     }
 
-    private static ModularUI editorScene(TestContext ctx) {
+    static ModularUI editorScene(TestContext ctx) {
         var editor = new TestEditor();
         editor.stylesheetEditor.setValue(lssSource(ctx), false);
         var template = UIResource.INSTANCE.getResourceInstance()
@@ -283,7 +355,7 @@ public class UIRenderBenchScenario implements UIScenario {
     }
 
     /** Brings the UI editor tab to the front and selects an element, so hierarchy and inspector are populated. */
-    private static void showDesign(TestContext ctx) {
+    static void showDesign(TestContext ctx) {
         UIEditorView view = ctx.get("bench_editor_view");
         TestEditor editor = ctx.get("bench_editor");
         editor.centerWindow.getLeftTop().selectView(view);
@@ -291,7 +363,7 @@ public class UIRenderBenchScenario implements UIScenario {
         view.focusElement(root.getChildren().isEmpty() ? root : root.getChildren().getFirst());
     }
 
-    private static ModularUI codeScene(TestContext ctx) {
+    static ModularUI codeScene(TestContext ctx) {
         var code = new CodeEditor().setLanguage(Languages.LSS);
         code.setValue(lssSource(ctx), false);
         code.layout(layout -> layout.widthPercent(100).heightPercent(100));
@@ -299,7 +371,7 @@ public class UIRenderBenchScenario implements UIScenario {
         return themed(ctx, root);
     }
 
-    private static ModularUI graphScene(TestContext ctx) {
+    static ModularUI graphScene(TestContext ctx) {
         var editor = new GraphView();
         editor.layout(layout -> layout.widthPercent(100).heightPercent(100));
         editor.loadGraph(buildGrid(10));
@@ -329,7 +401,11 @@ public class UIRenderBenchScenario implements UIScenario {
         return graph;
     }
 
-    private static ModularUI widgetScene(TestContext ctx) {
+    static ModularUI widgetScene(TestContext ctx) {
+        return widgetScene(ctx, StylesheetManager.MODERN);
+    }
+
+    static ModularUI widgetScene(TestContext ctx, ResourceLocation theme) {
         var root = new UIElement();
         root.layout(layout -> layout.flexDirection(FlexDirection.ROW).flexWrap(FlexWrap.WRAP)
                 .paddingAll(2).gapAll(2));
@@ -348,10 +424,10 @@ public class UIRenderBenchScenario implements UIScenario {
                     new Selector<String>().setCandidates(List.of("alpha", "beta", "gamma")).setSelected("beta"));
             root.addChild(card);
         }
-        return themed(ctx, root);
+        return themed(ctx, root, theme);
     }
 
-    private static ModularUI listScene(TestContext ctx) {
+    static ModularUI listScene(TestContext ctx) {
         var scroller = new ScrollerView();
         scroller.layout(layout -> layout.widthPercent(100).heightPercent(100));
         var items = items(300);
@@ -387,7 +463,7 @@ public class UIRenderBenchScenario implements UIScenario {
         return themed(ctx, root);
     }
 
-    private static List<Item> items(int count) {
+    static List<Item> items(int count) {
         return BuiltInRegistries.ITEM.stream().filter(item -> item != Items.AIR).limit(count).toList();
     }
 
