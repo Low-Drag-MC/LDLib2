@@ -15,6 +15,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.event.*;
 import com.lowdragmc.lowdraglib2.gui.holder.IModularUIHolder;
 import com.lowdragmc.lowdraglib2.gui.ui.layout.LayoutProperties;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.UIRenderProfiler;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.UISurface;
 import com.lowdragmc.lowdraglib2.gui.ui.style.StyleEngine;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.KeyState;
@@ -1661,7 +1662,15 @@ public class ModularUI {
 
             cleanTooltip();
 
-            // rendering
+            UIRenderProfiler.beginUIFrame();
+            try {
+                drawFrame(guiGraphics, mouseX, mouseY, partialTick, surface);
+            } finally {
+                UIRenderProfiler.endUIFrame();
+            }
+        }
+
+        private void drawFrame(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick, UISurface surface) {
             lastDrawPose = new Matrix4f(guiGraphics.pose().last().pose());
             var guiContext = GUIContext.of(ModularUI.this, guiGraphics, mouseX, mouseY, partialTick, surface);
 

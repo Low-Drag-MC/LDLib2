@@ -37,7 +37,12 @@
     "ui.GuiGraphicsMixin",
     "ui.KeyboardHandlerMixin",
     "ui.MouseHandlerMixin",
-    "ui.ScreenMixin"
+    "ui.ScreenMixin",
+    "ui.render.BufferUploaderMixin",
+    "ui.render.GlStateManagerMixin",
+    "ui.render.RenderTypeMixin",
+    "ui.render.ShaderInstanceRenderMixin",
+    "ui.render.VertexBufferMixin"
   ],
   "mixins": [
     "BlockEntityMixin",
