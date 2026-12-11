@@ -182,7 +182,6 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
     private boolean subtreeDrawBounded;
     private boolean subtreeHitBounded;
     private float subtreeMinX, subtreeMinY, subtreeMaxX, subtreeMaxY;
-    // whether this element or a descendant does anything on a client tick; see UISubtreeCulling
     private boolean subtreeTicksValid;
     private boolean subtreeTicks;
     @Getter
@@ -1659,10 +1658,7 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
         }
     }
 
-    /**
-     * Marks what this element and its ancestors know about ticking stale. That is only known for an element
-     * while it is known for all its descendants, so the walk stops at the first one already stale.
-     */
+    // valid implies valid for every descendant, so the walk can stop at the first stale one
     private void invalidateSubtreeTicks() {
         for (var element = this; element != null && element.subtreeTicksValid; element = element.parent) {
             element.subtreeTicksValid = false;
@@ -2132,6 +2128,7 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
         var elementColor = style.color();
         var hasColor = elementColor != -1;
         if (hasColor) {
+            if (UISubtreeCulling.expectingNothing()) UISubtreeCulling.violated("flushed", this);
             guiContext.graphics.flush();
             guiContext.setElementColor(elementColor);
         }
@@ -2193,10 +2190,7 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
         return false;
     }
 
-    /**
-     * Marks the subtree bounds of this element and its ancestors stale. An element's bounds are only valid
-     * while those of all its descendants are, so the walk stops at the first one already stale.
-     */
+    // valid implies valid for every descendant, so the walk can stop at the first stale one
     final void invalidateSubtreeBounds() {
         for (var element = this; element != null && element.subtreeBoundsValid; element = element.parent) {
             element.subtreeBoundsValid = false;
@@ -2210,7 +2204,7 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
         float minX = 0, minY = 0, maxX = getSizeWidth(), maxY = getSizeHeight();
         var untransformed = style.transform2D().isIdentity();
         var overrides = UISubtreeCulling.overrides(getClass());
-        // a tint flushes the pending draws even when culled, and skipping would move that flush
+        // a culled element under a tint still flushes, and skipping would move that flush
         var drawBounded = untransformed && style.color() == -1
                 && (overrides & UISubtreeCulling.DRAWS_OUTSIDE_BOX) == 0;
         var hitBounded = untransformed && (overrides & UISubtreeCulling.HITS_OUTSIDE_BOX) == 0;
@@ -2235,7 +2229,7 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
     }
 
     private boolean isSubtreeOutsideScissor(GUIContext context) {
-        if (context.scissorStack.isEmpty()) return false;
+        if (context.scissorStack.isEmpty() || context.elementColor != -1) return false;
         var pose = context.pose.last().pose();
         // a z-index translation must not move anything on screen
         if (pose.m20() != 0 || pose.m21() != 0 || pose.m23() != 0
@@ -2317,6 +2311,7 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
             var hasColor = currentColor != -1;
             // we roll back first
             if (hasColor) {
+                if (UISubtreeCulling.expectingNothing()) UISubtreeCulling.violated("flushed", this);
                 guiContext.graphics.flush();
                 guiContext.resetElementColor();
             }
