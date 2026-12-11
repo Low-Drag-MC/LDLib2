@@ -231,8 +231,8 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
         });
     }
 
-    private static void scene(ScenarioBuilder s, String name, Function<TestContext, ModularUI> factory,
-                              Consumer<TestContext> setup) {
+    static void scene(ScenarioBuilder s, String name, Function<TestContext, ModularUI> factory,
+                      Consumer<TestContext> setup) {
         scene(s, name, factory, setup, null);
     }
 
