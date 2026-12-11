@@ -9,6 +9,8 @@ import com.lowdragmc.lowdraglib2.gui.ui.data.Transform2D;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.ScrollerView;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Toggle;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEventListener;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
@@ -20,6 +22,10 @@ import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -36,6 +42,9 @@ import static com.lowdragmc.lowdraglib2.test.uitest.UIBatchingEquivalenceScenari
  * changed while skipping is on: a descendant of such a row moved into view by a margin, a transform, a new child,
  * a display change or growing, and the view scrolled. A subtree whose cached bounds were not refreshed by the
  * change shows up as a missing element.
+ *
+ * <p>Ticking passes over subtrees in which nothing ticks; a tree changed between and during ticks must tick the
+ * same elements in the same order with every subtree walked, with skipping, and in verify mode.
  */
 @LDLRegisterClient(name = UISubtreeCullingScenario.NAME, group = "ldlib2", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
@@ -46,6 +55,7 @@ public class UISubtreeCullingScenario implements UIScenario {
     private static final int ROWS = 60;
     private static final int ROW_HEIGHT = 12;
     private static final int MARK = 0xFFE04040;
+    private static final int TICKS = 8;
 
     @Override
     public void configure(ScenarioOptions options) {
@@ -57,6 +67,7 @@ public class UISubtreeCullingScenario implements UIScenario {
 
     @Override
     public void define(ScenarioBuilder s) {
+        s.step("ticks", UISubtreeCullingScenario::compareTicks);
         scene(s, "tree", UIRenderBenchScenario::treeScene, ctx -> scroll(ctx, "bench_tree_scroller", 0.5f));
         scene(s, "list", UIRenderBenchScenario::listScene, ctx -> {});
         scene(s, "editor", UIRenderBenchScenario::editorScene, UIRenderBenchScenario::showDesign);
@@ -214,6 +225,128 @@ public class UISubtreeCullingScenario implements UIScenario {
         ScrollerView scroller = ctx.get(key);
         scroller.verticalScroller.setValue(value, true);
     }
+
+    // region ticks
+
+    private static void compareTicks(TestContext ctx) {
+        int before = UISubtreeCulling.violations();
+        List<String> walked, skipped, verified;
+        try {
+            walked = tickTrace(UISubtreeCulling.Mode.OFF);
+            skipped = tickTrace(UISubtreeCulling.Mode.ON);
+            verified = tickTrace(UISubtreeCulling.Mode.VERIFY);
+        } finally {
+            UISubtreeCulling.setOverride(null);
+        }
+        ctx.log("ticks: " + walked);
+        ctx.check("ticks: elements ticked", walked.size() > 2 * TICKS, "> " + 2 * TICKS, walked.size());
+        ctx.check("ticks: skipping ticks the same elements in the same order", walked.equals(skipped), walked, skipped);
+        ctx.check("ticks: verify mode ticks the same elements in the same order",
+                walked.equals(verified), walked, verified);
+        ctx.check("ticks: nothing had tick work inside a subtree that is skipped",
+                UISubtreeCulling.violations() == before, 0, UISubtreeCulling.violations() - before);
+    }
+
+    private static List<String> tickTrace(UISubtreeCulling.Mode mode) {
+        UISubtreeCulling.setOverride(mode);
+        var tree = new TickTree();
+        for (int tick = 1; tick <= TICKS; tick++) {
+            tree.tick = tick;
+            tree.between(tick);
+            tree.trace.add("tick " + tick);
+            tree.root.screenTick();
+        }
+        return tree.trace;
+    }
+
+    /**
+     * Mostly subtrees in which nothing ticks, beside ones that tick from the start, and ones that start or stop
+     * ticking between ticks, or during one before or after the walk reaches them.
+     */
+    private static final class TickTree {
+        final List<String> trace = new ArrayList<>();
+        final UIElement root = new UIElement();
+        final UIElement quiet = new UIElement();
+        final UIElement earlier = nested();
+        final UIElement listening = listener("listening");
+        final UIElement mover = listener("mover");
+        final UIElement inactive = new UIElement();
+        final UIElement later = nested();
+        final UIElement spawn = new UIElement();
+        final UIEventListener quietListener = e -> trace.add("quiet leaf");
+        final UIEventListener earlierListener = e -> trace.add("earlier leaf");
+        final UIEventListener laterListener = e -> trace.add("later leaf");
+        int tick;
+        @Nullable
+        UIElement spawned;
+
+        TickTree() {
+            for (int i = 0; i < 30; i++) {
+                var group = new UIElement();
+                for (int j = 0; j < 4; j++) group.addChild(new UIElement());
+                quiet.addChild(group);
+            }
+            listening.addEventListener(UIEvents.TICK, e -> trace.add("listening capture"), true);
+            listening.addChild(mover);
+            var overriding = new UIElement() {
+                @Override
+                public void screenTick() {
+                    trace.add("overriding");
+                    super.screenTick();
+                }
+            };
+            inactive.setActive(false);
+            inactive.addChild(listener("inactive"));
+            var trigger = new UIElement();
+            trigger.addEventListener(UIEvents.TICK, e -> duringTick());
+            root.addChildren(quiet, earlier, listening, nested().addChild(overriding), inactive, trigger, later,
+                    spawn);
+        }
+
+        /** Changes made while no tick is under way. */
+        void between(int tick) {
+            switch (tick) {
+                case 2 -> leaf(quiet, 10).addEventListener(UIEvents.TICK, quietListener);
+                case 3 -> inactive.setActive(true);
+                case 4 -> leaf(quiet, 10).removeEventListener(UIEvents.TICK, quietListener);
+                case 5 -> leaf(quiet, 20).addChild(mover);
+                case 6 -> inactive.setActive(false);
+                case 7 -> listening.addChild(mover);
+                default -> {}
+            }
+        }
+
+        /** Changes made while the walk is under way, to subtrees it has passed and to ones it is yet to reach. */
+        void duringTick() {
+            trace.add("trigger");
+            switch (tick) {
+                case 2 -> leaf(later, 0).addEventListener(UIEvents.TICK, laterListener);
+                case 3 -> spawn.addChild(spawned = listener("spawned"));
+                case 4 -> leaf(earlier, 0).addEventListener(UIEvents.TICK, earlierListener);
+                case 5 -> leaf(later, 0).removeEventListener(UIEvents.TICK, laterListener);
+                case 6 -> spawn.removeChild(spawned);
+                case 7 -> leaf(earlier, 0).removeEventListener(UIEvents.TICK, earlierListener);
+                default -> {}
+            }
+        }
+
+        UIElement listener(String name) {
+            var element = new UIElement();
+            element.addEventListener(UIEvents.TICK, e -> trace.add(name));
+            return element;
+        }
+
+        static UIElement nested() {
+            return new UIElement().addChild(new UIElement().addChild(new UIElement()));
+        }
+
+        static UIElement leaf(UIElement parent, int index) {
+            var child = parent.getChildren().get(index);
+            return child.getChildren().isEmpty() ? child : child.getChildren().get(child.getChildren().size() - 1);
+        }
+    }
+
+    // endregion
 
     // region escape scene
 

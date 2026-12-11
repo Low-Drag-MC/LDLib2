@@ -53,6 +53,7 @@ import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.FlexWrap;
+import net.minecraft.Util;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
@@ -81,7 +82,8 @@ import java.util.function.Function;
  * while every subtree is walked ({@code full_walk}, {@link UISubtreeCulling} off). Timing passes alternate
  * between them in several rounds so drift in clocks or background load hits all alike.
  * Each pipeline is then counted with the per-render-type breakdown on — the breakdown costs a map lookup
- * per draw, so it never shares a pass with the timing.
+ * per draw, so it never shares a pass with the timing. Last, the UI's tick is timed with every subtree walked and
+ * with subtrees in which nothing ticks skipped, again alternating.
  */
 @LDLRegisterClient(name = UIRenderBenchScenario.NAME, group = "ldlib2", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
@@ -92,6 +94,7 @@ public class UIRenderBenchScenario implements UIScenario {
     private static final int COUNT_FRAMES = 30;
     private static final int ROUNDS = Integer.getInteger("ldlib2.bench.rounds", 4);
     private static final int SETTLE_FRAMES = 20;
+    private static final int TICK_SAMPLES = 500;
     private static final String[] PIPELINES = {"immediate", "batched", "full_walk"};
 
     private record Scene(String name, String description, Function<TestContext, ModularUI> factory,
@@ -195,6 +198,7 @@ public class UIRenderBenchScenario implements UIScenario {
                                 record(scene, pipeline, "counts", counts);
                             });
                 }
+                g.step("time ticks " + scene.name(), ctx -> recordTicks(scene, ctx.requireUI()));
                 g.step("default pipeline", ctx -> {
                     UIDrawBatcher.setOverride(null);
                     UISubtreeCulling.setOverride(null);
@@ -236,12 +240,42 @@ public class UIRenderBenchScenario implements UIScenario {
         return parts.stream().map(field).flatMapToLong(Arrays::stream).toArray();
     }
 
-    private void record(Scene scene, String pipeline, String pass, UIRenderProfiler.Result result) {
-        var sceneJson = results.computeIfAbsent(scene.name(), name -> {
+    private JsonObject sceneJson(Scene scene) {
+        return results.computeIfAbsent(scene.name(), name -> {
             var o = new JsonObject();
             o.addProperty("description", scene.description());
             return o;
         });
+    }
+
+    /** Times {@link ModularUI#tick()} with every subtree walked and with idle ones skipped, after a warm-up round. */
+    private void recordTicks(Scene scene, ModularUI mui) {
+        var modes = new UISubtreeCulling.Mode[]{UISubtreeCulling.Mode.OFF, UISubtreeCulling.Mode.ON};
+        var samples = new long[modes.length][ROUNDS * TICK_SAMPLES];
+        try {
+            for (int round = -1; round < ROUNDS; round++) {
+                for (int i = 0; i < modes.length; i++) {
+                    var mode = round % 2 == 0 ? i : modes.length - 1 - i;
+                    UISubtreeCulling.setOverride(modes[mode]);
+                    for (int n = 0; n < TICK_SAMPLES; n++) {
+                        var start = Util.getNanos();
+                        mui.tick();
+                        var elapsed = Util.getNanos() - start;
+                        if (round >= 0) samples[mode][round * TICK_SAMPLES + n] = elapsed;
+                    }
+                }
+            }
+        } finally {
+            UISubtreeCulling.setOverride(null);
+        }
+        var o = new JsonObject();
+        o.add("walkUs", statsUs(samples[0]));
+        o.add("skipUs", statsUs(samples[1]));
+        sceneJson(scene).add("tick", o);
+    }
+
+    private void record(Scene scene, String pipeline, String pass, UIRenderProfiler.Result result) {
+        var sceneJson = sceneJson(scene);
         var json = sceneJson.has(pipeline) ? sceneJson.getAsJsonObject(pipeline) : new JsonObject();
         sceneJson.add(pipeline, json);
         var o = new JsonObject();
@@ -277,6 +311,16 @@ public class UIRenderBenchScenario implements UIScenario {
         o.addProperty("mean", round(stats.mean() / 1e6));
         o.addProperty("p50", round(stats.p50() / 1e6));
         o.addProperty("p95", round(stats.p95() / 1e6));
+        o.addProperty("samples", nanos.length);
+        return o;
+    }
+
+    private static JsonObject statsUs(long[] nanos) {
+        var stats = UIRenderProfiler.Result.stats(nanos);
+        var o = new JsonObject();
+        o.addProperty("mean", round(stats.mean() / 1e3));
+        o.addProperty("p50", round(stats.p50() / 1e3));
+        o.addProperty("p95", round(stats.p95() / 1e3));
         o.addProperty("samples", nanos.length);
         return o;
     }
@@ -327,6 +371,15 @@ public class UIRenderBenchScenario implements UIScenario {
                         counts.getAsJsonObject("bufferUploads").get("mean").getAsDouble(),
                         counts.getAsJsonObject("barrierFlushes").get("mean").getAsDouble()));
             }
+        });
+        text.append("\n%-8s %10s %10s %10s %10s\n".formatted("scene", "tick_walk", "walk_p95", "tick_skip",
+                "skip_p95"));
+        results.forEach((name, scene) -> {
+            var tick = scene.getAsJsonObject("tick");
+            var walk = tick.getAsJsonObject("walkUs");
+            var skip = tick.getAsJsonObject("skipUs");
+            text.append("%-8s %10.2f %10.2f %10.2f %10.2f  (us)\n".formatted(name, walk.get("mean").getAsDouble(),
+                    walk.get("p95").getAsDouble(), skip.get("mean").getAsDouble(), skip.get("p95").getAsDouble()));
         });
         results.forEach((name, scene) -> {
             for (var pipeline : PIPELINES) {
