@@ -248,7 +248,6 @@ public class UIRenderBenchScenario implements UIScenario {
         });
     }
 
-    /** Times {@link ModularUI#tick()} with every subtree walked and with idle ones skipped, after a warm-up round. */
     private void recordTicks(Scene scene, ModularUI mui) {
         var modes = new UISubtreeCulling.Mode[]{UISubtreeCulling.Mode.OFF, UISubtreeCulling.Mode.ON};
         var samples = new long[modes.length][ROUNDS * TICK_SAMPLES];
@@ -571,7 +570,7 @@ public class UIRenderBenchScenario implements UIScenario {
         return themed(ctx, root.addChild(scroller));
     }
 
-    static float[] treeHoverPoint(TestContext ctx) {
+    private static float[] treeHoverPoint(TestContext ctx) {
         ScrollerView scroller = ctx.get("bench_tree_scroller");
         return new float[]{scroller.getPositionX() + scroller.getSizeWidth() / 2,
                 scroller.getPositionY() + scroller.getSizeHeight() / 2};

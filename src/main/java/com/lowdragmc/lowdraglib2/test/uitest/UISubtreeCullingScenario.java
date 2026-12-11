@@ -83,6 +83,22 @@ public class UISubtreeCullingScenario implements UIScenario {
                     .step("opaque backdrop", UIBatchingEquivalenceScenario::opaqueBackdrop)
                     .frames(10);
             compare(g, "escape");
+            // drawn in view first, so a box passed over later keeps the culled state it was last drawn with
+            for (var mode : new UISubtreeCulling.Mode[]{UISubtreeCulling.Mode.OFF, UISubtreeCulling.Mode.ON}) {
+                g.step("skipping " + mode + ", scrolled to the top", ctx -> {
+                            UISubtreeCulling.setOverride(mode);
+                            scroll(ctx, "escape_scroller", 0);
+                        })
+                        .frames(SETTLE_FRAMES)
+                        .step("row 10 in view, skipping " + mode, ctx -> expectCulled(ctx, false))
+                        .step("scroll row 10 out of view", ctx -> scroll(ctx, "escape_scroller", 1))
+                        .frames(SETTLE_FRAMES)
+                        .step("row 10 out of view, skipping " + mode, ctx -> expectCulled(ctx, true));
+            }
+            g.step("default skipping, scrolled to the top", ctx -> {
+                UISubtreeCulling.setOverride(null);
+                scroll(ctx, "escape_scroller", 0);
+            }).frames(SETTLE_FRAMES);
             change(g, "margin", ctx -> escaper(ctx, 20)
                     .layout(layout -> layout.marginTop(-(20 - 5) * ROW_HEIGHT)));
             change(g, "transform", ctx -> escaper(ctx, 22)
@@ -184,7 +200,11 @@ public class UISubtreeCullingScenario implements UIScenario {
                 });
     }
 
-    /** Hit tests a grid over the whole UI with every subtree walked and with skipping; both must agree. */
+    private static void expectCulled(TestContext ctx, boolean culled) {
+        var box = escaper(ctx, 10).isCulled();
+        ctx.check("row 10's box culled: " + culled + ", skipping " + UISubtreeCulling.mode(), box == culled, culled, box);
+    }
+
     private static void checkHits(TestContext ctx, String name) {
         UISubtreeCulling.setOverride(UISubtreeCulling.Mode.OFF);
         var walked = hitGrid(ctx);
@@ -303,7 +323,6 @@ public class UISubtreeCullingScenario implements UIScenario {
                     spawn);
         }
 
-        /** Changes made while no tick is under way. */
         void between(int tick) {
             switch (tick) {
                 case 2 -> leaf(quiet, 10).addEventListener(UIEvents.TICK, quietListener);
@@ -316,7 +335,6 @@ public class UISubtreeCullingScenario implements UIScenario {
             }
         }
 
-        /** Changes made while the walk is under way, to subtrees it has passed and to ones it is yet to reach. */
         void duringTick() {
             trace.add("trigger");
             switch (tick) {
@@ -353,7 +371,8 @@ public class UISubtreeCullingScenario implements UIScenario {
     /**
      * Rows of a scroller, most of them out of view, some with a descendant that reaches into view anyway: placed
      * absolutely, pulled up by a negative margin, moved by a transform, raised by a z-index, or drawn or hit by
-     * an element that paints or takes the cursor outside its own box. Rows 20 to 30 hold the descendants the changes move.
+     * an element that paints or takes the cursor outside its own box; and below them, rows drawn under a tint, which
+     * flush even out of view. Rows 20 to 30 hold the descendants the changes move.
      */
     static ModularUI escapeScene(TestContext ctx) {
         var scroller = new ScrollerView();
@@ -380,12 +399,18 @@ public class UISubtreeCullingScenario implements UIScenario {
         rows[52].style(style -> style.opacity(0.5f));
         rows[52].addChild(mark(-(52 - 10) * ROW_HEIGHT));
         rows[24].addChild(box(0xFF808080));
+        rows[54].style(style -> style.color(0xFFFFC0C0));
 
         escaper(ctx, rows, 10, box(0xFF40E0E0));
         escaper(ctx, rows, 20, box(0xFFE040E0));
         escaper(ctx, rows, 22, box(0xFFE08040));
         escaper(ctx, rows, 26, mark(-(26 - 10) * ROW_HEIGHT).setDisplay(false));
         escaper(ctx, rows, 30, mark(-(30 - 11) * ROW_HEIGHT));
+        var tinting = new TintsChildren();
+        for (int i = 0; i < 3; i++) {
+            tinting.addChild(new UIElement().layout(layout -> layout.height(ROW_HEIGHT)).addChild(box(0xFF40A040)));
+        }
+        scroller.addScrollViewChild(tinting);
         for (int i = 0; i < ROWS; i++) ctx.put("escape_row_" + i, rows[i]);
         ctx.put("escape_scroller", scroller);
         return UIRenderBenchScenario.themed(ctx, new UIElement().addChild(scroller));
@@ -415,7 +440,6 @@ public class UISubtreeCullingScenario implements UIScenario {
         return mark(120, top);
     }
 
-    /** A box placed absolutely in its row. */
     private static UIElement mark(float left, float top) {
         return box(MARK).layout(layout -> layout.positionType(TaffyPosition.ABSOLUTE).left(left).top(top));
     }
@@ -433,6 +457,18 @@ public class UISubtreeCullingScenario implements UIScenario {
         public boolean isIntersectWithPoint(double localX, double localY) {
             return super.isIntersectWithPoint(localX, localY)
                     || isMouseOverRect(getPositionX() + 170, getPositionY() + offset, 16, 8, localX, localY);
+        }
+    }
+
+    /** Draws its children under a tint of its own. */
+    static class TintsChildren extends UIElement {
+        @Override
+        public void drawContents(GUIContext guiContext) {
+            guiContext.graphics.flush();
+            guiContext.setElementColor(0xFFA0FFA0);
+            drawChildren(guiContext);
+            guiContext.graphics.flush();
+            guiContext.resetElementColor();
         }
     }
 
