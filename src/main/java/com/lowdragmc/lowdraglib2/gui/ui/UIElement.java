@@ -25,6 +25,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.rendering.UIVisualLayer;
 import com.lowdragmc.lowdraglib2.gui.ui.style.*;
 import com.lowdragmc.lowdraglib2.gui.ui.style.animation.StyleAnimation;
 import com.lowdragmc.lowdraglib2.integration.kjs.KJSBindings;
+import com.lowdragmc.lowdraglib2.math.Rect;
 import com.lowdragmc.lowdraglib2.registry.AutoRegistry;
 import com.lowdragmc.lowdraglib2.registry.ILDLRegister;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegister;
@@ -172,11 +173,17 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
     private float positionXCache = Float.NaN;
     private float positionYCache = Float.NaN;
     @Nullable
+    private Layout layoutCache;
+    private long layoutCacheVersion;
+    @Nullable
     private Matrix4f localToWorldCache = null;
     @Nullable
     private Matrix4f worldToLocalCache = null;
     private boolean isCulled;
     private boolean culledWithSubtree;
+    // while this element draws: its whole subtree is known to lie strictly inside this scissor box
+    @Nullable
+    private Rect insideScissor;
     // union of this box and every descendant's, relative to this position; see UISubtreeCulling
     private boolean subtreeBoundsValid;
     private boolean subtreeDrawBounded;
@@ -345,11 +352,14 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
     }
 
     public Layout getTaffyLayout() {
-        var taffyTree = getTaffyTree();
-        if (taffyTree != null) {
-            return taffyTree.getLayout(nodeId);
+        var ui = modularUI;
+        if (ui == null) return EMPTY_LAYOUT;
+        // read for every box an element draws or hit-tests, and a lookup in the tree costs a few cache misses
+        if (layoutCacheVersion != ui.layoutVersion) {
+            layoutCache = ui.getTaffyTree().getLayout(nodeId);
+            layoutCacheVersion = ui.layoutVersion;
         }
-        return EMPTY_LAYOUT;
+        return layoutCache;
     }
 
     public void markTaffyStyleDirty() {
@@ -2053,25 +2063,43 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
      * <li> 4. Children
      *
      * <p>When this element and all of its descendants lie outside the scissor box, nothing here would draw and
-     * the subtree is not visited at all.
+     * the subtree is not visited at all. When they all lie inside it, none of them tests itself against it.
      */
     public final void drawInBackground(GUIContext guiContext) {
+        drawInBackground(guiContext, null, null);
+    }
+
+    /**
+     * {@code parentInside} is the scissor box the parent's subtree lies inside, if known, and {@code parentPose}
+     * the pose the parent drew its children under; the knowledge carries over while both are still current.
+     */
+    private void drawInBackground(GUIContext guiContext, @Nullable Rect parentInside, @Nullable Matrix4f parentPose) {
         var culling = UISubtreeCulling.mode;
-        if (culling != UISubtreeCulling.Mode.OFF && isSubtreeOutsideScissor(guiContext)) {
-            if (culling == UISubtreeCulling.Mode.ON) {
-                culledWithSubtree = true;
-                return;
-            }
-            culledWithSubtree = false;
-            UISubtreeCulling.beginExpectingNothing();
-            try {
-                drawSubtree(guiContext);
-            } finally {
-                UISubtreeCulling.endExpectingNothing();
-            }
-            return;
-        }
         culledWithSubtree = false;
+        insideScissor = null;
+        if (culling != UISubtreeCulling.Mode.OFF) {
+            var scissor = guiContext.scissorStack.isEmpty() ? null : guiContext.scissorStack.top();
+            if (scissor != null && scissor == parentInside && guiContext.pose.last().pose() == parentPose) {
+                insideScissor = scissor;
+            } else {
+                var placement = placeSubtree(guiContext);
+                if (placement == SUBTREE_INSIDE) {
+                    insideScissor = scissor;
+                } else if (placement == SUBTREE_OUTSIDE) {
+                    if (culling == UISubtreeCulling.Mode.ON) {
+                        culledWithSubtree = true;
+                        return;
+                    }
+                    UISubtreeCulling.beginExpectingNothing();
+                    try {
+                        drawSubtree(guiContext);
+                    } finally {
+                        UISubtreeCulling.endExpectingNothing();
+                    }
+                    return;
+                }
+            }
+        }
         drawSubtree(guiContext);
     }
 
@@ -2098,7 +2126,12 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
             localToWorldCache = new Matrix4f(guiContext.pose.last().pose());
         }
 
-        isCulled = !isInsideTheScissorView(guiContext);
+        if (insideScissor == null || UISubtreeCulling.mode == UISubtreeCulling.Mode.VERIFY) {
+            isCulled = !isInsideTheScissorView(guiContext);
+            if (isCulled && insideScissor != null) UISubtreeCulling.misplaced(this);
+        } else {
+            isCulled = false;
+        }
         if (!isCulled && UISubtreeCulling.expectingNothing()) {
             UISubtreeCulling.violated("drawn", this);
         }
@@ -2228,23 +2261,26 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
         subtreeBoundsValid = true;
     }
 
-    private boolean isSubtreeOutsideScissor(GUIContext context) {
-        if (context.scissorStack.isEmpty() || context.elementColor != -1) return false;
+    private static final int SUBTREE_PARTLY = 0, SUBTREE_OUTSIDE = 1, SUBTREE_INSIDE = 2;
+
+    /** Where this subtree lies against the scissor box: outside, inside, or partly or not known. */
+    private int placeSubtree(GUIContext context) {
+        if (context.scissorStack.isEmpty()) return SUBTREE_PARTLY;
         var pose = context.pose.last().pose();
         // a z-index translation must not move anything on screen
         if (pose.m20() != 0 || pose.m21() != 0 || pose.m23() != 0
                 || pose.m03() != 0 || pose.m13() != 0 || pose.m33() != 1) {
-            return false;
+            return SUBTREE_PARTLY;
         }
         ensureSubtreeBounds();
-        if (!subtreeDrawBounded) return false;
+        if (!subtreeDrawBounded) return SUBTREE_PARTLY;
         var x = getPositionX();
         var y = getPositionY();
         var left = x + subtreeMinX - SUBTREE_BOUNDS_MARGIN;
         var top = y + subtreeMinY - SUBTREE_BOUNDS_MARGIN;
         var right = x + subtreeMaxX + SUBTREE_BOUNDS_MARGIN;
         var bottom = y + subtreeMaxY + SUBTREE_BOUNDS_MARGIN;
-        if (!withinSubtreeBoundsLimit(left, top, right, bottom)) return false;
+        if (!withinSubtreeBoundsLimit(left, top, right, bottom)) return SUBTREE_PARTLY;
         float xl = pose.m00() * left, xr = pose.m00() * right, xt = pose.m10() * top, xb = pose.m10() * bottom;
         float yl = pose.m01() * left, yr = pose.m01() * right, yt = pose.m11() * top, yb = pose.m11() * bottom;
         var minX = Math.min(xl, xr) + Math.min(xt, xb) + pose.m30();
@@ -2252,8 +2288,14 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
         var minY = Math.min(yl, yr) + Math.min(yt, yb) + pose.m31();
         var maxY = Math.max(yl, yr) + Math.max(yt, yb) + pose.m31();
         var scissor = context.scissorStack.top();
-        return Mth.floor(minX) >= scissor.right || Mth.ceil(maxX) <= scissor.left
-                || Mth.floor(minY) >= scissor.down || Mth.ceil(maxY) <= scissor.up;
+        if (Mth.floor(minX) >= scissor.right || Mth.ceil(maxX) <= scissor.left
+                || Mth.floor(minY) >= scissor.down || Mth.ceil(maxY) <= scissor.up) {
+            // skipping would move the flushes of elements culled under a tint
+            return context.elementColor == -1 ? SUBTREE_OUTSIDE : SUBTREE_PARTLY;
+        }
+        // strictly inside: then every box in it, even an empty one, passes isInsideTheScissorView
+        return minX > scissor.left && maxX < scissor.right && minY > scissor.up && maxY < scissor.down
+                ? SUBTREE_INSIDE : SUBTREE_PARTLY;
     }
 
     private boolean isSubtreeAwayFrom(double mouseX, double mouseY) {
@@ -2344,8 +2386,10 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
     /** Draws the children, back to front by z-index. */
     protected void drawChildren(GUIContext guiContext) {
         var sortedChildren = getSafeSortedChildren();
+        var inside = insideScissor;
+        var pose = inside == null ? null : guiContext.pose.last().pose();
         for (int i = sortedChildren.length - 1; i >= 0; i--) {
-            sortedChildren[i].drawInBackground(guiContext);
+            sortedChildren[i].drawInBackground(guiContext, inside, pose);
         }
     }
 

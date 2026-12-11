@@ -9,6 +9,8 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Lets drawing, hit testing and ticking pass over a whole subtree without visiting it, when the boxes of every
  * element in it lie outside the scissor box, or away from the cursor, or when nothing in it does anything on a tick.
+ * When those boxes all lie strictly inside the scissor box instead, the elements in it draw without each testing
+ * itself against it.
  *
  * <p>Each element keeps the union of its own box and its descendants' boxes, refreshed when the layout, the
  * children, or a transform or tint in the subtree change. A culled element already draws nothing of its own, so
@@ -22,8 +24,9 @@ import org.jetbrains.annotations.Nullable;
  * {@link UIElement#screenTick} passes over a child for which neither holds.
  *
  * <p>Turn it off with the system property {@value #PROPERTY}{@code =off}. {@code verify} walks every subtree
- * as before and logs each element that drew, flushed, was hit, or had something to do on a tick inside a
- * subtree that would have been skipped.
+ * and tests every element as before, and logs each element that drew, flushed, was hit, or had something to do on
+ * a tick inside a subtree that would have been skipped, and each that culled itself inside a subtree taken to lie
+ * inside the scissor box.
  */
 @ApiStatus.Internal
 public final class UISubtreeCulling {
@@ -72,7 +75,10 @@ public final class UISubtreeCulling {
         return mode;
     }
 
-    /** How many elements drew, or were hit, inside a subtree that {@link Mode#ON} would have skipped. */
+    /**
+     * How many elements drew, or were hit, inside a subtree that {@link Mode#ON} would have skipped, or were culled
+     * inside a subtree it took to lie inside the scissor box.
+     */
     public static int violations() {
         return violations;
     }
@@ -97,6 +103,13 @@ public final class UISubtreeCulling {
         if (violations++ < MAX_LOGGED) {
             LDLib2.LOGGER.error("[subtree culling] {} inside a subtree that would have been skipped: {}",
                     what, element.getStructurePath());
+        }
+    }
+
+    static void misplaced(UIElement element) {
+        if (violations++ < MAX_LOGGED) {
+            LDLib2.LOGGER.error("[subtree culling] culled inside a subtree taken to lie inside the scissor box: {}",
+                    element.getStructurePath());
         }
     }
 
