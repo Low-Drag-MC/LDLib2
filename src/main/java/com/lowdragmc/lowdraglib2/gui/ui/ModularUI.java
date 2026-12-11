@@ -635,7 +635,11 @@ public class ModularUI {
                 for (var nodeId : nodesWithNewLayout) {
                     var element = elementByNode.get(nodeId);
                     if (element != null) {
-                        element.onLayoutChanged(nodesWithNewGeometry.contains(nodeId));
+                        var hasGeometryChanged = nodesWithNewGeometry.contains(nodeId);
+                        if (hasGeometryChanged) {
+                            element.invalidateSubtreeBounds();
+                        }
+                        element.onLayoutChanged(hasGeometryChanged);
                     }
                 }
                 nodesWithNewLayout.clear();

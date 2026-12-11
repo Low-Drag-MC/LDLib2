@@ -9,6 +9,8 @@ import java.util.*;
 import java.util.function.Predicate;
 
 public final class StyleBag {
+    private static final StyleSlot<?>[] NO_SLOTS = new StyleSlot<?>[0];
+
     public final UIElement element;
     public final Map<Property<?>, List<StyleSlot<?>>> candidates = new HashMap<>();
 
@@ -17,8 +19,10 @@ public final class StyleBag {
     private final BitSet dirtyProps = new BitSet();
     private boolean dirty = true;
     private int lastStyleEpoch = -1;
-    private final Map<Property<?>, StyleSlot<?>> computedSlots = new HashMap<>();
-    private final Map<Property<?>, TransitionAnimation<?>> transitionAnimations = new HashMap<>();
+    // by Property#id, every element reads several of these on every frame
+    private StyleSlot<?>[] computedSlots = NO_SLOTS;
+    @Nullable
+    private TransitionAnimation<?>[] transitionAnimations;
 
     public StyleBag(UIElement element) {
         this.element = element;
@@ -140,11 +144,14 @@ public final class StyleBag {
 
         var old = new HashMap<Property<?>, StyleSlot<?>>();
 
+        if (dirtyProps.length() > computedSlots.length) {
+            computedSlots = Arrays.copyOf(computedSlots, dirtyProps.length());
+        }
         for (int pid = dirtyProps.nextSetBit(0); pid >= 0; pid = dirtyProps.nextSetBit(pid + 1)) {
             var p = PropertyRegistry.byId(pid);
             if (p == null) continue;
-            old.put(p, computedSlots.get(p));
-            computedSlots.put(p, computeCandidateSlot(p));
+            old.put(p, computedSlots[pid]);
+            computedSlots[pid] = computeCandidateSlot(p);
         }
 
         dirtyProps.clear();
@@ -156,7 +163,7 @@ public final class StyleBag {
         for (var entry : old.entrySet()) {
             var property = entry.getKey();
             var oldSlot = entry.getValue();
-            var newSlot = computedSlots.get(property);
+            var newSlot = computedSlot(property);
             var oldValue = oldSlot == null ? null : oldSlot.value();
             var newValue = newSlot == null ? null : newSlot.value();
             if (!Objects.equals(oldValue, newValue)) {
@@ -166,8 +173,8 @@ public final class StyleBag {
                     var transitionAnimation = new TransitionAnimation<>(this, property, animation);
                     var from = oldValue == null ? property.initialValue : oldValue;
                     var to = newValue == null ? property.initialValue : newValue;
-                    if (transitionAnimations.containsKey(property)) {
-                        var anim = transitionAnimations.get(property);
+                    var anim = transitionAnimation(property);
+                    if (anim != null) {
                         var current = anim.getCurrentValue();
                         if (current != null) {
                             from = current;
@@ -179,7 +186,7 @@ public final class StyleBag {
                             cast(from),
                             cast(to)
                     );
-                    transitionAnimations.put(property, transitionAnimation);
+                    setTransitionAnimation(property, transitionAnimation);
                 } else {
                     property.notifyListeners(element, cast(oldValue), cast(newValue));
                 }
@@ -215,12 +222,42 @@ public final class StyleBag {
     @SuppressWarnings("unchecked")
     @Nullable
     public <T> T getComputed(Property<T> p) {
-        var transited = transitionAnimations.get(p);
+        var transited = transitionAnimation(p);
         if (transited != null) {
             return (T) transited.getCurrentValue();
         }
-        var computedSlot = computedSlots.get(p);
+        var computedSlot = computedSlot(p);
         return computedSlot == null ? null : (T) computedSlot.value();
+    }
+
+    @Nullable
+    private StyleSlot<?> computedSlot(Property<?> p) {
+        var slots = computedSlots;
+        return p.id < slots.length ? slots[p.id] : null;
+    }
+
+    private void setComputedSlot(Property<?> p, @Nullable StyleSlot<?> slot) {
+        if (p.id >= computedSlots.length) {
+            if (slot == null) return;
+            computedSlots = Arrays.copyOf(computedSlots, p.id + 1);
+        }
+        computedSlots[p.id] = slot;
+    }
+
+    @Nullable
+    private TransitionAnimation<?> transitionAnimation(Property<?> p) {
+        var animations = transitionAnimations;
+        return animations != null && p.id < animations.length ? animations[p.id] : null;
+    }
+
+    private void setTransitionAnimation(Property<?> p, @Nullable TransitionAnimation<?> animation) {
+        if (transitionAnimations == null || p.id >= transitionAnimations.length) {
+            if (animation == null) return;
+            transitionAnimations = transitionAnimations == null
+                    ? new TransitionAnimation<?>[p.id + 1]
+                    : Arrays.copyOf(transitionAnimations, p.id + 1);
+        }
+        transitionAnimations[p.id] = animation;
     }
 
     public void markDirty() {
@@ -244,7 +281,7 @@ public final class StyleBag {
     }
 
     public <T> void onTransitionFinished(TransitionAnimation<T> transitionAnimation) {
-        transitionAnimations.remove(transitionAnimation.property);
+        setTransitionAnimation(transitionAnimation.property, null);
     }
 
     /**
@@ -286,7 +323,7 @@ public final class StyleBag {
     @SuppressWarnings("unchecked")
     public <T> void onAnimationUpdate(StyleOrigin animationOrigin, Property<T> p, T value) {
         var slots = candidates.computeIfAbsent(p, k -> new ArrayList<>());
-        StyleSlot<T> oldComputed = cast(computedSlots.get(p));
+        StyleSlot<T> oldComputed = cast(computedSlot(p));
         for (int i = 0; i < slots.size(); i++) {
             var existSlot = slots.get(i);
             if (existSlot.origin() == animationOrigin
@@ -309,11 +346,7 @@ public final class StyleBag {
 
     private <T> void animationUpdateCompute(Property<T> p, StyleSlot<T> oldComputed) {
         var computed = computeCandidateSlot(p);
-        if (computed == null) {
-            computedSlots.remove(p);
-        } else {
-            computedSlots.put(p, computed);
-        }
+        setComputedSlot(p, computed);
         T oldComputedValue = oldComputed == null ? null : oldComputed.value();
         T newComputedValue = computed == null ? null : cast(computed.value());
         if (!Objects.equals(oldComputedValue, newComputedValue)) {
