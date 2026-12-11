@@ -354,7 +354,6 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
     public Layout getTaffyLayout() {
         var ui = modularUI;
         if (ui == null) return EMPTY_LAYOUT;
-        // read for every box an element draws or hit-tests, and a lookup in the tree costs a few cache misses
         if (layoutCacheVersion != ui.layoutVersion) {
             layoutCache = ui.getTaffyTree().getLayout(nodeId);
             layoutCacheVersion = ui.layoutVersion;
