@@ -165,6 +165,18 @@ public final class UIDrawBatcher {
         planSink = sink;
     }
 
+    /**
+     * Frees the vertex arrays, buffers and memory replay keeps between frames; the next replay makes them again.
+     * Call it on the render thread between frames, never while draws are recorded.
+     */
+    @ApiStatus.Internal
+    public static void releaseBuffers() {
+        RenderSystem.assertOnRenderThread();
+        if (busy || count > 0) throw new IllegalStateException("UI draws are recorded and not replayed yet");
+        BUFFERS.values().forEach(FormatBuffer::free);
+        BUFFERS.clear();
+    }
+
     private static String describePlan() {
         var text = new StringBuilder();
         text.append("draws=").append(count).append(" batches=").append(PLANNER.batchCount()).append('\n');
@@ -648,12 +660,32 @@ public final class UIDrawBatcher {
                 vbo = GlStateManager._glGenBuffers();
                 GlStateManager._glBindVertexArray(vao);
                 GlStateManager._glBindBuffer(GL15C.GL_ARRAY_BUFFER, vbo);
-                format.setupBufferState();
+                // not format.setupBufferState(): while a shader pack is on, Iris points that at wider layouts of
+                // its own for some vanilla formats, except inside a buffer source flush, and replay is outside one
+                var elements = format.getElements();
+                for (int i = 0; i < elements.size(); i++) {
+                    var element = elements.get(i);
+                    GlStateManager._enableVertexAttribArray(i);
+                    element.setupBufferState(i, format.getOffset(element), stride);
+                }
             } else {
                 GlStateManager._glBindBuffer(GL15C.GL_ARRAY_BUFFER, vbo);
             }
             GL15C.nglBufferData(GL15C.GL_ARRAY_BUFFER, stagingUsed, staging, GL15C.GL_STREAM_DRAW);
             UIRenderProfiler.onBufferUpload();
+        }
+
+        // replay puts back the bindings it found, so neither object is bound here
+        void free() {
+            if (vao >= 0) {
+                GlStateManager._glDeleteVertexArrays(vao);
+                GlStateManager._glDeleteBuffers(vbo);
+                vao = vbo = -1;
+            }
+            MemoryUtil.nmemFree(arena);
+            MemoryUtil.nmemFree(staging);
+            arena = staging = 0;
+            arenaCapacity = stagingCapacity = arenaUsed = stagingUsed = 0;
         }
     }
 
