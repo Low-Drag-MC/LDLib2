@@ -399,6 +399,10 @@ public class UISubtreeCullingScenario implements UIScenario {
         rows[52].style(style -> style.opacity(0.5f));
         rows[52].addChild(mark(-(52 - 10) * ROW_HEIGHT));
         rows[24].addChild(box(0xFF808080));
+        // lies inside the scroller, so its child is drawn knowing that much, then clipped away by the box itself
+        var clipper = box(0xFF606060).style(style -> style.overflowVisible(false));
+        clipper.addChild(mark(40, 0));
+        rows[2].addChild(clipper);
         rows[54].style(style -> style.color(0xFFFFC0C0));
 
         escaper(ctx, rows, 10, box(0xFF40E0E0));
