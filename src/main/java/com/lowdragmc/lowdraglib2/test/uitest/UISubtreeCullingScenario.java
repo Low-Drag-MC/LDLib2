@@ -1,0 +1,322 @@
+package com.lowdragmc.lowdraglib2.test.uitest;
+
+import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
+import com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture;
+import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.UISubtreeCulling;
+import com.lowdragmc.lowdraglib2.gui.ui.data.Transform2D;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.ScrollerView;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Toggle;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
+import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
+import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
+import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
+import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
+import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
+import com.lowdragmc.lowdraglib2.uitest.TestContext;
+import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import dev.vfyjxf.taffy.style.FlexDirection;
+import dev.vfyjxf.taffy.style.TaffyPosition;
+
+import java.util.function.Consumer;
+import java.util.function.Function;
+
+import static com.lowdragmc.lowdraglib2.test.uitest.UIBatchingEquivalenceScenario.*;
+
+/**
+ * Passing over a subtree whose every box lies outside the scissor box ({@link UISubtreeCulling}) must not change
+ * a pixel, nor what the cursor hits. Each state is captured with every subtree walked, with skipping, then both
+ * again, under a frozen clock; its hit tests are compared point by point over the whole window; and it is drawn
+ * once more in verify mode, which walks everything and counts elements drawn or hit inside a subtree that would
+ * have been skipped.
+ *
+ * <p>The escape scene holds rows scrolled out of view whose descendants still reach into it, and is then
+ * changed while skipping is on: a descendant of such a row moved into view by a margin, a transform, a new child,
+ * a display change or growing, and the view scrolled. A subtree whose cached bounds were not refreshed by the
+ * change shows up as a missing element.
+ */
+@LDLRegisterClient(name = UISubtreeCullingScenario.NAME, group = "ldlib2", registry = UIScenario.REGISTRY,
+        environment = RegistrationEnvironment.DEV_ONLY)
+public class UISubtreeCullingScenario implements UIScenario {
+    static final String NAME = "ui_subtree_culling";
+    private static final int SETTLE_FRAMES = 3;
+    private static final float HIT_STEP = 6;
+    private static final int ROWS = 60;
+    private static final int ROW_HEIGHT = 12;
+    private static final int MARK = 0xFFE04040;
+
+    @Override
+    public void configure(ScenarioOptions options) {
+        options.tags("rendering", "visual")
+                .defaultSettleMs(0)
+                .defaultTimeoutMs(60_000)
+                .scenarioTimeoutMs(15 * 60_000);
+    }
+
+    @Override
+    public void define(ScenarioBuilder s) {
+        scene(s, "tree", UIRenderBenchScenario::treeScene, ctx -> scroll(ctx, "bench_tree_scroller", 0.5f));
+        scene(s, "list", UIRenderBenchScenario::listScene, ctx -> {});
+        scene(s, "editor", UIRenderBenchScenario::editorScene, UIRenderBenchScenario::showDesign);
+        scene(s, "graph", UIRenderBenchScenario::graphScene, ctx -> {});
+        scene(s, "widgets", ctx -> UIRenderBenchScenario.widgetScene(ctx, StylesheetManager.MODERN), ctx -> {});
+        scene(s, "transforms", UIBatchingEquivalenceScenario::transformScene, ctx -> {});
+        scene(s, "layers", UIBatchingEquivalenceScenario::layerScene, ctx -> {});
+
+        s.group("escape", g -> {
+            g.openModularUI("escape", UISubtreeCullingScenario::escapeScene)
+                    .awaitScreen(ModularUIScreen.class)
+                    .awaitModularUI()
+                    .step("opaque backdrop", UIBatchingEquivalenceScenario::opaqueBackdrop)
+                    .frames(10);
+            compare(g, "escape");
+            change(g, "margin", ctx -> escaper(ctx, 20)
+                    .layout(layout -> layout.marginTop(-(20 - 5) * ROW_HEIGHT)));
+            change(g, "transform", ctx -> escaper(ctx, 22)
+                    .style(style -> style.transform2D(new Transform2D().translate(0, -(22 - 6) * ROW_HEIGHT))));
+            // the row's content already reaches further, so its layout stays as it was
+            change(g, "new_child", ctx -> row(ctx, 24).addChild(mark(0, -(24 - 8) * ROW_HEIGHT)));
+            change(g, "display", ctx -> escaper(ctx, 26).setDisplay(true));
+            change(g, "remove", ctx -> escaper(ctx, 30).removeSelf());
+            change(g, "scroll_bottom", ctx -> scroll(ctx, "escape_scroller", 1));
+            change(g, "grow", ctx -> escaper(ctx, 10).layout(layout -> layout.height(600)));
+            change(g, "scroll_middle", ctx -> scroll(ctx, "escape_scroller", 0.5f));
+            g.closeScreen();
+        });
+
+        s.group("component examples", g -> {
+            g.openScreenTest("component_examples")
+                    .awaitScreen(ModularUIScreen.class)
+                    .awaitModularUI()
+                    .awaitElement("#right_container")
+                    .step("opaque backdrop", UIBatchingEquivalenceScenario::opaqueBackdrop);
+            for (var example : UIBatchingEquivalenceScenario.EXAMPLES) {
+                g.step("show " + example, ctx -> ctx.el("#example-" + example).as(Toggle.class).setValue(true, true))
+                        .frames(10);
+                compare(g, "example_" + example);
+            }
+            g.closeScreen();
+        });
+
+        s.teardown("default culling and live clock", ctx -> {
+            UISubtreeCulling.setOverride(null);
+            thawClock();
+        });
+    }
+
+    private static void scene(ScenarioBuilder s, String name, Function<TestContext, ModularUI> factory,
+                              Consumer<TestContext> setup) {
+        s.group(name, g -> {
+            g.openModularUI(name, factory)
+                    .awaitScreen(ModularUIScreen.class)
+                    .awaitModularUI()
+                    .frames(5)
+                    .step("set up " + name, setup)
+                    .step("opaque backdrop", UIBatchingEquivalenceScenario::opaqueBackdrop)
+                    .frames(30);
+            compare(g, name);
+            g.closeScreen();
+        });
+    }
+
+    /** Changes the scene while skipping is on, so the bounds it changed are cached, then compares. */
+    private static void change(ScenarioBuilder g, String name, Consumer<TestContext> change) {
+        g.step("skipping on before " + name, ctx -> UISubtreeCulling.setOverride(UISubtreeCulling.Mode.ON))
+                .frames(SETTLE_FRAMES)
+                .step(name, change)
+                .frames(SETTLE_FRAMES);
+        compare(g, "escape_" + name);
+    }
+
+    private static void compare(ScenarioBuilder g, String name) {
+        String off1 = name + "_off1", on1 = name + "_on1", off2 = name + "_off2";
+        g.step(name + ": walk everything", ctx -> {
+                    freezeClock();
+                    UISubtreeCulling.setOverride(UISubtreeCulling.Mode.OFF);
+                })
+                .frames(SETTLE_FRAMES)
+                .step(name + ": capture full walk", ctx -> ctx.put(off1, grab()))
+                .step(name + ": skip culled subtrees", ctx -> UISubtreeCulling.setOverride(UISubtreeCulling.Mode.ON))
+                .frames(SETTLE_FRAMES)
+                .step(name + ": capture with skipping", ctx -> ctx.put(on1, grab()))
+                .step(name + ": walk everything again", ctx -> UISubtreeCulling.setOverride(UISubtreeCulling.Mode.OFF))
+                .frames(SETTLE_FRAMES)
+                .step(name + ": capture full walk again", ctx -> ctx.put(off2, grab()))
+                .step(name + ": skip again", ctx -> UISubtreeCulling.setOverride(UISubtreeCulling.Mode.ON))
+                .frames(SETTLE_FRAMES)
+                .step(name + ": frames with skipping equal full walks", ctx -> {
+                    int[] a1 = ctx.get(off1), b1 = ctx.get(on1), a2 = ctx.get(off2), b2 = grab();
+                    try {
+                        expectSame(ctx, NAME, name + "_still", a1, a2);
+                        expectSame(ctx, NAME, name + "_first", a1, b1);
+                        expectSame(ctx, NAME, name + "_second", a2, b2);
+                        checkHits(ctx, name);
+                    } finally {
+                        ctx.state().remove(off1);
+                        ctx.state().remove(on1);
+                        ctx.state().remove(off2);
+                    }
+                    ctx.put(name + "_violations", UISubtreeCulling.violations());
+                    UISubtreeCulling.setOverride(UISubtreeCulling.Mode.VERIFY);
+                })
+                .frames(SETTLE_FRAMES)
+                .step(name + ": nothing drew inside a subtree that is skipped", ctx -> {
+                    hitGrid(ctx);
+                    int before = ctx.get(name + "_violations");
+                    ctx.state().remove(name + "_violations");
+                    UISubtreeCulling.setOverride(null);
+                    thawClock();
+                    ctx.check(name + ": no element drew or was hit inside a skipped subtree",
+                            UISubtreeCulling.violations() == before, 0, UISubtreeCulling.violations() - before);
+                });
+    }
+
+    /** Hit tests a grid over the whole UI with every subtree walked and with skipping; both must agree. */
+    private static void checkHits(TestContext ctx, String name) {
+        UISubtreeCulling.setOverride(UISubtreeCulling.Mode.OFF);
+        var walked = hitGrid(ctx);
+        UISubtreeCulling.setOverride(UISubtreeCulling.Mode.ON);
+        var skipped = hitGrid(ctx);
+        int differing = 0, hits = 0;
+        String first = null;
+        for (int i = 0; i < walked.length; i++) {
+            if (walked[i] != null) hits++;
+            if (walked[i] != skipped[i]) {
+                differing++;
+                if (first == null) first = "point " + i + ": " + walked[i] + " walked, " + skipped[i] + " skipping";
+            }
+        }
+        if (first != null) ctx.log(name + ": " + first);
+        ctx.check(name + ": hit tests agree at every point", differing == 0, 0, differing);
+        ctx.check(name + ": the grid hit elements", hits > 0, "> 0", hits);
+    }
+
+    private static UIElement[] hitGrid(TestContext ctx) {
+        var root = ctx.requireUI().ui.rootElement;
+        float x0 = root.getPositionX(), y0 = root.getPositionY();
+        int columns = (int) (root.getSizeWidth() / HIT_STEP), rows = (int) (root.getSizeHeight() / HIT_STEP);
+        var result = new UIElement[columns * rows];
+        for (int row = 0; row < rows; row++) {
+            for (int column = 0; column < columns; column++) {
+                // a third of the points sit exactly on the step grid, where boxes tend to start and end
+                float x = x0 + column * HIT_STEP + (column % 3) * 0.5f;
+                float y = y0 + row * HIT_STEP + (row % 3) * 0.5f;
+                var hit = root.hitTest(x, y);
+                result[row * columns + column] = hit == null ? null : hit.getA();
+            }
+        }
+        return result;
+    }
+
+    private static void scroll(TestContext ctx, String key, float value) {
+        ScrollerView scroller = ctx.get(key);
+        scroller.verticalScroller.setValue(value, true);
+    }
+
+    // region escape scene
+
+    /**
+     * Rows of a scroller, most of them out of view, some with a descendant that reaches into view anyway: placed
+     * absolutely, pulled up by a negative margin, moved by a transform, raised by a z-index, or drawn or hit by
+     * an element that paints or takes the cursor outside its own box. Rows 20 to 30 hold the descendants the changes move.
+     */
+    static ModularUI escapeScene(TestContext ctx) {
+        var scroller = new ScrollerView();
+        scroller.layout(layout -> layout.width(220).height(160).marginAll(20));
+        var rows = new UIElement[ROWS];
+        for (int i = 0; i < ROWS; i++) {
+            var row = new UIElement();
+            row.layout(layout -> layout.height(ROW_HEIGHT).flexDirection(FlexDirection.ROW).gapAll(2));
+            row.style(style -> style.backgroundTexture(new ColorRectTexture(0xFF303840)));
+            row.addChild(new Label().setText("row " + i));
+            rows[i] = row;
+            scroller.addScrollViewChild(row);
+        }
+        rows[40].addChild(mark(-(40 - 2) * ROW_HEIGHT));
+        rows[42].addChild(box(0xFF40E040).layout(layout -> layout.marginTop(-(42 - 3) * ROW_HEIGHT)));
+        rows[44].addChild(box(0xFF4040E0)
+                .style(style -> style.transform2D(new Transform2D().translate(0, -(44 - 4) * ROW_HEIGHT))));
+        rows[46].addChild(box(0xFFE0E040).style(style -> style.zIndex(5)));
+        rows[48].addChild(new PaintsOutside(-(48 - 7) * ROW_HEIGHT));
+        rows[49].addChild(new HitsOutside(-(49 - 8) * ROW_HEIGHT));
+        var clipped = rows[50];
+        clipped.style(style -> style.overflowVisible(false));
+        clipped.addChild(mark(-(50 - 9) * ROW_HEIGHT));
+        rows[52].style(style -> style.opacity(0.5f));
+        rows[52].addChild(mark(-(52 - 10) * ROW_HEIGHT));
+        rows[24].addChild(box(0xFF808080));
+
+        escaper(ctx, rows, 10, box(0xFF40E0E0));
+        escaper(ctx, rows, 20, box(0xFFE040E0));
+        escaper(ctx, rows, 22, box(0xFFE08040));
+        escaper(ctx, rows, 26, mark(-(26 - 10) * ROW_HEIGHT).setDisplay(false));
+        escaper(ctx, rows, 30, mark(-(30 - 11) * ROW_HEIGHT));
+        for (int i = 0; i < ROWS; i++) ctx.put("escape_row_" + i, rows[i]);
+        ctx.put("escape_scroller", scroller);
+        return UIRenderBenchScenario.themed(ctx, new UIElement().addChild(scroller));
+    }
+
+    private static void escaper(TestContext ctx, UIElement[] rows, int row, UIElement escaper) {
+        rows[row].addChild(escaper);
+        ctx.put("escaper_" + row, escaper);
+    }
+
+    private static UIElement escaper(TestContext ctx, int row) {
+        return ctx.get("escaper_" + row);
+    }
+
+    private static UIElement row(TestContext ctx, int row) {
+        return ctx.get("escape_row_" + row);
+    }
+
+    private static UIElement box(int color) {
+        var box = new UIElement();
+        box.layout(layout -> layout.width(16).height(8));
+        box.style(style -> style.backgroundTexture(new ColorRectTexture(color)));
+        return box;
+    }
+
+    private static UIElement mark(float top) {
+        return mark(120, top);
+    }
+
+    /** A box placed absolutely in its row. */
+    private static UIElement mark(float left, float top) {
+        return box(MARK).layout(layout -> layout.positionType(TaffyPosition.ABSOLUTE).left(left).top(top));
+    }
+
+    /** Takes the cursor over a box {@code offset} away from its own as well. */
+    static class HitsOutside extends UIElement {
+        private final int offset;
+
+        HitsOutside(int offset) {
+            this.offset = offset;
+            layout(layout -> layout.width(16).height(8));
+        }
+
+        @Override
+        public boolean isIntersectWithPoint(double localX, double localY) {
+            return super.isIntersectWithPoint(localX, localY)
+                    || isMouseOverRect(getPositionX() + 170, getPositionY() + offset, 16, 8, localX, localY);
+        }
+    }
+
+    /** Draws a box {@code offset} away from its own, whether or not it is culled itself. */
+    static class PaintsOutside extends UIElement {
+        private final int offset;
+
+        PaintsOutside(int offset) {
+            this.offset = offset;
+            layout(layout -> layout.width(16).height(8));
+        }
+
+        @Override
+        public void drawContents(GUIContext guiContext) {
+            super.drawContents(guiContext);
+            int x = (int) getPositionX() + 150, y = (int) getPositionY() + offset;
+            guiContext.graphics.fill(x, y, x + 16, y + 8, 0xFFFF80FF);
+        }
+    }
+}

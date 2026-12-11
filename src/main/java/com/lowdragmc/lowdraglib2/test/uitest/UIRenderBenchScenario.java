@@ -9,20 +9,26 @@ import com.lowdragmc.lowdraglib2.editor.resource.UIResource;
 import com.lowdragmc.lowdraglib2.gui.editor.view.UIEditorView;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
+import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.texture.ItemStackTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.SpriteTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.UISubtreeCulling;
 import com.lowdragmc.lowdraglib2.gui.ui.UITemplate;
+import com.lowdragmc.lowdraglib2.gui.ui.data.TextWrap;
 import com.lowdragmc.lowdraglib2.gui.ui.data.Transform2D;
+import com.lowdragmc.lowdraglib2.gui.ui.data.Vertical;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.ProgressBar;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.ScrollerView;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Selector;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Toggle;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TreeList;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.codeeditor.CodeEditor;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.codeeditor.language.Languages;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.UIRenderProfiler;
@@ -30,6 +36,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.UIDrawBatcher;
 import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.MCSprites;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
+import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphView;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
@@ -50,6 +57,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
 
 import java.io.BufferedReader;
@@ -69,8 +77,9 @@ import java.util.function.Function;
  * output directory.
  *
  * <p>Every scene is warmed up and then measured once per pipeline in the same process: draws issued
- * immediately ({@code immediate}, batching off) and through the batcher ({@code batched}). Timing passes
- * alternate between the two in several rounds so drift in clocks or background load hits both alike.
+ * immediately ({@code immediate}, batching off), through the batcher ({@code batched}), and through the batcher
+ * while every subtree is walked ({@code full_walk}, {@link UISubtreeCulling} off). Timing passes alternate
+ * between them in several rounds so drift in clocks or background load hits all alike.
  * Each pipeline is then counted with the per-render-type breakdown on — the breakdown costs a map lookup
  * per draw, so it never shares a pass with the timing.
  */
@@ -83,10 +92,15 @@ public class UIRenderBenchScenario implements UIScenario {
     private static final int COUNT_FRAMES = 30;
     private static final int ROUNDS = Integer.getInteger("ldlib2.bench.rounds", 4);
     private static final int SETTLE_FRAMES = 20;
-    private static final String[] PIPELINES = {"immediate", "batched"};
+    private static final String[] PIPELINES = {"immediate", "batched", "full_walk"};
 
     private record Scene(String name, String description, Function<TestContext, ModularUI> factory,
-                         Consumer<TestContext> setup) {
+                         Consumer<TestContext> setup, @Nullable Function<TestContext, float[]> hover) {
+        Scene(String name, String description, Function<TestContext, ModularUI> factory,
+              Consumer<TestContext> setup) {
+            this(name, description, factory, setup, null);
+        }
+
         Scene(String name, String description, Function<TestContext, ModularUI> factory) {
             this(name, description, factory, ctx -> {});
         }
@@ -119,6 +133,9 @@ public class UIRenderBenchScenario implements UIScenario {
                 new Scene("widgets", "wrap grid of cards, each with label/button/toggle/field/progress/selector",
                         UIRenderBenchScenario::widgetScene),
                 new Scene("list", "scroller with 300 icon/label/button rows", UIRenderBenchScenario::listScene),
+                new Scene("tree", "side panel tree of 1800 expanded nodes (eye button, arrow, icon, clipped label), "
+                        + "cursor over the rows", UIRenderBenchScenario::treeScene, ctx -> {},
+                        UIRenderBenchScenario::treeHoverPoint),
                 new Scene("items", "grid of 192 item stacks with labels", UIRenderBenchScenario::itemScene),
                 new Scene("sprites", "grid of 240 nine-slice sprites, mostly tiled (repeat / mirrored), with labels",
                         ctx -> spriteScene(ctx, false)),
@@ -144,8 +161,11 @@ public class UIRenderBenchScenario implements UIScenario {
                         .awaitScreen(ModularUIScreen.class)
                         .awaitModularUI()
                         .frames(5)
-                        .step("set up " + scene.name(), scene.setup())
-                        .frames(WARMUP_FRAMES);
+                        .step("set up " + scene.name(), scene.setup());
+                if (scene.hover() != null) {
+                    g.hoverAt("into " + scene.name(), scene.hover());
+                }
+                g.frames(WARMUP_FRAMES);
                 for (var pipeline : PIPELINES) {
                     usePipeline(g, pipeline).screenshot(scene.name() + "_" + pipeline);
                 }
@@ -175,12 +195,16 @@ public class UIRenderBenchScenario implements UIScenario {
                                 record(scene, pipeline, "counts", counts);
                             });
                 }
-                g.step("default pipeline", ctx -> UIDrawBatcher.setOverride(null)).closeScreen();
+                g.step("default pipeline", ctx -> {
+                    UIDrawBatcher.setOverride(null);
+                    UISubtreeCulling.setOverride(null);
+                }).closeScreen();
             });
         }
         s.step("write results", this::writeResults)
                 .teardown("restore the frame rate", ctx -> {
                     UIDrawBatcher.setOverride(null);
+                    UISubtreeCulling.setOverride(null);
                     var options = ctx.mc().options;
                     options.enableVsync().set(previousVsync[0]);
                     options.framerateLimit().set(previousLimit[0]);
@@ -189,7 +213,10 @@ public class UIRenderBenchScenario implements UIScenario {
     }
 
     private static ScenarioBuilder usePipeline(ScenarioBuilder g, String pipeline) {
-        return g.step("pipeline " + pipeline, ctx -> UIDrawBatcher.setOverride(pipeline.equals("batched")))
+        return g.step("pipeline " + pipeline, ctx -> {
+                    UIDrawBatcher.setOverride(!pipeline.equals("immediate"));
+                    UISubtreeCulling.setOverride(pipeline.equals("full_walk") ? UISubtreeCulling.Mode.OFF : null);
+                })
                 .frames(SETTLE_FRAMES);
     }
 
@@ -452,6 +479,49 @@ public class UIRenderBenchScenario implements UIScenario {
             scroller.addScrollViewChild(row);
         }
         return themed(ctx, new UIElement().addChild(scroller));
+    }
+
+    static ModularUI treeScene(TestContext ctx) {
+        var builder = TreeBuilder.<String, String>start("scene");
+        for (int g = 0; g < 60; g++) {
+            int group = g;
+            builder.branch("group " + group, branch -> {
+                for (int i = 0; i < 29; i++) branch.leaf("object " + group + "-" + i, null);
+            });
+        }
+        var rootNode = builder.build();
+        var tree = new TreeList<>(rootNode);
+        tree.setDraggable(true)
+                .setNodeUISupplier(node -> {
+                    var icon = new UIElement()
+                            .layout(layout -> layout.setAspectRatio(1).heightPercent(100))
+                            .style(style -> style.backgroundTexture(node.isBranch() ? Icons.FOLDER : Icons.FILE));
+                    var label = new TextElement();
+                    label.textStyle(style -> style.textWrap(TextWrap.HOVER_ROLL).textAlignVertical(Vertical.CENTER))
+                            .setText(node.getKey(), false)
+                            .layout(layout -> layout.heightPercent(100).flex(1));
+                    label.setOverflowVisible(false);
+                    return new UIElement()
+                            .layout(layout -> layout.flexDirection(FlexDirection.ROW).gapAll(2).height(10).flex(1))
+                            .addChildren(icon, label);
+                })
+                .setOnNodeUICreated((node, row) -> row.addChildAt(new Button().noText()
+                        .buttonStyle(style -> style.baseTexture(Icons.EYE))
+                        .layout(layout -> layout.width(7).height(7)), 0));
+        tree.expandAllNodesIf(rootNode, node -> true);
+        var scroller = new ScrollerView();
+        scroller.layout(layout -> layout.width(220).heightPercent(100));
+        scroller.addScrollViewChild(tree);
+        ctx.put("bench_tree_scroller", scroller);
+        var root = new UIElement().layout(layout -> layout.flexDirection(FlexDirection.ROW));
+        root.style(style -> style.backgroundTexture(Sprites.RECT_SOLID));
+        return themed(ctx, root.addChild(scroller));
+    }
+
+    static float[] treeHoverPoint(TestContext ctx) {
+        ScrollerView scroller = ctx.get("bench_tree_scroller");
+        return new float[]{scroller.getPositionX() + scroller.getSizeWidth() / 2,
+                scroller.getPositionY() + scroller.getSizeHeight() / 2};
     }
 
     private static ModularUI itemScene(TestContext ctx) {

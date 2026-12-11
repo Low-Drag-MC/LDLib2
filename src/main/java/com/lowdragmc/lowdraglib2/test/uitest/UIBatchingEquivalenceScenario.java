@@ -106,7 +106,7 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
     private static final int OPAQUE = 0xFF2B2D30;
 
     private static TimeSource.NanoTimeSource liveClock;
-    private static final List<String> EXAMPLES = List.of("button", "label", "text-area", "progress-bar",
+    static final List<String> EXAMPLES = List.of("button", "label", "text-area", "progress-bar",
             "item-fluid-slots", "toggle", "switch", "selector", "scroller", "text-field", "tag-field",
             "structured-tag-editor", "tree-list", "code-editor", "scene", "search-component", "color-selector",
             "tab-view", "scroller-view", "graph-view", "split-view");
@@ -181,7 +181,7 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
         });
     }
 
-    private static void freezeClock() {
+    static void freezeClock() {
         if (liveClock != null) return;
         liveClock = Util.timeSource;
         long now = liveClock.getAsLong();
@@ -189,7 +189,7 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
     }
 
     /** Hands time back to the clock it was taken from; it jumps forward by however long it stood still. */
-    private static void thawClock() {
+    static void thawClock() {
         if (liveClock == null) return;
         Util.timeSource = liveClock;
         liveClock = null;
@@ -356,7 +356,7 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
     }
 
     /** The world behind a translucent UI keeps moving; an opaque root keeps it out of the captures. */
-    private static void opaqueBackdrop(TestContext ctx) {
+    static void opaqueBackdrop(TestContext ctx) {
         var root = ctx.requireUI().ui.rootElement;
         if (root.getStyle().backgroundTexture() == IGuiTexture.EMPTY) {
             root.style(style -> style.backgroundTexture(new ColorRectTexture(OPAQUE)));
@@ -422,7 +422,7 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
     private static int width;
     private static int height;
 
-    private static int[] grab() {
+    static int[] grab() {
         var image = FrameCapture.grab();
         try {
             width = image.getWidth();
@@ -433,8 +433,12 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
         }
     }
 
-    /** Checks two frames are identical and writes both plus a diff when they are not. */
     private static void expectSame(TestContext ctx, String label, int[] expected, int[] actual) {
+        expectSame(ctx, NAME, label, expected, actual);
+    }
+
+    /** Checks two frames are identical and writes both plus a diff, under {@code scenario}, when they are not. */
+    static void expectSame(TestContext ctx, String scenario, String label, int[] expected, int[] actual) {
         ctx.require(label + ": frames have the same size", expected.length == actual.length);
         int changed = 0, maxDelta = 0;
         int x0 = Integer.MAX_VALUE, y0 = Integer.MAX_VALUE, x1 = -1, y1 = -1;
@@ -451,7 +455,7 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
             y1 = Math.max(y1, y);
         }
         if (changed > 0) {
-            var dir = ctx.outDir().resolve("screenshots").resolve(NAME);
+            var dir = ctx.outDir().resolve("screenshots").resolve(scenario);
             write(dir.resolve(label + "_expected.png"), expected, null);
             write(dir.resolve(label + "_actual.png"), actual, null);
             write(dir.resolve(label + "_diff.png"), expected, actual);
@@ -533,7 +537,7 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
         return card;
     }
 
-    private static ModularUI transformScene(TestContext ctx) {
+    static ModularUI transformScene(TestContext ctx) {
         var root = new UIElement();
         root.layout(layout -> layout.flexDirection(FlexDirection.ROW).flexWrap(FlexWrap.WRAP).paddingAll(20).gapAll(6));
         float[] rotations = {0, 15, 45, 90, -30, 180, 7.5f, -60};
@@ -549,7 +553,7 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
         return UIRenderBenchScenario.themed(ctx, root);
     }
 
-    private static ModularUI layerScene(TestContext ctx) {
+    static ModularUI layerScene(TestContext ctx) {
         var root = new UIElement();
         root.layout(layout -> layout.flexDirection(FlexDirection.ROW).flexWrap(FlexWrap.WRAP).paddingAll(10).gapAll(10));
 
