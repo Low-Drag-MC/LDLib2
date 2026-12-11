@@ -54,6 +54,7 @@ public class ResourceMultiSelectAndRenameScenario implements UIScenario {
     private static final String COLOR_PROVIDER = "color_provider";
     private static final String ORIG_DISPLAY_MODE = "orig_display_mode";
     private static final String ORIG_UI_WIDTH = "orig_ui_width";
+    private static final String CELLS = "cells";
 
     @Override
     public void configure(ScenarioOptions options) {
@@ -115,6 +116,18 @@ public class ResourceMultiSelectAndRenameScenario implements UIScenario {
                     .waitUntil("4 color cells are laid out", ctx ->
                             colorProviderContainer(ctx).scrollerView.viewContainer.getChildren().size() == 4
                                     && cellNamed(colorProviderContainer(ctx).scrollerView.viewContainer, "alpha") != null)
+
+                    // A new width resizes the cells it has, and keeps their thumbnails
+                    .step("widen the cells to 40", ctx -> {
+                        var pc = colorProviderContainer(ctx);
+                        ctx.put(CELLS, List.copyOf(pc.scrollerView.viewContainer.getChildren()));
+                        pc.setUiWidth(40, false);
+                    })
+                    .waitUntil("the cells and their thumbnail boxes are 40 wide", ctx -> cellsWide(ctx, 40))
+                    .check("the same cells, resized rather than rebuilt", ctx ->
+                            colorProviderContainer(ctx).scrollerView.viewContainer.getChildren().equals(ctx.get(CELLS)))
+                    .step("back to 15", ctx -> colorProviderContainer(ctx).setUiWidth(15, false))
+                    .waitUntil("15 wide again", ctx -> cellsWide(ctx, 15))
 
                     // Empty-space click clears selection
                     .click("select alpha", ctx -> cellNamed(colorProviderContainer(ctx).scrollerView.viewContainer, "alpha"), Keys.MOUSE_LEFT)
@@ -572,6 +585,18 @@ public class ResourceMultiSelectAndRenameScenario implements UIScenario {
 
     private static ResourceProviderContainer<Integer> colorProviderContainer(TestContext ctx) {
         return colorContainer(ctx).getSelectedProviderContainer();
+    }
+
+    /** Every grid cell, and the thumbnail box in it, laid out {@code width} wide. */
+    private static boolean cellsWide(TestContext ctx, int width) {
+        for (var cell : colorProviderContainer(ctx).scrollerView.viewContainer.getChildren()) {
+            if (Math.abs(cell.getSizeWidth() - width) > 0.01f
+                    || Math.abs(cell.getChildren().getFirst().getSizeWidth() - width) > 0.01f
+                    || Math.abs(cell.getChildren().getFirst().getSizeHeight() - width) > 0.01f) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static AssetBrowser browser(TestContext ctx) {
