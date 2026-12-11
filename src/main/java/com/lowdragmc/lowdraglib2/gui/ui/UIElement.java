@@ -182,6 +182,9 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
     private boolean subtreeDrawBounded;
     private boolean subtreeHitBounded;
     private float subtreeMinX, subtreeMinY, subtreeMaxX, subtreeMaxY;
+    // whether this element or a descendant does anything on a client tick; see UISubtreeCulling
+    private boolean subtreeTicksValid;
+    private boolean subtreeTicks;
     @Getter
     private boolean isInternalUI = false;
     @Getter @Setter @Accessors(chain = true)
@@ -823,6 +826,7 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
         child.handOverAnimations(detachedFrom, this.modularUI);
         child._setModularUIInternal(this.modularUI);
         invalidateSubtreeBounds();
+        invalidateSubtreeTicks();
         clearSortedChildrenCache();
         child.clearStructurePathCache();
         child.onAdded();
@@ -867,6 +871,7 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
         child._setModularUIInternal(null);
         child.parent = null;
         invalidateSubtreeBounds();
+        invalidateSubtreeTicks();
         clearSortedChildrenCache();
         child.clearStructurePathCache();
         return true;
@@ -1604,10 +1609,18 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
     }
 
     /// Logic
+    /**
+     * Called on every client tick while the UI is shown: ticks the children first, then dispatches
+     * {@link UIEvents#TICK} to this element's own listeners.
+     *
+     * <p>A child is not ticked while it is inactive or not displayed, nor when neither it nor any of its
+     * descendants listens for {@link UIEvents#TICK} or overrides this method, since ticking it would do nothing.
+     * Override this, calling {@code super}, or add a {@link UIEvents#TICK} listener to run code every tick.
+     */
     public void screenTick() {
         var safeChildren = getSafeChildren();
         for (var child : safeChildren) {
-            if (child.isActive() && child.isDisplayed()) {
+            if (child.isActive() && child.isDisplayed() && child.hasTickWork()) {
                 child.screenTick();
             }
         }
@@ -1646,6 +1659,51 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
         }
     }
 
+    /**
+     * Marks what this element and its ancestors know about ticking stale. That is only known for an element
+     * while it is known for all its descendants, so the walk stops at the first one already stale.
+     */
+    private void invalidateSubtreeTicks() {
+        for (var element = this; element != null && element.subtreeTicksValid; element = element.parent) {
+            element.subtreeTicksValid = false;
+        }
+    }
+
+    private boolean hasTickWork() {
+        var culling = UISubtreeCulling.mode;
+        if (culling == UISubtreeCulling.Mode.OFF) return true;
+        ensureSubtreeTicks();
+        if (subtreeTicks) return true;
+        if (culling == UISubtreeCulling.Mode.ON) return false;
+        if (ticksWithin()) UISubtreeCulling.violated("tick work", this);
+        return true;
+    }
+
+    private void ensureSubtreeTicks() {
+        if (subtreeTicksValid) return;
+        var ticks = ticksItself();
+        for (var child : children) {
+            child.ensureSubtreeTicks();
+            ticks |= child.subtreeTicks;
+        }
+        subtreeTicks = ticks;
+        subtreeTicksValid = true;
+    }
+
+    private boolean ticksWithin() {
+        if (ticksItself()) return true;
+        for (var child : children) {
+            if (child.ticksWithin()) return true;
+        }
+        return false;
+    }
+
+    private boolean ticksItself() {
+        return (UISubtreeCulling.overrides(getClass()) & UISubtreeCulling.TICKS) != 0
+                || !captureListeners.getOrDefault(UIEvents.TICK, List.of()).isEmpty()
+                || !bubbleListeners.getOrDefault(UIEvents.TICK, List.of()).isEmpty();
+    }
+
     /// Event
     /**
      * Adds an event listener to the element.
@@ -1658,6 +1716,9 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
             captureListeners.computeIfAbsent(eventType, k -> new ArrayList<>()).addFirst(listener);
         } else {
             bubbleListeners.computeIfAbsent(eventType, k -> new ArrayList<>()).addFirst(listener);
+        }
+        if (UIEvents.TICK.equals(eventType)) {
+            invalidateSubtreeTicks();
         }
         return this;
     }
@@ -1706,6 +1767,9 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
         }
         if (listeners != null) {
             listeners.remove(listener);
+        }
+        if (UIEvents.TICK.equals(eventType)) {
+            invalidateSubtreeTicks();
         }
     }
 

@@ -1,13 +1,14 @@
 package com.lowdragmc.lowdraglib2.gui.ui;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Lets drawing and hit testing pass over a whole subtree without visiting it, when the boxes of every element
- * in it lie outside the scissor box, or away from the cursor.
+ * Lets drawing, hit testing and ticking pass over a whole subtree without visiting it, when the boxes of every
+ * element in it lie outside the scissor box, or away from the cursor, or when nothing in it does anything on a tick.
  *
  * <p>Each element keeps the union of its own box and its descendants' boxes, refreshed when the layout, the
  * children, or a transform or tint in the subtree change. A culled element already draws nothing of its own, so
@@ -16,8 +17,13 @@ import org.jetbrains.annotations.Nullable;
  * its children; hit testing likewise never skips above an element that overrides
  * {@link UIElement#isIntersectWithPoint}.
  *
+ * <p>Each element also keeps whether anything in its subtree listens for {@link UIEvents#TICK} or belongs to a
+ * class that overrides {@link UIElement#screenTick}, refreshed when the children or the tick listeners change.
+ * {@link UIElement#screenTick} passes over a child for which neither holds.
+ *
  * <p>Turn it off with the system property {@value #PROPERTY}{@code =off}. {@code verify} walks every subtree
- * as before and logs each element that drew, or was hit, inside a subtree that would have been skipped.
+ * as before and logs each element that drew, was hit, or had something to do on a tick inside a subtree that
+ * would have been skipped.
  */
 @ApiStatus.Internal
 public final class UISubtreeCulling {
@@ -27,6 +33,7 @@ public final class UISubtreeCulling {
 
     static final int DRAWS_OUTSIDE_BOX = 1;
     static final int HITS_OUTSIDE_BOX = 2;
+    static final int TICKS = 4;
     private static final ClassValue<Integer> OVERRIDES = new ClassValue<>() {
         @Override
         protected Integer computeValue(Class<?> type) {
@@ -40,6 +47,9 @@ public final class UISubtreeCulling {
             if (overrides(type, "isIntersectWithPoint", double.class, double.class)
                     || overrides(type, "getSafeSortedChildren")) {
                 flags |= HITS_OUTSIDE_BOX;
+            }
+            if (overrides(type, "screenTick") || overrides(type, "getSafeChildren")) {
+                flags |= TICKS;
             }
             return flags;
         }
