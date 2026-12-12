@@ -66,6 +66,11 @@ public final class TestContext {
 
     // region environment
 
+    /** The running scenario's registered name, which also names its folder under {@code screenshots/}. */
+    public String scenarioName() {
+        return run.name;
+    }
+
     public Minecraft mc() {
         return Minecraft.getInstance();
     }

@@ -357,7 +357,11 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
 
     /** The world behind a translucent UI keeps moving; an opaque root keeps it out of the captures. */
     static void opaqueBackdrop(TestContext ctx) {
-        var root = ctx.requireUI().ui.rootElement;
+        opaqueBackdrop(ctx.requireUI());
+    }
+
+    static void opaqueBackdrop(ModularUI ui) {
+        var root = ui.ui.rootElement;
         if (root.getStyle().backgroundTexture() == IGuiTexture.EMPTY) {
             root.style(style -> style.backgroundTexture(new ColorRectTexture(OPAQUE)));
         }
@@ -371,7 +375,7 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
         }
     }
 
-    private static void compare(ScenarioBuilder g, String name) {
+    static void compare(ScenarioBuilder g, String name) {
         String off1 = name + "_off1", off2 = name + "_off2", on1 = name + "_on1";
         g.step(name + ": immediate", ctx -> {
                     freezeClock();
@@ -434,7 +438,7 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
     }
 
     private static void expectSame(TestContext ctx, String label, int[] expected, int[] actual) {
-        expectSame(ctx, NAME, label, expected, actual);
+        expectSame(ctx, ctx.scenarioName(), label, expected, actual);
     }
 
     /** Checks two frames are identical and writes both plus a diff, under {@code scenario}, when they are not. */
