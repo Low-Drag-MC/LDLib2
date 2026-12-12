@@ -368,7 +368,7 @@ public class UIRenderBenchScenario implements UIScenario {
         view.focusElement(root.getChildren().isEmpty() ? root : root.getChildren().getFirst());
     }
 
-    static ModularUI codeScene(TestContext ctx) {
+    private static ModularUI codeScene(TestContext ctx) {
         var code = new CodeEditor().setLanguage(Languages.LSS);
         code.setValue(lssSource(ctx), false);
         code.layout(layout -> layout.widthPercent(100).heightPercent(100));
@@ -511,10 +511,10 @@ public class UIRenderBenchScenario implements UIScenario {
         return themed(ctx, root);
     }
 
-    record SpriteSpec(SpriteTexture texture, float width, float height, float rotation, boolean label) {
+    private record SpriteSpec(SpriteTexture texture, float width, float height, float rotation, boolean label) {
     }
 
-    static List<SpriteSpec> spriteSpecs(int count) {
+    private static List<SpriteSpec> spriteSpecs(int count) {
         var grid = LDLib2.id("textures/gui/grid_bg.png");
         SpriteTexture[] bases = {
                 SpriteTexture.of(MCSprites.MC).setSprite(0, 48, 16, 16).setBorder(2),
@@ -541,29 +541,23 @@ public class UIRenderBenchScenario implements UIScenario {
      * Sprites from several images, most of them tiled, some tinted or translucent, a few rotated; every third
      * carries a label.
      */
-    static ModularUI spriteScene(TestContext ctx) {
+    private static ModularUI spriteScene(TestContext ctx) {
         var root = new UIElement();
         root.layout(layout -> layout.flexDirection(FlexDirection.ROW).flexWrap(FlexWrap.WRAP).paddingAll(4).gapAll(3));
-        var specs = spriteSpecs(240);
-        var elements = new ArrayList<UIElement>();
-        for (var spec : specs) {
+        for (var spec : spriteSpecs(240)) {
             var element = new UIElement();
             element.layout(layout -> layout.width(spec.width()).height(spec.height()));
+            element.style(style -> style.backgroundTexture(spec.texture()));
             if (spec.rotation() != 0) {
                 element.style(style -> style.transform2D(new Transform2D().rotation(spec.rotation())));
             }
             if (spec.label()) element.addChild(new Label().setText("sprite"));
-            elements.add(element);
             root.addChild(element);
-        }
-        for (int i = 0; i < elements.size(); i++) {
-            var background = specs.get(i).texture().copy();
-            elements.get(i).style(style -> style.backgroundTexture(background));
         }
         return themed(ctx, root);
     }
 
-    static List<Item> items(int count) {
+    private static List<Item> items(int count) {
         return BuiltInRegistries.ITEM.stream().filter(item -> item != Items.AIR).limit(count).toList();
     }
 

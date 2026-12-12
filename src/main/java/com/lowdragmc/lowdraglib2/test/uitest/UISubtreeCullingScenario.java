@@ -110,6 +110,7 @@ public class UISubtreeCullingScenario implements UIScenario {
             change(g, "new_child", ctx -> row(ctx, 24).addChild(mark(0, -(24 - 8) * ROW_HEIGHT)));
             change(g, "display", ctx -> escaper(ctx, 26).setDisplay(true));
             change(g, "remove", ctx -> escaper(ctx, 30).removeSelf());
+            change(g, "late_renderer", ctx -> PaintsLate.paint());
             change(g, "scroll_bottom", ctx -> scroll(ctx, "escape_scroller", 1));
             change(g, "grow", ctx -> escaper(ctx, 10).layout(layout -> layout.height(600)));
             change(g, "scroll_middle", ctx -> scroll(ctx, "escape_scroller", 0.5f));
@@ -375,10 +376,11 @@ public class UISubtreeCullingScenario implements UIScenario {
      * Rows of a scroller, most of them out of view, some with a descendant that reaches into view anyway: placed
      * absolutely, pulled up by a negative margin, moved by a transform, raised by a z-index, or drawn or hit by
      * an element that paints or takes the cursor outside its own box; and below them, rows drawn under a tint.
-     * Rows 20 to 30 hold the descendants the changes move.
+     * Rows 20 to 30 hold the descendants the changes move, and row 32 one that is given a renderer later.
      */
     static ModularUI escapeScene(TestContext ctx) {
         PaintsOutside.register();
+        PaintsLate.unpaint();
         TintsChildren.register();
         var scroller = new ScrollerView();
         scroller.layout(layout -> layout.width(220).height(160).marginAll(20));
@@ -415,6 +417,7 @@ public class UISubtreeCullingScenario implements UIScenario {
         escaper(ctx, rows, 22, box(0xFFE08040));
         escaper(ctx, rows, 26, mark(-(26 - 10) * ROW_HEIGHT).setDisplay(false));
         escaper(ctx, rows, 30, mark(-(30 - 11) * ROW_HEIGHT));
+        rows[32].addChild(new PaintsLate(-(32 - 9) * ROW_HEIGHT));
         var tinting = new TintsChildren();
         for (int i = 0; i < 3; i++) {
             tinting.addChild(new UIElement().layout(layout -> layout.height(ROW_HEIGHT)).addChild(box(0xFF40A040)));
@@ -489,6 +492,14 @@ public class UISubtreeCullingScenario implements UIScenario {
     /** Draws a box {@code offset} away from its own, whether or not it is culled itself, through a renderer of its own. */
     static class PaintsOutside extends UIElement {
         private static final ColorRectTexture PAINT = new ColorRectTexture(0xFFFF80FF);
+        private static final UIElementRenderer<PaintsOutside> RENDERER = new UIElementRenderer<PaintsOutside>() {
+            @Override
+            public void drawContents(PaintsOutside element, IGUIContext context) {
+                UIElementRenderer.super.drawContents(element, context);
+                context.drawTexture(PAINT, (int) element.getPositionX() + 150,
+                        (int) element.getPositionY() + element.offset, 16, 8);
+            }
+        };
         private final int offset;
 
         PaintsOutside(int offset) {
@@ -497,14 +508,23 @@ public class UISubtreeCullingScenario implements UIScenario {
         }
 
         static void register() {
-            UIElementRendererRegistry.register(PaintsOutside.class, new UIElementRenderer<PaintsOutside>() {
-                @Override
-                public void drawContents(PaintsOutside element, IGUIContext context) {
-                    UIElementRenderer.super.drawContents(element, context);
-                    context.drawTexture(PAINT, (int) element.getPositionX() + 150,
-                            (int) element.getPositionY() + element.offset, 16, 8);
-                }
+            UIElementRendererRegistry.register(PaintsOutside.class, RENDERER);
+        }
+    }
+
+    /** A {@link PaintsOutside} drawn as a plain element until {@link #paint()} gives it the renderer. */
+    static class PaintsLate extends PaintsOutside {
+        PaintsLate(int offset) {
+            super(offset);
+        }
+
+        static void unpaint() {
+            UIElementRendererRegistry.register(PaintsLate.class, new UIElementRenderer<PaintsLate>() {
             });
+        }
+
+        static void paint() {
+            UIElementRendererRegistry.register(PaintsLate.class, PaintsOutside.RENDERER);
         }
     }
 }

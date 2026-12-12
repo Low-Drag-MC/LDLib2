@@ -26,10 +26,6 @@ public final class UIRenderProfiler {
     private UIRenderProfiler() {
     }
 
-    public static boolean isEnabled() {
-        return enabled;
-    }
-
     public static void start() {
         RenderSystem.assertOnRenderThread();
         reset();
@@ -74,13 +70,12 @@ public final class UIRenderProfiler {
         }
 
         public static Stats stats(long[] values) {
-            if (values.length == 0) return new Stats(0, 0, 0, 0, 0);
+            if (values.length == 0) return new Stats(0, 0, 0);
             var sorted = values.clone();
             Arrays.sort(sorted);
             double sum = 0;
             for (long v : sorted) sum += v;
-            return new Stats(sum / sorted.length, percentile(sorted, 0.5), percentile(sorted, 0.95),
-                    sorted[0], sorted[sorted.length - 1]);
+            return new Stats(sum / sorted.length, percentile(sorted, 0.5), percentile(sorted, 0.95));
         }
 
         private static double percentile(long[] sorted, double p) {
@@ -89,6 +84,6 @@ public final class UIRenderProfiler {
         }
     }
 
-    public record Stats(double mean, double p50, double p95, long min, long max) {
+    public record Stats(double mean, double p50, double p95) {
     }
 }
