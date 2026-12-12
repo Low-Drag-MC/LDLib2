@@ -2,16 +2,15 @@ package com.lowdragmc.lowdraglib2.editor.resource;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.Platform;
-import com.lowdragmc.lowdraglib2.utils.ResourceHelper;
+import com.lowdragmc.lowdraglib2.utils.PackAssets;
 import lombok.Getter;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.packs.PackResources;
-import net.minecraft.server.packs.PackType;
 
 import org.jetbrains.annotations.Nullable;
+import java.io.BufferedInputStream;
 import java.io.DataInputStream;
 import java.lang.ref.WeakReference;
 import java.util.HashMap;
@@ -34,25 +33,16 @@ public final class PackFileResourceProvider<T>  {
 
     @Nullable
     private T getResourceByLocation(Identifier location) {
-        for (PackResources pack : ResourceHelper.getResourceManager().listPacks().toList()) {
-            var resource = pack.getResource(PackType.CLIENT_RESOURCES, location);
-            if (resource == null) {
-                resource = pack.getResource(PackType.SERVER_DATA, location);
-            }
-            if (resource != null) {
-                try {
-                    try (var stream = resource.get()) {
-                        try (var inputStream = new DataInputStream(stream)) {
-                            var tag = NbtIo.read(inputStream);
-                            return deserializeNBT(tag, Platform.getFrozenRegistry());
-                        }
-                    }
-                } catch (Exception e) {
-                    LDLib2.LOGGER.warn("Failed to read resource {} from {}: ", location, resource, e);
-                }
-            }
+        // the packs, then the jars by name; never the game folder, nor a mounted namespace's packs
+        var resource = PackAssets.open(location);
+        if (resource == null) return null;
+        try (var stream = resource.get(); var inputStream = new DataInputStream(new BufferedInputStream(stream))) {
+            var tag = NbtIo.read(inputStream);
+            return deserializeNBT(tag, Platform.getFrozenRegistry());
+        } catch (Exception e) {
+            LDLib2.LOGGER.warn("Failed to read resource {}: ", location, e);
+            return null;
         }
-        return null;
     }
 
     @Nullable

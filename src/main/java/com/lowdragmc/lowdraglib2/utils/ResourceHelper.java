@@ -5,10 +5,12 @@ import com.lowdragmc.lowdraglib2.Platform;
 import lombok.experimental.UtilityClass;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.resources.ResourceManager;
 
 import javax.annotation.Nonnull;
 import java.net.URL;
+import java.util.List;
 
 /**
  * @author KilaBash
@@ -44,5 +46,13 @@ public final class ResourceHelper {
             if (server == null) return Platform.RESOURCE_MANAGER;
             return server.getResourceManager();
         }
+    }
+
+    /**
+     * {@code manager}'s packs, topmost first: the order its own lookup tries them in, so a pack placed over another
+     * overrides it. ({@link ResourceManager#listPacks} runs the other way, lowest first.)
+     */
+    public static List<PackResources> packsTopFirst(ResourceManager manager) {
+        return manager.listPacks().toList().reversed();
     }
 }

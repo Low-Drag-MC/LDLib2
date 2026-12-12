@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEventDispatcher;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.UIRenderProfiler;
 import com.lowdragmc.lowdraglib2.gui.util.DrawerHelperClient;
 import net.minecraft.client.Minecraft;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -538,6 +539,15 @@ public final class ModularUIWidget implements GuiEventListener, NarratableEntry,
         // editable or read-only while it keeps the focus.
         ModularUIClientAccess.syncTextInput(modularUI);
 
+        UIRenderProfiler.beginUIFrame();
+        try {
+            extractFrame(guiGraphics, mouseX, mouseY, partialTick);
+        } finally {
+            UIRenderProfiler.endUIFrame();
+        }
+    }
+
+    private void extractFrame(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
         modularUI.lastDrawPose = new Matrix3x2f(guiGraphics.pose());
         var context = GUIContext.of(guiGraphics, mouseX, mouseY, partialTick);
         modularUI.refreshHoveredElement(context.localMouseX, context.localMouseY);

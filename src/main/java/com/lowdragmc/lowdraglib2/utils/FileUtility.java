@@ -51,8 +51,14 @@ public final class FileUtility {
      * @param regularFile  what {@link File#isFile()} would answer
      * @param size         the entry's size in bytes, as {@link File#length()} reports it
      * @param lastModified the entry's modification time, as {@link File#lastModified()} reports it
+     * @param packed       not in the directory but in the packs under it ({@link AssetFiles#list}): read-only
      */
-    public record DirEntry(File file, boolean directory, boolean regularFile, long size, long lastModified) {}
+    public record DirEntry(File file, boolean directory, boolean regularFile, long size, long lastModified,
+                           boolean packed) {
+        public DirEntry(File file, boolean directory, boolean regularFile, long size, long lastModified) {
+            this(file, directory, regularFile, size, lastModified, false);
+        }
+    }
 
     /**
      * Lists a directory in a single pass, carrying each entry's attributes out with it.

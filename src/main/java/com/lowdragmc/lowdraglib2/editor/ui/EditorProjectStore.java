@@ -3,6 +3,7 @@ package com.lowdragmc.lowdraglib2.editor.ui;
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.editor.project.ProjectType;
 import com.lowdragmc.lowdraglib2.editor.resource.FilePath;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtIo;
@@ -137,7 +138,7 @@ public final class EditorProjectStore {
         var files = new ArrayList<File>();
         for (var entry : selectRecentProjects(readEntries(read()), types)) {
             var file = FilePath.resolveFile(entry.path());
-            if (file.isFile()) {
+            if (AssetFiles.isFile(file)) {
                 files.add(file);
             }
         }
@@ -160,7 +161,7 @@ public final class EditorProjectStore {
         // a project of this type that has since been deleted would otherwise keep a slot forever and
         // push out projects that do still exist. Another type's entries are its own editor's to prune.
         var entries = readEntries(tag).stream()
-                .filter(entry -> !matches(entry, type) || FilePath.resolveFile(entry.path()).isFile())
+                .filter(entry -> !matches(entry, type) || AssetFiles.isFile(FilePath.resolveFile(entry.path())))
                 .toList();
         var path = FilePath.toGameRelative(projectFile.getPath());
         writeEntries(tag, addRecentProject(entries, path, type, limit));

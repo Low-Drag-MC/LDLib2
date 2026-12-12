@@ -19,7 +19,8 @@ import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
-import com.lowdragmc.lowdraglib2.utils.FileUtility;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
+import com.lowdragmc.lowdraglib2.utils.AssetMounts;
 import net.minecraft.nbt.NbtIo;
 
 import javax.annotation.Nonnull;
@@ -60,11 +61,19 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
 
         @Override
         public <K> void onCreateCustom(ResourceContainer<K> container) {
-            Dialog.showFileDialog("ldlib.gui.resource.add_provider", LDLib2.getAssetsDir(), true, file -> true, result -> {
-                if (result.isFile()) {
+            // the assets folder, and beside it each mount's folder under its namespace
+            var roots = new LinkedHashMap<File, String>();
+            var assets = LDLib2.getAssetsDir();
+            roots.put(assets, assets.getName());
+            for (var mount : AssetMounts.all()) {
+                roots.putIfAbsent(mount.getDirectory(), mount.getNamespace());
+            }
+            Dialog.showFileDialog("ldlib.gui.resource.add_provider", List.copyOf(roots.keySet()), roots::get, true,
+                    null, file -> true, Dialog.FileFeature.ALL, result -> {
+                if (AssetFiles.isFile(result)) {
                     result = result.getParentFile();
                 }
-                if (result.isDirectory()) {
+                if (AssetFiles.isDirectory(result)) {
                     container.resourceInstance.addCustomProvider(new FileResourceProvider<>(container.resourceInstance, result));
                 }
             }).show(container.editor);
@@ -119,6 +128,30 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
     @Override
     public IResourcePath createSubPath(String name) {
         return new FilePath(new File(resourceLocation, name + resourceSuffix));
+    }
+
+    /**
+     * Whether the file at {@code path} is only in the packs ({@link AssetFiles}): a mod's, or a resource pack's.
+     * Whatever would write it is refused; copying is not, it is how a mod's resource is made one's own.
+     */
+    public boolean isReadOnly(IResourcePath path) {
+        var file = known.get(path);
+        return file != null && AssetFiles.isReadOnly(file);
+    }
+
+    @Override
+    public boolean canRemove(IResourcePath path) {
+        return !isReadOnly(path) && super.canRemove(path);
+    }
+
+    @Override
+    public boolean canRename(IResourcePath path) {
+        return !isReadOnly(path) && super.canRename(path);
+    }
+
+    @Override
+    public boolean canEdit(IResourcePath path) {
+        return !isReadOnly(path) && super.canEdit(path);
     }
 
     @Override
@@ -286,6 +319,18 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
 
     @Override
     public boolean addResource(IResourcePath path, T content) {
+        return !isReadOnly(path) && write(path, content);
+    }
+
+    /**
+     * {@link #addResource}, also where only the packs hold a file: an undo putting one's own file back at the path it
+     * was renamed away from, over the mod's file that shows there again.
+     */
+    public boolean restoreResource(IResourcePath path, T content) {
+        return write(path, content);
+    }
+
+    private boolean write(IResourcePath path, T content) {
         // A resource type is free to assume the thing it is asked to write exists — most reach
         // straight into a field of it — so null is refused here rather than handed on as a crash
         // inside somebody's serializeResource.
@@ -321,6 +366,7 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
 
     @Override
     public T removeResource(IResourcePath path) {
+        // a file in the folder: one only in the packs is not there to delete
         if (supportResourcePath(path) && path instanceof FilePath filePath && filePath.file.isFile()) {
             // read before the file goes: the base class returns what was cached, and with a lazy
             // provider nothing may have read it yet — a caller relying on the removed value (an
@@ -401,26 +447,27 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
             // built here and published together at the end — see the note on `known`
             var paths = new LinkedHashMap<IResourcePath, File>();
             var ordered = new ArrayList<IResourcePath>();
-            var files = resourceLocation.listFiles((file, name) -> name.endsWith(resourceSuffix));
-            if (files != null) {
-                for (var file : files) {
-                    var path = new FilePath(file);
-                    found.add(file);
-                    paths.put(path, file);
-                    ordered.add(path);
-                    var seen = resourcesLastModified.get(file);
-                    var stamp = file.lastModified();
-                    if (seen != null && seen == stamp) {
-                        continue;
-                    }
-                    // new, or rewritten on disk. ⚠️ NOTHING is read here: whatever was decoded from
-                    // the old bytes is dropped, and the next getResource pays for the new ones.
-                    // The stamp first: a read in flight on another thread checks it after publishing.
-                    resourcesLastModified.put(file, stamp);
-                    contents.remove(path);
-                    released.remove(path);
-                    changed = true;
+            // the folder's own files, then those only the packs hold under it (AssetFiles): a mod's are listed too
+            for (var entry : AssetFiles.list(resourceLocation)) {
+                if (!entry.regularFile() || !entry.file().getName().endsWith(resourceSuffix)) continue;
+                var file = entry.file();
+                var path = new FilePath(file);
+                found.add(file);
+                paths.put(path, file);
+                ordered.add(path);
+                var seen = resourcesLastModified.get(file);
+                // a packed file's stamp moves with the packs, and a file saved over it brings its own
+                var stamp = entry.lastModified();
+                if (seen != null && seen == stamp) {
+                    continue;
                 }
+                // new, or rewritten on disk. ⚠️ NOTHING is read here: whatever was decoded from
+                // the old bytes is dropped, and the next getResource pays for the new ones.
+                // The stamp first: a read in flight on another thread checks it after publishing.
+                resourcesLastModified.put(file, stamp);
+                contents.remove(path);
+                released.remove(path);
+                changed = true;
             }
             if (found.size() != resourcesLastModified.size()) {
                 var removed = new HashSet<>(resourcesLastModified.keySet());
@@ -447,7 +494,7 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
     @Nullable
     private T readResourceFromFile(File file) {
         try {
-            var fileData = FileUtility.readNbt(file.toPath());
+            var fileData = AssetFiles.readNbt(file);
             if (fileData != null) {
                 var data = deserializeNBT(fileData, Platform.getFrozenRegistry());
                 if (data != null) return data;
@@ -476,9 +523,10 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
         File location;
         if (nbt.contains("_version") && nbt.getIntOr("_version", 0) >= 1) {
             // canonical "./..." or legacy relative-to-gamedir (no "./") — resolve both against the game
-            // dir (an absolute string resolves to itself, so external custom providers still work)
+            // dir (an absolute string resolves to itself, so external custom providers still work). Through the
+            // mounts: a mounted folder is saved as its namespace's "./ldlib2/assets/<ns>/...", not where it is
             var rel = locationStr.startsWith("./") ? locationStr.substring(2) : locationStr;
-            location = Platform.getGamePath().resolve(rel).toFile();
+            location = new File(rel).isAbsolute() ? new File(rel) : FilePath.resolveFile("./" + rel);
         } else {
             location = new File(locationStr);
         }

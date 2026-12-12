@@ -18,6 +18,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.style.StyleOrigin;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
 import com.lowdragmc.lowdraglib2.gui.util.FileNode;
 import com.lowdragmc.lowdraglib2.gui.util.WindowDragHelper;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
 import com.lowdragmc.lowdraglib2.integration.kjs.KJSBindings;
 import dev.vfyjxf.taffy.style.*;
 import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
@@ -39,6 +40,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -673,22 +675,43 @@ public class Dialog extends UIElement {
      */
     public static Dialog showFileDialog(String title, File dir, boolean isSelector, @Nullable File defaultValue,
                                         @Nullable Predicate<FileNode> valid, int features, Consumer<File> result) {
+        return showFileDialog(title, List.of(dir), File::getName, isSelector, defaultValue, valid, features, result);
+    }
+
+    /**
+     * {@link #showFileDialog(String, File, boolean, File, Predicate, int, Consumer)} over several folders side by side,
+     * e.g. the game's assets and a mod's: each is a row at the top of the tree, labelled by {@code rootName}, and what
+     * is picked or typed has to be inside one of them. The first is where a typed relative name and a right click below
+     * the rows go. With one folder this is that method.
+     *
+     * @param roots    the folders, each created if it does not exist; one that cannot be is left out, and the dialog is
+     *                 empty when that is the first
+     * @param rootName the label of a folder's row, for one of {@code roots}
+     */
+    public static Dialog showFileDialog(String title, List<File> roots, Function<File, String> rootName,
+                                        boolean isSelector, @Nullable File defaultValue,
+                                        @Nullable Predicate<FileNode> valid, int features, Consumer<File> result) {
         var dialog = new Dialog().setAutoClose(false);
         var textField = new TextField();
         var treeList = new TreeList<FileNode>();
-        if (!dir.isDirectory()) {
-            if (!dir.mkdirs()) {
+        var dir = roots.getFirst();
+        var shown = new ArrayList<File>();
+        for (var folder : roots) {
+            if (folder.isDirectory() || folder.mkdirs()) {
+                shown.add(folder);
+            } else if (folder == dir) {
                 return dialog;
             }
         }
-        var root = new FileNode(dir).setValid(valid);
+        var several = shown.size() > 1;
+        var root = (several ? FileNode.ofFolders(dir, shown) : new FileNode(dir)).setValid(valid);
         var pickingFolder = new AtomicBoolean();
         dialog.overlay.layout(layout -> layout.width(240).maxWidthPercent(95));
         dialog.setTitle(title);
         Supplier<File> typedTarget = () -> FileDialogActions.typedTarget(textField.getText(), isSelector,
                 new File("").getAbsoluteFile(), FileDialogActions.openTargetDir(treeList, dir));
         Consumer<File> navigate = target -> {
-            if (!isInsideFileDialogRoot(dialog, dir, target)) return;
+            if (!isInsideFileDialogRoot(dialog, shown, target)) return;
             if (FileDialogDefaults.resolve(root, isSelector, target).selectedNode() == null) {
                 showFileDialogError(dialog, "editor.file_not_found");
             } else {
@@ -700,7 +723,7 @@ public class Dialog extends UIElement {
                 .setOnClick(e -> navigate.accept(typedTarget.get()));
         var openButton = fileDialogToolButton(Icons.FOLDER, "ldlib.gui.tips.open_folder", "__file-dialog_open-folder__").setOnClick(e -> {
             var target = typedTarget.get();
-            if (!isInsideFileDialogRoot(dialog, dir, target)) return;
+            if (!isInsideFileDialogRoot(dialog, shown, target)) return;
             var folder = FileDialogActions.navigationDirectory(target, !isSelector);
             if (folder == null) showFileDialogError(dialog, "editor.file_not_found");
             else Blaze3D.openPath(folder.toPath());
@@ -710,10 +733,10 @@ public class Dialog extends UIElement {
             var previousAutoClose = dialog.autoClose;
             dialog.setAutoClose(false);
             var target = typedTarget.get();
-            var typedDir = target != null && FileDialogActions.isWithin(dir, target)
+            var typedDir = target != null && FileDialogActions.isWithinAny(shown, target)
                     ? FileDialogActions.navigationDirectory(target, !isSelector) : null;
             var initialDir = typedDir != null ? typedDir : FileDialogActions.openTargetDir(treeList, dir);
-            var initialName = isSelector || target == null || target.isDirectory() ? "" : target.getName();
+            var initialName = isSelector || target == null || AssetFiles.isDirectory(target) ? "" : target.getName();
             // the native picker takes no "." segments: given one it opens at its default location
             var pickerDir = FileDialogDefaults.normalizeFile(initialDir);
             DialogClientSupport.selectFolder(dialog, Component.translatable(title).getString(), pickerDir, (path, error) -> {
@@ -756,7 +779,10 @@ public class Dialog extends UIElement {
                         Icons.FOLDER :
                         Icons.getIcon(node.getKey().getName()
                                 .substring(node.getKey().getName().lastIndexOf('.') + 1)),
-                node -> Component.translatable(node.getKey().getName())))
+                node -> several && node.getDimension() == 1
+                        ? Component.literal(rootName.apply(node.getKey()))
+                        : Component.translatable(node.getKey().getName())))
+                .setFlattenRoot(several)
                 .setRoot(root);
         applyFileDialogDefault(treeList, textField, root, isSelector, defaultValue);
         var scrollerView = new ScrollerView().addScrollViewChild(treeList).layout(layout -> {
@@ -781,9 +807,9 @@ public class Dialog extends UIElement {
                             return;
                         }
                         var file = new File(textField.getText());
-                        if (!FileDialogActions.isWithin(dir, file)) {
+                        if (!FileDialogActions.isWithinAny(shown, file)) {
                             if (parent != null) Dialog.showNotification("editor.error", "ldlib.gui.file_dialog.outside_root", null).show(parent);
-                        } else if (file.isDirectory() || file.exists()) {
+                        } else if (AssetFiles.exists(file)) {
                             result.accept(file);
                         } else if (parent != null){
                             Dialog.showNotification("editor.error", "editor.file_not_found", null).show(parent);
@@ -794,12 +820,12 @@ public class Dialog extends UIElement {
                             var first = nodes.stream().findFirst().get();
                             var file = first.getKey();
                             var fileName = textField.getText();
-                            if (file.isFile()) {
+                            if (first.isFile()) {
                                 file = file.getParentFile();
                             }
-                            if (!file.isDirectory()) return;
+                            if (file == null || !AssetFiles.isDirectory(file)) return;
                             var picked = new File(file, fileName);
-                            if (FileDialogActions.isWithin(dir, picked)) {
+                            if (FileDialogActions.isWithinAny(shown, picked)) {
                                 result.accept(picked);
                             } else if (parent != null) {
                                 Dialog.showNotification("editor.error", "ldlib.gui.file_dialog.outside_root", null).show(parent);
@@ -827,13 +853,13 @@ public class Dialog extends UIElement {
         return button;
     }
 
-    /** Everything the dialog shows or picks is inside {@code root}. */
-    private static boolean isInsideFileDialogRoot(Dialog dialog, File root, @Nullable File target) {
+    /** Everything the dialog shows or picks is inside one of {@code roots}. */
+    private static boolean isInsideFileDialogRoot(Dialog dialog, List<File> roots, @Nullable File target) {
         if (target == null) {
             showFileDialogError(dialog, "editor.file_not_found");
             return false;
         }
-        if (!FileDialogActions.isWithin(root, target)) {
+        if (!FileDialogActions.isWithinAny(roots, target)) {
             showFileDialogError(dialog, "ldlib.gui.file_dialog.outside_root");
             return false;
         }

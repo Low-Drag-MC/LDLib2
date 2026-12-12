@@ -32,6 +32,7 @@ import javax.annotation.ParametersAreNonnullByDefault;
 import java.io.File;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.LongConsumer;
 import java.util.regex.Pattern;
@@ -97,6 +98,9 @@ public class ModularUI {
     private final Map<NodeId, UIElement> elementByNode = new HashMap<>();
     private final Set<NodeId> nodesWithNewLayout = new HashSet<>();
     private final Set<NodeId> nodesWithNewGeometry = new HashSet<>();
+    private static final AtomicLong LAYOUT_VERSIONS = new AtomicLong();
+    // takes a fresh value, unique across UIs, whenever a node's stored layout may have been replaced
+    long layoutVersion = LAYOUT_VERSIONS.incrementAndGet();
     private final List<LongConsumer> frameCallbacks = new ArrayList<>();
 
     // UI state
@@ -163,6 +167,7 @@ public class ModularUI {
         this.taffyTree = new TaffyTree();
         this.taffyTree.disableRounding();
         this.taffyTree.setLayoutChangeListener((nodeId, oldLayout, newLayout) -> {
+            layoutVersion = LAYOUT_VERSIONS.incrementAndGet();
             nodesWithNewLayout.add(nodeId);
             if (Objects.equals(oldLayout, newLayout)) return;
             nodesWithNewGeometry.add(nodeId);
@@ -191,6 +196,7 @@ public class ModularUI {
 
         // Add Layout Node
         element.nodeId = taffyTree.newLeaf(element.getTaffyStyle().style);
+        layoutVersion = LAYOUT_VERSIONS.incrementAndGet();
         elementByNode.put(element.nodeId, element);
         if (element.getParent() != null) {
             var parentID = element.getParent().nodeId;
@@ -281,6 +287,7 @@ public class ModularUI {
             }
             taffyTree.remove(element.nodeId);
             element.nodeId = null;
+            layoutVersion = LAYOUT_VERSIONS.incrementAndGet();
         }
 
         elements.remove(element);
@@ -572,7 +579,11 @@ public class ModularUI {
                 for (var nodeId : nodesWithNewLayout) {
                     var element = elementByNode.get(nodeId);
                     if (element != null) {
-                        element.onLayoutChanged(nodesWithNewGeometry.contains(nodeId));
+                        var hasGeometryChanged = nodesWithNewGeometry.contains(nodeId);
+                        if (hasGeometryChanged) {
+                            element.invalidateSubtreeBounds();
+                        }
+                        element.onLayoutChanged(hasGeometryChanged);
                     }
                 }
                 nodesWithNewLayout.clear();

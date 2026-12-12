@@ -35,6 +35,9 @@ public final class ResourceGameTests {
         ConcurrentResourceReadGameTest.registerFunctions();
         ReleasedResourceGameTest.registerFunctions();
         ResourceProviderDisplayNameGameTest.registerFunctions();
+        AssetFilesGameTest.registerFunctions();
+        AssetMountsGameTest.registerFunctions();
+        PackOrderGameTest.registerFunctions();
         TEST_FUNCTIONS.register(eventBus);
         eventBus.addListener(ResourceGameTests::registerGameTests);
     }
@@ -61,6 +64,9 @@ public final class ResourceGameTests {
         ConcurrentResourceReadGameTest.register(event, environment);
         ReleasedResourceGameTest.register(event, environment);
         ResourceProviderDisplayNameGameTest.register(event, environment);
+        AssetFilesGameTest.register(event, environment);
+        AssetMountsGameTest.register(event, environment);
+        PackOrderGameTest.register(event, environment);
     }
 
     static void registerFunctionTest(

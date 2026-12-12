@@ -6,13 +6,14 @@ import com.lowdragmc.lowdraglib2.gui.ui.rendering.IGUIContext;
 public interface UIElementRenderer<T extends UIElement> {
     default void drawContents(T element, IGUIContext context) {
         var scissor = element.getStyle().clip().isScissor();
+        var culled = element.isCulledInDraw();
         if (scissor) {
-            if (element.isCulled()) {
+            if (culled) {
                 return;
             }
             context.enableScissor(element.getContentX(), element.getContentY(), element.getContentWidth(), element.getContentHeight());
         }
-        if (!element.isCulled()) {
+        if (!culled) {
             drawBackgroundAdditional(element, context);
         }
         if (!element.getChildren().isEmpty() && element.shouldDrawChildren()) {
@@ -22,10 +23,7 @@ public interface UIElementRenderer<T extends UIElement> {
                 context.resetElementColor();
             }
 
-            var sortedChildren = element.getSafeSortedChildren();
-            for (int i = sortedChildren.length - 1; i >= 0; i--) {
-                sortedChildren[i].drawInBackground(context);
-            }
+            element.drawChildren(context);
 
             if (hasColor) {
                 context.setElementColor(currentColor);

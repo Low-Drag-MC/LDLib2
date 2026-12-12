@@ -10,6 +10,7 @@ import net.neoforged.fml.common.Mod;
 import com.lowdragmc.lowdraglib2.CommonListeners.ModCreativeModeTab;
 import com.lowdragmc.lowdraglib2.core.mixins.MixinPluginShared;
 import com.lowdragmc.lowdraglib2.client.ClientProxy;
+import com.lowdragmc.lowdraglib2.utils.AssetMounts;
 import com.google.gson.GsonBuilder;
 import com.google.gson.Gson;
 import org.slf4j.LoggerFactory;
@@ -33,6 +34,7 @@ public class LDLib2 {
 
     public LDLib2(IEventBus eventBus, ModContainer modContainer) {
         LDLib2.init();
+        AssetMounts.init();
         if (FMLEnvironment.getDist() == Dist.CLIENT) {
             new ClientProxy(eventBus, modContainer);
         } else {
