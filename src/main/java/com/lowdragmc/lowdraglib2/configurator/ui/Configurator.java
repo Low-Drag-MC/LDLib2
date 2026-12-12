@@ -304,9 +304,15 @@ public class Configurator extends UIElement {
         return setPastable(canPaste::isAssignableFrom, onPaste);
     }
 
-    /** A paste that sets what this row edits: applied through {@link #write}, as the row's own edits are. */
+    /**
+     * A paste that sets what this row edits: applied through {@link #write} and reported through {@link #notifyChanges},
+     * as the row's own edits are, so it is recorded the same way.
+     */
     public <T> Configurator setPastableWrite(Class<T> canPaste, Consumer<T> setter) {
-        return setPastable(canPaste, pasted -> write(() -> setter.accept(pasted)));
+        return setPastable(canPaste, pasted -> {
+            write(() -> setter.accept(pasted));
+            notifyChanges();
+        });
     }
 
     /// Menu
