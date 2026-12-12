@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib2.syncdata.IPersistedSerializable;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
 import lombok.Getter;
 import lombok.experimental.Accessors;
+import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -433,11 +434,18 @@ public final class Transform implements ITransform, IPersistedSerializable, ICon
      * @param up The up direction vector
      */
     public void lookAt(Vector3f target, Vector3f up) {
-        Vector3f direction = new Vector3f(target).sub(position()).normalize();
-        if (direction.lengthSquared() > 0) {
-            Quaternionf lookRotation = new Quaternionf().lookAlong(direction, up).conjugate();
-            rotation(lookRotation);
+        var back = position().sub(target);
+        if (back.lengthSquared() < 1e-12f) return;
+        back.normalize();
+        // built from the basis: JOML 1.10.9 flipped Quaternionf.lookAlong
+        var right = new Vector3f(up).cross(back);
+        if (right.lengthSquared() < 1e-12f) {
+            // looking along up: any right will do
+            right.set(Math.abs(back.x) < 0.9f ? 1 : 0, Math.abs(back.x) < 0.9f ? 0 : 1, 0).cross(back);
         }
+        right.normalize();
+        var newUp = new Vector3f(back).cross(right);
+        rotation(new Quaternionf().setFromNormalized(new Matrix3f(right, newUp, back)));
     }
 
     /**
