@@ -40,6 +40,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.UIElementProvider;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.gui.util.TreeNode;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
 import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import lombok.Getter;
@@ -1165,7 +1166,7 @@ public abstract class Editor extends UIElement implements EditorHost {
                     defaultSaveFile,
                     Dialog.suffixFilter(suffix), file -> {
                         // a folder picked with no name: nothing was saved
-                        if (file == null || file.isDirectory()) return;
+                        if (file == null || AssetFiles.isDirectory(file)) return;
                         if (!file.getName().endsWith(suffix)) {
                             file = new File(file.getParentFile(), file.getName() + suffix);
                         }
@@ -1188,7 +1189,16 @@ public abstract class Editor extends UIElement implements EditorHost {
      */
     protected boolean writeProject(File file) {
         if (currentProject == null) return false;
+        if (AssetFiles.isReadOnly(file)) {
+            LDLib2.LOGGER.error("{} is only in the packs and cannot be written", file);
+            Dialog.showNotification("ldlib.gui.editor.menu.save_failed", "editor.assets.read_only_save", null)
+                    .show(this.getModularUI());
+            return false;
+        }
         try {
+            // a folder only the packs hold is not on disk yet
+            var parent = file.getParentFile();
+            if (parent != null) parent.mkdirs();
             currentProject.getProjectType().saveProjectToFile(currentProject, file);
             return true;
         } catch (Exception e) {

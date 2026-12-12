@@ -511,8 +511,11 @@ public class TreeList<NODE extends ITreeNode<?, ?>> extends UIElement {
     }
 
     protected void checkNodeChildrenValid(NODE node) {
-        if (isNodeExpanded(node) && nodeUIs.containsKey(node)) {
-            rediffChildren(node, getChildren().indexOf(nodeUIs.get(node)));
+        if (!isNodeExpanded(node)) return;
+        var row = nodeUIs.get(node);
+        // finding the row scans every row, so it waits until there is something to rebuild
+        if (row != null && !node.getChildren().equals(displayedChildren.getOrDefault(node, Collections.emptyList()))) {
+            rediffChildren(node, getChildren().indexOf(row));
         }
     }
 

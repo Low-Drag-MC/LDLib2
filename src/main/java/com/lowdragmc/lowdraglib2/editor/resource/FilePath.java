@@ -1,6 +1,7 @@
 package com.lowdragmc.lowdraglib2.editor.resource;
 
 import com.lowdragmc.lowdraglib2.Platform;
+import com.lowdragmc.lowdraglib2.utils.AssetMounts;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import net.minecraft.resources.Identifier;
@@ -36,10 +37,15 @@ public final class FilePath implements IResourcePath {
      * <p>Examples (all → {@code ./ldlib2/assets/ldlib2/resources/global/x.nbt}):
      * {@code C:/.../run/ldlib2/assets/ldlib2/resources/global/x.nbt}, {@code ./ldlib2/assets/...},
      * a legacy absolute save from another machine.
+     * <p>
+     * A file inside a mounted namespace's folder ({@link AssetMounts}) is spelled as part of that namespace,
+     * {@code ./ldlib2/assets/<namespace>/...}, wherever the folder is.
      */
     public static String toGameRelative(String rawPath) {
         var normalized = normalizePath(rawPath);
         if (normalized == null) return null;
+        var mounted = AssetMounts.toAssetPath(normalized);
+        if (mounted != null) return mounted;
         // already canonical. resolving it again would go through the process CWD, which is not
         // guaranteed to be the game dir, so keep it as is.
         if (normalized.startsWith("./")) return normalized;
@@ -62,10 +68,13 @@ public final class FilePath implements IResourcePath {
 
     /**
      * Resolve a (possibly game-relative {@code ./...}) path to an ABSOLUTE file for I/O, so access
-     * works regardless of the process working directory.
+     * works regardless of the process working directory. A path into a mounted namespace resolves
+     * to the mount's folder ({@link AssetMounts}).
      */
     public static File resolveFile(String path) {
         if (path != null && path.startsWith("./")) {
+            var mounted = AssetMounts.resolve(path);
+            if (mounted != null) return mounted;
             try {
                 return Platform.getGamePath().resolve(path.substring(2)).toFile();
             } catch (Exception ignored) {

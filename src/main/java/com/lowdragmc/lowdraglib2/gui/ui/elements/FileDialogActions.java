@@ -4,6 +4,8 @@ import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog.FileFeature;
 import com.lowdragmc.lowdraglib2.gui.util.FileNode;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
+import com.lowdragmc.lowdraglib2.utils.AssetMounts;
 import net.minecraft.network.chat.Component;
 import org.joml.Vector2f;
 
@@ -12,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.InvalidPathException;
 import org.jetbrains.annotations.Nullable;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
@@ -43,12 +46,13 @@ final class FileDialogActions {
 
         var menuBuilder = TreeBuilder.Menu.start();
         // a new folder goes into the hovered directory, or next to the hovered file
-        var parentDir = file.isDirectory() ? file : file.getParentFile();
-        if (FileFeature.has(features, FileFeature.NEW_FOLDER) && parentDir != null && parentDir.isDirectory()) {
+        var parentDir = target.isDirectory() ? file : file.getParentFile();
+        if (FileFeature.has(features, FileFeature.NEW_FOLDER) && parentDir != null && AssetFiles.isDirectory(parentDir)) {
             menuBuilder.leaf(Icons.FOLDER, "ldlib.gui.file_dialog.new_folder", () -> newFolder(dialog, parentDir));
         }
-        // the root is the dialog's own directory, renaming or deleting it would pull the rug out
-        if (!root.equals(target)) {
+        // the dialog's own folders stay; so does what the packs hold, and a folder holding a mount
+        if (!root.equals(target) && !(root.holdsFolders() && root.getChildren().contains(target))
+                && !AssetFiles.holdsPacked(file) && !AssetMounts.holdsMount(file)) {
             if (FileFeature.has(features, FileFeature.RENAME)) {
                 menuBuilder.leaf(Icons.EDIT_FILE, "ldlib.gui.file_dialog.rename", () -> rename(dialog, file));
             }
@@ -73,8 +77,8 @@ final class FileDialogActions {
     /** The selected directory, or the selected file's, falling back to the root. */
     static File openTargetDir(TreeList<FileNode> treeList, File root) {
         var selected = treeList.getSelected().stream().findFirst().map(FileNode::getKey).orElse(null);
-        var dir = selected == null ? null : selected.isDirectory() ? selected : selected.getParentFile();
-        if (dir != null && dir.isDirectory()) {
+        var dir = selected == null ? null : AssetFiles.isDirectory(selected) ? selected : selected.getParentFile();
+        if (dir != null && AssetFiles.isDirectory(dir)) {
             return dir;
         }
         return root.isDirectory() ? root : root.getParentFile();
@@ -87,6 +91,13 @@ final class FileDialogActions {
     static @Nullable File typedTarget(String text, boolean isSelector, File workingDir, File openDir) {
         if (text.isBlank()) return openDir;
         return resolveTypedPath(text, isSelector ? workingDir : openDir);
+    }
+
+    static boolean isWithinAny(List<File> roots, File file) {
+        for (var root : roots) {
+            if (isWithin(root, file)) return true;
+        }
+        return false;
     }
 
     /** Compared as strings: the confirm button passes raw text, and {@code toPath()} throws on names like {@code a?b}. */
@@ -113,15 +124,16 @@ final class FileDialogActions {
 
     static @Nullable File navigationDirectory(@Nullable File target, boolean allowNewFile) {
         if (target == null) return null;
-        if (target.isDirectory()) return target;
+        if (AssetFiles.isDirectory(target)) return target;
         var parent = target.getParentFile();
-        return (target.isFile() || allowNewFile) && parent != null && parent.isDirectory() ? parent : null;
+        return (AssetFiles.isFile(target) || allowNewFile) && parent != null && AssetFiles.isDirectory(parent)
+                ? parent : null;
     }
 
     private static void newFolder(Dialog dialog, File parentDir) {
         promptName(dialog, "ldlib.gui.file_dialog.new_folder", "", name -> {
             var folder = new File(parentDir, name);
-            if (folder.exists()) {
+            if (AssetFiles.exists(folder)) {
                 showError(dialog, "ldlib.gui.file_dialog.name_exists");
             } else if (!folder.mkdirs()) {
                 showError(dialog, "ldlib.gui.file_dialog.failed");
@@ -133,7 +145,7 @@ final class FileDialogActions {
         promptName(dialog, "ldlib.gui.file_dialog.rename", file.getName(), name -> {
             var renamed = new File(file.getParentFile(), name);
             if (renamed.equals(file)) return;
-            if (renamed.exists()) {
+            if (AssetFiles.exists(renamed)) {
                 showError(dialog, "ldlib.gui.file_dialog.name_exists");
             } else if (!file.renameTo(renamed)) {
                 showError(dialog, "ldlib.gui.file_dialog.failed");

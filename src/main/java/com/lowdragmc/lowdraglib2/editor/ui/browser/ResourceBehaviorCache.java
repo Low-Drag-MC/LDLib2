@@ -12,6 +12,7 @@ import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -131,7 +132,7 @@ public class ResourceBehaviorCache {
      */
     @Nullable
     public Resource<?> resourceOf(@Nullable File file) {
-        if (file == null || file.isDirectory()) return null;
+        if (file == null || AssetFiles.isDirectory(file)) return null;
         return resourceOfName(file);
     }
 

@@ -62,6 +62,7 @@ public class GUIContext implements IGUIContext {
     public float localMouseX, localMouseY;
     private final Deque<VisualLayerFrame> visualLayers = new ArrayDeque<>();
     private final List<PostCall> postRenderingCalls = new ArrayList<>();
+    private static final Object NO_SCISSOR = new Object();
 
     private record PostCall(Consumer<GUIContext> call, Matrix3x2f pose) {}
 
@@ -190,6 +191,25 @@ public class GUIContext implements IGUIContext {
 
     public @Nullable ScreenRectangle peekScissor() {
         return graphics.peekScissorStack();
+    }
+
+    @Override
+    public ScissorPlacement placeInScissor(float minX, float minY, float maxX, float maxY) {
+        var peek = peekScissor();
+        if (peek == null) return ScissorPlacement.INSIDE;
+        // the edges isInsideScissor rounds a box to
+        if (Mth.floor(minX) >= peek.right() || Mth.ceil(maxX) <= peek.left()
+                || Mth.floor(minY) >= peek.bottom() || Mth.ceil(maxY) <= peek.top()) {
+            return ScissorPlacement.OUTSIDE;
+        }
+        return minX > peek.left() && maxX < peek.right() && minY > peek.top() && maxY < peek.bottom()
+                ? ScissorPlacement.INSIDE : ScissorPlacement.PARTLY;
+    }
+
+    @Override
+    public Object scissorIdentity() {
+        var peek = peekScissor();
+        return peek == null ? NO_SCISSOR : peek;
     }
 
     public void disableScissor() {
