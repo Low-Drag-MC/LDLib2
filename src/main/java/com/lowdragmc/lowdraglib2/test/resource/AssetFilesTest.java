@@ -67,9 +67,10 @@ public class AssetFilesTest {
         PackAssets.registerSuffix(SUFFIX);
         var folder = examples();
         var file = new File(folder, "button.ui.nbt");
+        // checked before the try: its cleanup deletes the file, and one already there is someone's own
+        helper.assertFalse(file.exists(), "The game folder holds " + file + ", the mod's cannot be tested");
         var made = missingFolders(folder);
         try {
-            helper.assertFalse(file.exists(), "The game folder holds " + file + ", the mod's cannot be tested");
             var shipped = AssetFiles.readNbt(file);
             helper.assertTrue(shipped != null, "The mod's file is not read");
 
