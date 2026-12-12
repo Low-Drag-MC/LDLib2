@@ -12,6 +12,8 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.SearchComponent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.UIElementProvider;
+import com.lowdragmc.lowdraglib2.utils.AssetMounts;
+import com.lowdragmc.lowdraglib2.utils.PackAssets;
 import com.lowdragmc.lowdraglib2.utils.search.IResultHandler;
 import lombok.Getter;
 import net.minecraft.nbt.CompoundTag;
@@ -69,6 +71,8 @@ public class ResourceInstance<T> implements ValueIOSerializable {
 
     public ResourceInstance(Resource<T> resource) {
         this.resource = resource;
+        // a mod's jar holding one of these is a mod with assets: its namespace is listed with the packed files
+        PackAssets.registerSuffix(resource.getFileExtension());
         this.displayMode = resource.getDefaultDisplayMode();
         this.uiWidth = resource.getDefaultUIWidth();
         this.loadResource();
@@ -89,6 +93,21 @@ public class ResourceInstance<T> implements ValueIOSerializable {
 
     protected void buildBuiltin() {
         this.resource.buildBuiltin(this);
+        // the mods' folders, offered as the global folder is, and never saved in the meta file: those a dev run's
+        // source folders hold, then those the mods' jars hold, each read through its namespace's layers
+        var suffix = resource.getFileExtension();
+        for (var folder : AssetMounts.foldersHolding(suffix)) {
+            var provider = new FileResourceProvider<>(this, folder.directory());
+            provider.setName(folder.name());
+            addBuiltinProvider(provider);
+        }
+        for (var place : PackAssets.foldersHolding(suffix)) {
+            var namespace = new File(LDLib2.getAssetsDir(), place.namespace());
+            var provider = new FileResourceProvider<>(this,
+                    place.path().isEmpty() ? namespace : new File(namespace, place.path()));
+            provider.setName(place.path().isEmpty() ? place.namespace() : place.namespace() + "/" + place.path());
+            addBuiltinProvider(provider);
+        }
     }
 
     protected void saveResource() {
@@ -658,7 +677,7 @@ public class ResourceInstance<T> implements ValueIOSerializable {
                     var list = customProviders.getListOrEmpty(type.getTypeName());
                     for (var tag : list) {
                         var rp = type.fromNbt(this, (CompoundTag) tag);
-                        if (rp != null) {
+                        if (rp != null && !isBuiltinFolder(rp)) {
                             synchronized (this) {
                                 this.customProviders = withProvider(this.customProviders, rp);
                             }
@@ -668,5 +687,23 @@ public class ResourceInstance<T> implements ValueIOSerializable {
             }
         }
 
+    }
+
+    /**
+     * Whether a builtin provider reads the folder {@code provider} does already: a mod's folder added by hand while it
+     * held nothing of this type, and given a provider of its own since. Restored, it would list every file twice.
+     */
+    private boolean isBuiltinFolder(IResourceProvider<T> provider) {
+        if (!(provider instanceof FileResourceProvider<T> files)) return false;
+        var folder = files.resourceLocation.toPath().toAbsolutePath().normalize();
+        for (var providers : builtinProviders.values()) {
+            for (var builtin : providers) {
+                if (builtin instanceof FileResourceProvider<?> other
+                        && other.resourceLocation.toPath().toAbsolutePath().normalize().equals(folder)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }

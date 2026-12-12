@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.syncdata.ISubscription;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
 import net.minecraft.network.chat.Component;
 
 import org.jetbrains.annotations.Nullable;
@@ -134,7 +135,7 @@ public class FileMenu extends MenuTab {
                 .filter(candidate -> name.endsWith(candidate.getSuffix()))
                 .findFirst()
                 .orElse(null);
-        return type != null && file.isFile() ? type : null;
+        return type != null && AssetFiles.isFile(file) ? type : null;
     }
 
     /**

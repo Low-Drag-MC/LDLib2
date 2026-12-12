@@ -61,6 +61,7 @@ public class GUIContext implements IGUIContext {
     public float localMouseX, localMouseY;
     private final Deque<VisualLayerFrame> visualLayers = new ArrayDeque<>();
     private final List<PostCall> postRenderingCalls = new ArrayList<>();
+    private static final Object NO_SCISSOR = new Object();
 
     private record PostCall(Consumer<GUIContext> call, Matrix3x2f pose) {}
 
@@ -106,7 +107,10 @@ public class GUIContext implements IGUIContext {
 
     @Override
     public boolean isInsideScissor(float minX, float minY, float width, float height) {
-        var peek = peekScissor();
+        return isInside(peekScissor(), minX, minY, width, height);
+    }
+
+    static boolean isInside(@Nullable ScreenRectangle scissor, float minX, float minY, float width, float height) {
         // The extent is ceil'd from the *edges*, not from the width. Flooring the origin and then
         // ceiling the width independently gives a right edge of floor(minX) + ceil(width), which is
         // up to a pixel short of minX + width — and `intersects` is strict, so an element whose only
@@ -114,7 +118,7 @@ public class GUIContext implements IGUIContext {
         // subtree. Erring outwards is the safe direction for a visibility test.
         var left = Mth.floor(minX);
         var top = Mth.floor(minY);
-        return peek == null || peek.intersects(new ScreenRectangle(
+        return scissor == null || scissor.intersects(new ScreenRectangle(
                 left,
                 top,
                 Mth.ceil(minX + width) - left,
@@ -189,6 +193,28 @@ public class GUIContext implements IGUIContext {
 
     public @Nullable ScreenRectangle peekScissor() {
         return graphics.peekScissorStack();
+    }
+
+    @Override
+    public ScissorPlacement placeInScissor(float minX, float minY, float maxX, float maxY) {
+        return place(peekScissor(), minX, minY, maxX, maxY);
+    }
+
+    static ScissorPlacement place(@Nullable ScreenRectangle scissor, float minX, float minY, float maxX, float maxY) {
+        if (scissor == null) return ScissorPlacement.INSIDE;
+        // the edges isInside rounds a box to
+        if (Mth.floor(minX) >= scissor.right() || Mth.ceil(maxX) <= scissor.left()
+                || Mth.floor(minY) >= scissor.bottom() || Mth.ceil(maxY) <= scissor.top()) {
+            return ScissorPlacement.OUTSIDE;
+        }
+        return minX > scissor.left() && maxX < scissor.right() && minY > scissor.top() && maxY < scissor.bottom()
+                ? ScissorPlacement.INSIDE : ScissorPlacement.PARTLY;
+    }
+
+    @Override
+    public Object scissorIdentity() {
+        var peek = peekScissor();
+        return peek == null ? NO_SCISSOR : peek;
     }
 
     public void disableScissor() {

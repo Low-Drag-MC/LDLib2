@@ -53,7 +53,7 @@ class AssetSearchTest {
         Files.writeString(root.resolve("items/stone_sword.graph.nbt"), "");
         Files.writeString(root.resolve("items/dirt.texture.nbt"), "");
 
-        var search = AssetSearch.runNow(root.toFile(), "Stone", EXTENSIONS, 100);
+        var search = AssetSearch.runNow(List.of(root.toFile()), "Stone", EXTENSIONS, 100);
 
         assertTrue(search.isFinished());
         assertFalse(search.isTruncated());
@@ -63,11 +63,42 @@ class AssetSearchTest {
     }
 
     @Test
+    void walksEveryRootButNoneOfThem() throws IOException {
+        var game = tempDir.resolve("match_game");
+        var mounted = tempDir.resolve("match_mounted");
+        Files.createDirectories(game);
+        Files.createDirectories(mounted.resolve("match_inner"));
+        Files.writeString(game.resolve("a_match.texture.nbt"), "");
+        Files.writeString(mounted.resolve("match_inner/b_match.texture.nbt"), "");
+
+        var search = AssetSearch.runNow(List.of(game.toFile(), mounted.toFile()), "match", EXTENSIONS, 100);
+
+        assertEquals(Set.of("a_match.texture.nbt", "match_inner", "b_match.texture.nbt"), names(drain(search)));
+    }
+
+    @Test
+    void theLimitStopsTheLaterRootsToo() throws IOException {
+        var first = tempDir.resolve("first");
+        var second = tempDir.resolve("second");
+        Files.createDirectories(first);
+        Files.createDirectories(second);
+        for (var i = 0; i < 5; i++) {
+            Files.writeString(first.resolve("match_" + i + ".txt"), "");
+        }
+        Files.writeString(second.resolve("match_late.txt"), "");
+
+        var search = AssetSearch.runNow(List.of(first.toFile(), second.toFile()), "match", EXTENSIONS, 5);
+
+        assertTrue(search.isTruncated());
+        assertFalse(names(drain(search)).contains("match_late.txt"));
+    }
+
+    @Test
     void hitsCarryTheAttributesOfTheWalk() throws IOException {
         Files.createDirectories(tempDir.resolve("folder_a"));
         Files.writeString(tempDir.resolve("file_a.txt"), "12345");
 
-        var hits = drain(AssetSearch.runNow(tempDir.toFile(), "_a", EXTENSIONS, 100));
+        var hits = drain(AssetSearch.runNow(List.of(tempDir.toFile()), "_a", EXTENSIONS, 100));
 
         var folder = hits.stream().filter(hit -> hit.file().getName().equals("folder_a")).findFirst().orElseThrow();
         var file = hits.stream().filter(hit -> hit.file().getName().equals("file_a.txt")).findFirst().orElseThrow();
@@ -83,7 +114,7 @@ class AssetSearchTest {
             Files.writeString(tempDir.resolve("match_" + i + ".txt"), "");
         }
 
-        var search = AssetSearch.runNow(tempDir.toFile(), "match", EXTENSIONS, 5);
+        var search = AssetSearch.runNow(List.of(tempDir.toFile()), "match", EXTENSIONS, 5);
 
         assertTrue(search.isFinished());
         assertTrue(search.isTruncated());
@@ -96,7 +127,7 @@ class AssetSearchTest {
         Files.writeString(tempDir.resolve("a/b/c/deep_match.txt"), "");
         Files.writeString(tempDir.resolve("a/shallow_match.txt"), "");
 
-        var search = AssetSearch.start(tempDir.toFile(), "match", EXTENSIONS, 100);
+        var search = AssetSearch.start(List.of(tempDir.toFile()), "match", EXTENSIONS, 100);
         awaitFinished(search);
 
         assertEquals(Set.of("deep_match.txt", "shallow_match.txt"), names(drain(search)));
@@ -108,7 +139,7 @@ class AssetSearchTest {
             Files.createDirectories(tempDir.resolve("dir_" + i + "/inner"));
         }
 
-        var search = AssetSearch.start(tempDir.toFile(), "dir", EXTENSIONS, 1000);
+        var search = AssetSearch.start(List.of(tempDir.toFile()), "dir", EXTENSIONS, 1000);
         search.cancel();
         awaitFinished(search);
 

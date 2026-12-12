@@ -6,9 +6,9 @@ import com.lowdragmc.lowdraglib2.editor.ui.Editor;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
-import lombok.AllArgsConstructor;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
+import com.lowdragmc.lowdraglib2.utils.PackAssets;
 import lombok.Getter;
-import com.lowdragmc.lowdraglib2.utils.FileUtility;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.level.storage.TagValueInput;
@@ -19,7 +19,6 @@ import java.io.File;
 import java.util.function.Supplier;
 
 @Getter
-@AllArgsConstructor
 public class ProjectType {
     /**
      * The icon of this project type, as it is shown in the file menu and in the asset browser.
@@ -46,6 +45,15 @@ public class ProjectType {
      */
     public ProjectType(String name, String suffix, Supplier<IProject> projectCreator) {
         this(null, name, suffix, projectCreator);
+    }
+
+    public ProjectType(@Nullable IGuiTexture icon, String name, String suffix, Supplier<IProject> projectCreator) {
+        this.icon = icon;
+        this.name = name;
+        this.suffix = suffix;
+        this.projectCreator = projectCreator;
+        // a mod's jar holding one of these is a mod with assets: its namespace is listed with the packed files
+        PackAssets.registerSuffix(suffix);
     }
 
     public static ProjectType of(IGuiTexture icon, String name, String suffix, Supplier<IProject> projectCreator) {
@@ -135,7 +143,7 @@ public class ProjectType {
         var savePath = getRootSavePath(project, projectRoot);
         var defaultFile = new File(savePath, "new" + suffix);
         var index = 1;
-        while (defaultFile.exists()) {
+        while (AssetFiles.exists(defaultFile)) {
             defaultFile = new File(savePath, "new_" + index++ + suffix);
         }
         return defaultFile;
@@ -152,7 +160,7 @@ public class ProjectType {
      * @throws Exception If any error occurs during file reading, data deserialization, or object creation.
      */
     public IProject loadProjectFromFile(File file) throws Exception {
-        var data = FileUtility.readNbt(file.toPath());
+        var data = AssetFiles.readNbt(file);
         var project = getProjectCreator().get();
         if (data != null) {
             try (var reporter = new ProblemReporter.ScopedCollector(LDLib2.LOGGER)) {
@@ -216,7 +224,7 @@ public class ProjectType {
      * @throws Exception If an error occurs while serializing the project or reading the file.
      */
     public boolean isProjectDirty(IProject project, File file) throws Exception {
-        var fileData = FileUtility.readNbt(file.toPath());
+        var fileData = AssetFiles.readNbt(file);
         if (fileData == null) return true;
         try (var reporter = new ProblemReporter.ScopedCollector(LDLib2.LOGGER)) {
             var output = TagValueOutput.createWithContext(reporter, Platform.getFrozenRegistry());

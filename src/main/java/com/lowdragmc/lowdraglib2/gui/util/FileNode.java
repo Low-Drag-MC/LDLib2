@@ -1,6 +1,6 @@
 package com.lowdragmc.lowdraglib2.gui.util;
 
-import com.lowdragmc.lowdraglib2.utils.FileUtility;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
 import lombok.Getter;
 import org.jetbrains.annotations.Nullable;
 
@@ -52,15 +52,38 @@ public class FileNode implements ITreeNode<File, Void> {
     private Boolean directory;
     @Nullable
     private Boolean regularFile;
+    @Nullable
+    private Boolean packed;
 
     // Cached listing, valid while the directory's stamp holds and the entry has not aged out.
     @Nullable
     private List<FileNode> childrenCache;
     private long cacheStamp;
     private long cacheTime;
+    /** Listed instead of the directory's entries, see {@link #ofFolders}. */
+    @Nullable
+    private List<File> folders;
 
     public FileNode(File dir){
         this(null, 0, dir);
+    }
+
+    /**
+     * A node whose children are the given folders rather than what is in a directory: the hidden top of a tree that
+     * shows several folders side by side ({@code TreeList#setFlattenRoot}). {@code key} only names it. The folders are
+     * listed once: one gone later keeps its row.
+     */
+    public static FileNode ofFolders(File key, List<File> folders) {
+        var node = new FileNode(key);
+        node.folders = List.copyOf(folders);
+        node.directory = true;
+        node.regularFile = false;
+        return node;
+    }
+
+    /** Whether this is an {@link #ofFolders} node, whose children are given rather than a directory's entries. */
+    public boolean holdsFolders() {
+        return folders != null;
     }
 
     private FileNode(@Nullable FileNode parent, int dimension, File key) {
@@ -96,7 +119,7 @@ public class FileNode implements ITreeNode<File, Void> {
      */
     public boolean isDirectory() {
         if (directory == null) {
-            directory = key.isDirectory();
+            directory = AssetFiles.isDirectory(key);
         }
         return directory;
     }
@@ -110,9 +133,17 @@ public class FileNode implements ITreeNode<File, Void> {
      */
     public boolean isFile() {
         if (regularFile == null) {
-            regularFile = key.isFile();
+            regularFile = AssetFiles.isFile(key);
         }
         return regularFile;
+    }
+
+    /** {@link AssetFiles#isPacked}: read-only. */
+    public boolean isPacked() {
+        if (packed == null) {
+            packed = AssetFiles.isPacked(key);
+        }
+        return packed;
     }
 
     /**
@@ -130,6 +161,9 @@ public class FileNode implements ITreeNode<File, Void> {
     @Nonnull
     public List<FileNode> getChildren() {
         var cached = childrenCache;
+        if (folders != null) {
+            return cached != null ? cached : listFolders();
+        }
         if (cached != null && !isCacheStale()) {
             return cached;
         }
@@ -137,10 +171,11 @@ public class FileNode implements ITreeNode<File, Void> {
         // so the next poll re-reads rather than trusting a half-old snapshot
         var stamp = key.lastModified();
         var children = new ArrayList<FileNode>();
-        for (var entry : FileUtility.listDirectory(key)) {
+        for (var entry : AssetFiles.list(key)) {
             var node = new FileNode(this, dimension + 1, entry.file());
             node.directory = entry.directory();
             node.regularFile = entry.regularFile();
+            node.packed = entry.packed();
             node.valid = valid;
             if (valid != null && !valid.test(node)) continue;
             children.add(node);
@@ -151,6 +186,18 @@ public class FileNode implements ITreeNode<File, Void> {
         childrenCache = Collections.unmodifiableList(children);
         cacheStamp = stamp;
         cacheTime = System.nanoTime();
+        return childrenCache;
+    }
+
+    private List<FileNode> listFolders() {
+        var children = new ArrayList<FileNode>();
+        for (var folder : Objects.requireNonNull(folders)) {
+            var node = new FileNode(this, dimension + 1, folder);
+            node.valid = valid;
+            if (valid != null && !valid.test(node)) continue;
+            children.add(node);
+        }
+        childrenCache = Collections.unmodifiableList(children);
         return childrenCache;
     }
 

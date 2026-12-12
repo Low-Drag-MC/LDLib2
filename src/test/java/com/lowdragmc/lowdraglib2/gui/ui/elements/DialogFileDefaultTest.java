@@ -8,10 +8,13 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DialogFileDefaultTest {
     @TempDir
@@ -67,5 +70,35 @@ class DialogFileDefaultTest {
         assertNotNull(selected);
         assertEquals(folder.getCanonicalFile(), selected.getKey().getCanonicalFile());
         assertEquals("", selection.text());
+    }
+
+    /** Several folders side by side: a default in any of them is found under its own, and none outside them. */
+    @Test
+    void aDefaultIsFoundInWhicheverFolderHoldsIt() throws IOException {
+        var first = Files.createDirectories(tempDir.resolve("first")).toFile();
+        var second = Files.createDirectories(tempDir.resolve("elsewhere/second")).toFile();
+        var inner = Files.createDirectories(tempDir.resolve("elsewhere/second/inner")).toFile();
+        var outside = Files.createDirectories(tempDir.resolve("elsewhere/outside")).toFile();
+        var root = FileNode.ofFolders(first, List.of(first, second));
+
+        var selection = FileDialogDefaults.resolve(root, false, new File(inner, "new-file.json"));
+
+        var selected = selection.selectedNode();
+        assertNotNull(selected);
+        assertEquals(inner.getCanonicalFile(), selected.getKey().getCanonicalFile());
+        assertEquals(2, selected.getDimension(), "under the second folder's row, not the hidden top");
+        assertEquals("new-file.json", selection.text());
+        assertNull(FileDialogDefaults.resolve(root, false, outside).selectedNode());
+    }
+
+    @Test
+    void aPathIsInsideWhenAnyFolderHoldsIt() {
+        var first = tempDir.resolve("first").toFile();
+        var second = tempDir.resolve("elsewhere/second").toFile();
+
+        assertTrue(FileDialogActions.isWithinAny(List.of(first, second), new File(second, "a/b.json")));
+        assertTrue(FileDialogActions.isWithinAny(List.of(first, second), new File(first, "c.json")));
+        assertFalse(FileDialogActions.isWithinAny(
+                List.of(first, second), tempDir.resolve("elsewhere/secondary/d.json").toFile()));
     }
 }

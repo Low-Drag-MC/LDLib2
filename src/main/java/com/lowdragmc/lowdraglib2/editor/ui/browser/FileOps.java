@@ -3,6 +3,7 @@ package com.lowdragmc.lowdraglib2.editor.ui.browser;
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
 import net.minecraft.network.chat.Component;
 
 import org.jetbrains.annotations.Nullable;
@@ -53,18 +54,19 @@ public final class FileOps {
     }
 
     /**
-     * A non-existing file in {@code directory} based on {@code name}, appending " (1)", " (2)", ...
-     * before the extension until the name is free.
+     * A file in {@code directory} based on {@code name} that no layer holds ({@link AssetFiles#exists}), appending
+     * " (1)", " (2)", ... before the extension until the name is free: a copy never lies over a pack's file by
+     * accident, that is what {@link #override} is for.
      */
     public static File uniqueTarget(File directory, String name) {
         var target = new File(directory, name);
-        if (!target.exists()) return target;
+        if (!AssetFiles.exists(target)) return target;
         // split on the FIRST dot so compound resource extensions (".texture.nbt") stay intact
         var dot = name.indexOf('.');
         var base = dot == -1 ? name : name.substring(0, dot);
         var extension = dot == -1 ? "" : name.substring(dot);
         var count = 1;
-        while (target.exists()) {
+        while (AssetFiles.exists(target)) {
             target = new File(directory, base + " (" + count + ")" + extension);
             count++;
         }
@@ -72,34 +74,52 @@ public final class FileOps {
     }
 
     /**
-     * Copies a file, or a directory with everything in it, into {@code destDir}.
+     * Copies a file, or a directory with everything in it, into {@code destDir}. What only the packs hold is copied
+     * out of them ({@link AssetFiles}).
      *
      * @return where the copy actually landed — the name is uniquified when it is already taken — or
      *         null if the copy was rejected or failed.
      */
     @Nullable
     public static File copyInto(File src, File destDir) {
-        if (!src.exists() || !destDir.isDirectory()) return null;
+        if (!AssetFiles.exists(src) || !AssetFiles.isDirectory(destDir)) return null;
         if (isDescendant(destDir, src)) return null;
         var target = uniqueTarget(destDir, src.getName());
         return copyTo(src, target) ? target : null;
     }
 
+    /**
+     * Saves a file only the packs hold ({@link AssetFiles#isPacked}) at its own path in its folder: the copy is read
+     * instead of the packs' and can be changed. Deleting it brings theirs back.
+     */
+    public static void override(UIElement owner, File packed, Runnable onDone) {
+        if (!AssetFiles.isPacked(packed) || !AssetFiles.isFile(packed)) return;
+        if (copyTo(packed, packed)) {
+            onDone.run();
+        } else {
+            showError(owner, "ldlib.gui.file_dialog.failed");
+        }
+    }
+
     private static boolean copyTo(File src, File target) {
         try {
-            if (src.isDirectory()) {
+            if (AssetFiles.isDirectory(src)) {
                 if (!target.mkdirs()) return false;
-                var children = src.listFiles();
-                if (children != null) {
-                    for (var child : children) {
-                        if (!copyTo(child, new File(target, child.getName()))) return false;
-                    }
+                for (var child : AssetFiles.list(src)) {
+                    var file = child.file();
+                    if (!copyTo(file, new File(target, file.getName()))) return false;
                 }
                 return true;
             }
             var parent = target.getParentFile();
             if (parent != null && !parent.exists() && !parent.mkdirs()) return false;
-            Files.copy(src.toPath(), target.toPath(), StandardCopyOption.COPY_ATTRIBUTES);
+            if (src.isFile()) {
+                Files.copy(src.toPath(), target.toPath(), StandardCopyOption.COPY_ATTRIBUTES);
+            } else {
+                try (var in = AssetFiles.open(src)) {
+                    Files.copy(in, target.toPath());
+                }
+            }
             return true;
         } catch (IOException e) {
             LDLib2.LOGGER.error("Failed to copy {} to {}: ", src, target, e);
@@ -116,10 +136,12 @@ public final class FileOps {
      */
     @Nullable
     public static File moveInto(File src, File destDir) {
-        if (!src.exists() || !destDir.isDirectory()) return null;
+        if (!src.exists() || !AssetFiles.isDirectory(destDir)) return null;
         if (src.equals(destDir) || isDescendant(destDir, src)) return null;
         if (destDir.equals(src.getParentFile())) return null;
         var target = uniqueTarget(destDir, src.getName());
+        // a folder only the packs hold is made where it would be first
+        if (!destDir.exists()) destDir.mkdirs();
         if (src.renameTo(target)) return target;
         // across file system boundaries renameTo fails, fall back to copy + delete
         if (copyTo(src, target)) {
@@ -145,7 +167,7 @@ public final class FileOps {
     public static void promptNewFolder(UIElement owner, File parentDir, Runnable onDone) {
         promptName(owner, "ldlib.gui.file_dialog.new_folder", "", name -> {
             var folder = new File(parentDir, name);
-            if (folder.exists()) {
+            if (AssetFiles.exists(folder)) {
                 showError(owner, "ldlib.gui.file_dialog.name_exists");
             } else if (!folder.mkdirs()) {
                 showError(owner, "ldlib.gui.file_dialog.failed");
@@ -159,7 +181,7 @@ public final class FileOps {
         promptName(owner, "ldlib.gui.file_dialog.rename", file.getName(), name -> {
             var renamed = new File(file.getParentFile(), name);
             if (renamed.equals(file)) return;
-            if (renamed.exists()) {
+            if (AssetFiles.exists(renamed)) {
                 showError(owner, "ldlib.gui.file_dialog.name_exists");
             } else if (!file.renameTo(renamed)) {
                 showError(owner, "ldlib.gui.file_dialog.failed");

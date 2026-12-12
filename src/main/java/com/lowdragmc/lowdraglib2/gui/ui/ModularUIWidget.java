@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEventDispatcher;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.UIRenderProfiler;
 import com.lowdragmc.lowdraglib2.gui.util.DrawerHelperClient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Util;
@@ -508,6 +509,15 @@ public final class ModularUIWidget implements GuiEventListener, NarratableEntry,
         modularUI.calculateStyleAndLayout();
         ModularUIClientAccess.cleanTooltip(modularUI);
 
+        UIRenderProfiler.beginUIFrame();
+        try {
+            extractFrame(guiGraphics, mouseX, mouseY, partialTick);
+        } finally {
+            UIRenderProfiler.endUIFrame();
+        }
+    }
+
+    private void extractFrame(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
         modularUI.lastDrawPose = new Matrix3x2f(guiGraphics.pose());
         var context = GUIContext.of(guiGraphics, mouseX, mouseY, partialTick);
         modularUI.refreshHoveredElement(context.localMouseX, context.localMouseY);

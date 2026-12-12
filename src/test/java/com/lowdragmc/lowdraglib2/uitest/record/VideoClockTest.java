@@ -13,7 +13,32 @@ class VideoClockTest {
 
     @AfterEach
     void stopStepping() {
+        VideoClock.thaw();
         VideoClock.endStepping();
+    }
+
+    @Test
+    void aFrozenClockStandsStillUntilThawed() throws InterruptedException {
+        VideoClock.freeze();
+        long frozen = Util.getNanos();
+        Thread.sleep(20);
+        assertEquals(frozen, Util.getNanos());
+        VideoClock.freeze();
+        assertEquals(frozen, Util.getNanos(), "a second freeze keeps the first instant");
+        VideoClock.thaw();
+        Thread.sleep(5);
+        assertTrue(Util.getNanos() > frozen);
+    }
+
+    @Test
+    void aFrozenClockHoldsThroughATakesFrames() {
+        VideoClock.beginStepping(60);
+        long start = Util.getNanos();
+        VideoClock.freeze();
+        for (int i = 0; i < 3; i++) VideoClock.advanceFrame();
+        assertEquals(start, Util.getNanos());
+        VideoClock.thaw();
+        assertEquals(3 * 1_000_000_000L / 60, Util.getNanos() - start, "thawed, the take's frames count again");
     }
 
     @Test

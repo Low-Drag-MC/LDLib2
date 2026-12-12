@@ -9,6 +9,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.joml.Matrix3x2f;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -79,6 +81,44 @@ class UIElementRendererRegistryTest {
         assertSame(IGuiTexture.MISSING_TEXTURE, context.lastTexture);
     }
 
+    @Test
+    void onlyARendererReplacingDrawContentsDrawsItsOwnContents() {
+        assertFalse(UIElementRendererRegistry.drawsOwnContents(ParentElement.class), "the default renderer");
+
+        UIElementRendererRegistry.register(ParentElement.class, new UIElementRenderer<ParentElement>() {
+            @Override
+            public void drawBackgroundAdditional(ParentElement element, IGUIContext context) {
+            }
+        });
+        assertFalse(UIElementRendererRegistry.drawsOwnContents(ParentElement.class), "only another hook replaced");
+
+        UIElementRendererRegistry.register(ChildElement.class, new DelegatingTrackingRenderer());
+        assertFalse(UIElementRendererRegistry.drawsOwnContents(ChildElement.class), "a delegating renderer's default");
+
+        UIElementRendererRegistry.register(ParentElement.class, new UIElementRenderer<ParentElement>() {
+            @Override
+            public void drawContents(ParentElement element, IGUIContext context) {
+            }
+        });
+        assertTrue(UIElementRendererRegistry.drawsOwnContents(ParentElement.class));
+        assertTrue(UIElementRendererRegistry.drawsOwnContents(GrandChildElement.class), "inherited from its parent's");
+        assertFalse(UIElementRendererRegistry.drawsOwnContents(ChildElement.class), "its own renderer keeps the default's");
+        assertFalse(UIElementRendererRegistry.drawsOwnContents(DelegatingContentsElement.class));
+
+        UIElementRendererRegistry.register(DelegatingContentsElement.class, new DelegatingContentsRenderer());
+        assertTrue(UIElementRendererRegistry.drawsOwnContents(DelegatingContentsElement.class), "a delegating override");
+    }
+
+    @Test
+    void theVersionMovesWithEveryChangeOfRenderers() {
+        var start = UIElementRendererRegistry.version();
+        UIElementRendererRegistry.register(ParentElement.class, new TrackingRenderer());
+        var registered = UIElementRendererRegistry.version();
+        assertNotEquals(start, registered);
+        UIElementRendererRegistry.clear();
+        assertNotEquals(registered, UIElementRendererRegistry.version());
+    }
+
     private static class ParentElement extends UIElement {
     }
 
@@ -124,6 +164,22 @@ class UIElementRendererRegistryTest {
         public void drawBackgroundAdditional(ChildElement element, IGUIContext context) {
             drawParentBackgroundAdditional(element, context);
             additionalCalled = true;
+        }
+    }
+
+    private static class DelegatingContentsElement extends UIElement {
+    }
+
+    private static class DelegatingContentsRenderer
+            extends DelegatingUIElementRenderer<DelegatingContentsElement, DelegatingContentsRenderer> {
+        @Override
+        public Class<DelegatingContentsElement> type() {
+            return DelegatingContentsElement.class;
+        }
+
+        @Override
+        public void drawContents(DelegatingContentsElement element, IGUIContext context) {
+            drawParentContents(element, context);
         }
     }
 
