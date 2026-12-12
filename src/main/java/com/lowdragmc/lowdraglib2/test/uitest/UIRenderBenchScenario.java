@@ -50,7 +50,7 @@ import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.FlexWrap;
-import net.minecraft.util.Util;
+import net.minecraft.client.Options;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
@@ -147,7 +147,7 @@ public class UIRenderBenchScenario implements UIScenario {
             previousVsync[0] = options.enableVsync().get();
             previousLimit[0] = options.framerateLimit().get();
             options.enableVsync().set(false);
-            options.framerateLimit().set(260);
+            options.framerateLimit().set(Options.UNLIMITED_FRAMERATE_CUTOFF);
         });
         for (var scene : scenes()) {
             s.group(scene.name(), g -> {
@@ -184,7 +184,8 @@ public class UIRenderBenchScenario implements UIScenario {
             });
         }
         s.step("write results", this::writeResults)
-                .teardown("restore the frame rate", ctx -> {
+                .teardown("stop timing and restore the frame rate", ctx -> {
+                    UIRenderProfiler.stop();
                     UISubtreeCulling.setOverride(null);
                     var options = ctx.mc().options;
                     options.enableVsync().set(previousVsync[0]);
@@ -224,9 +225,9 @@ public class UIRenderBenchScenario implements UIScenario {
                     var mode = round % 2 == 0 ? i : modes.length - 1 - i;
                     UISubtreeCulling.setOverride(modes[mode]);
                     for (int n = 0; n < TICK_SAMPLES; n++) {
-                        var start = Util.getNanos();
+                        var start = System.nanoTime();
                         mui.tick();
-                        var elapsed = Util.getNanos() - start;
+                        var elapsed = System.nanoTime() - start;
                         if (round >= 0) samples[mode][round * TICK_SAMPLES + n] = elapsed;
                     }
                 }

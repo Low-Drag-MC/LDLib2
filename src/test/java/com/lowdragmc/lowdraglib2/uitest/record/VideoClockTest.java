@@ -4,6 +4,8 @@ import net.minecraft.util.Util;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.Random;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -12,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class VideoClockTest {
 
     @AfterEach
-    void stopStepping() {
+    void letTimeRun() {
         VideoClock.thaw();
         VideoClock.endStepping();
     }
@@ -39,6 +41,26 @@ class VideoClockTest {
         assertEquals(start, Util.getNanos());
         VideoClock.thaw();
         assertEquals(3 * 1_000_000_000L / 60, Util.getNanos() - start, "thawed, the take's frames count again");
+    }
+
+    @Test
+    void timeNeverRunsBackwardsHoweverTheClockIsDriven() {
+        var random = new Random(262);
+        long last = Util.getNanos();
+        for (int i = 0; i < 10_000; i++) {
+            switch (random.nextInt(5)) {
+                case 0 -> VideoClock.freeze();
+                case 1 -> VideoClock.thaw();
+                case 2 -> {
+                    if (!VideoClock.isStepping()) VideoClock.beginStepping(1 + random.nextInt(120));
+                }
+                case 3 -> VideoClock.advanceFrame();
+                default -> VideoClock.endStepping();
+            }
+            long now = Util.getNanos();
+            assertTrue(now >= last, "ran back " + (last - now) + "ns at step " + i);
+            last = now;
+        }
     }
 
     @Test
