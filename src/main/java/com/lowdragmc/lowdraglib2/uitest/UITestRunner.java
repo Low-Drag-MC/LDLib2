@@ -27,6 +27,7 @@ import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.network.QueryProperties;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.ModLoader;
 import net.neoforged.neoforge.client.gui.LoadingErrorScreen;
@@ -416,7 +417,7 @@ public final class UITestRunner {
                 // Advance before the call: startConnecting swaps screens and pumps events.
                 phase = Phase.MP_AWAIT_JOIN;
                 ConnectScreen.startConnecting(new TitleScreen(), minecraft,
-                        new ServerAddress("127.0.0.1", gamePort),
+                        new ServerAddress("127.0.0.1", gamePort, QueryProperties.EMPTY),
                         new ServerData("LDLib2 MP Test", "127.0.0.1:" + gamePort, ServerData.Type.OTHER),
                         false, null);
             }

@@ -6,7 +6,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.wire.WireReroutePointMode
 import com.lowdragmc.lowdraglib2.test.noddegraphtoolkit.TestAddNode;
 import com.lowdragmc.lowdraglib2.test.noddegraphtoolkit.TestGraph;
 import net.minecraft.core.Holder;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.TestData;
 import net.minecraft.gametest.framework.TestEnvironmentDefinition;
@@ -467,13 +467,13 @@ public final class GraphWireReroutePointTest {
         return graph;
     }
 
-    private static CompoundTag serializeGraph(CustomGraphModelImpl graphModel, HolderLookup.Provider provider) {
+    private static CompoundTag serializeGraph(CustomGraphModelImpl graphModel, HolderGetter.Provider provider) {
         var output = TagValueOutput.createWithContext(ProblemReporter.Collector.DISCARDING, provider);
         graphModel.serialize(output);
         return output.buildResult();
     }
 
-    private static void deserializeGraph(CustomGraphModelImpl graphModel, CompoundTag tag, HolderLookup.Provider provider) {
+    private static void deserializeGraph(CustomGraphModelImpl graphModel, CompoundTag tag, HolderGetter.Provider provider) {
         graphModel.deserialize(TagValueInput.create(ProblemReporter.Collector.DISCARDING, provider, tag));
     }
 

@@ -55,7 +55,7 @@ public class CommonListeners {
     public static void onWorldUnLoad(LevelEvent.Unload event) {
         LevelAccessor world = event.getLevel();
         if (!world.isClientSide() && world instanceof ServerLevel serverLevel) {
-            AsyncThreadData.getOrCreate(serverLevel).releaseExecutorService();
+            AsyncThreadData.release(serverLevel);
         }
     }
 
@@ -74,7 +74,7 @@ public class CommonListeners {
         var levels = event.getServer().getAllLevels();
         for (var level : levels) {
             if (!level.isClientSide()) {
-                AsyncThreadData.getOrCreate(level).releaseExecutorService();
+                AsyncThreadData.release(level);
             }
         }
     }
@@ -82,7 +82,7 @@ public class CommonListeners {
     @SubscribeEvent
     public static void onRegisterCommands(RegisterCommandsEvent event) {
         var dispatcher = event.getDispatcher();
-        ServerCommands.createServerCommands().forEach(dispatcher::register);
+        ServerCommands.createServerCommands(event.getCommandSelection()).forEach(dispatcher::register);
     }
 
     // TODO move example to somewhere else

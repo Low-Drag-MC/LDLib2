@@ -3,11 +3,11 @@ package com.lowdragmc.lowdraglib2.client.font;
 import com.lowdragmc.lowdraglib2.client.LDLibClientConfig;
 import com.lowdragmc.lowdraglib2.client.shader.LDLibShaders;
 import com.mojang.blaze3d.font.GlyphInfo;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.font.GlyphRenderTypes;
 import net.minecraft.client.gui.font.TextRenderable;
 import net.minecraft.client.gui.font.glyphs.BakedGlyph;
@@ -237,7 +237,7 @@ public class LDBakedGlyph implements BakedGlyph, EffectGlyph {
         }
 
         @Override
-        public RenderPipeline guiPipeline() {
+        public GuiPipeline guiPipeline() {
             return glyph.renderTypes.guiPipeline();
         }
 
@@ -288,7 +288,7 @@ public class LDBakedGlyph implements BakedGlyph, EffectGlyph {
         }
 
         @Override
-        public RenderPipeline guiPipeline() {
+        public GuiPipeline guiPipeline() {
             return glyph.renderTypes.guiPipeline();
         }
 

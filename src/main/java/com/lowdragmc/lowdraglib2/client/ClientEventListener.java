@@ -54,10 +54,10 @@ public class ClientEventListener {
     @SubscribeEvent
     public static void onScreenRendered(ScreenEvent.Render.Post event) {
         if (Platform.isDevEnv()) {
-            LDFontStatsOverlay.INSTANCE.render(event.getGuiGraphics(), Minecraft.getInstance().getDeltaTracker());
+            LDFontStatsOverlay.INSTANCE.render(event.getGuiGraphics());
         }
         // Only draws while something is driving the cursor from inside the process; see the class doc.
-        CursorOverlay.render(event.getGuiGraphics(), event.getPartialTick());
+        CursorOverlay.render(event.getGuiGraphics());
     }
 
     @SubscribeEvent

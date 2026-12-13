@@ -3,7 +3,7 @@ package com.lowdragmc.lowdraglib2.editor.resource;
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.Platform;
 import lombok.Getter;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import com.lowdragmc.lowdraglib2.utils.AssetFiles;
 import com.lowdragmc.lowdraglib2.utils.FileUtility;
@@ -185,7 +185,7 @@ public final class DirectFileResourceProvider<T> {
     }
 
     @Nullable
-    private T deserializeNBT(CompoundTag nbt, HolderLookup.Provider provider) {
+    private T deserializeNBT(CompoundTag nbt, HolderGetter.Provider provider) {
         if (nbt.getStringOr("type", "").equals(resourceInstance.resource.getName())) {
             return resourceInstance.resource.deserializeResource(nbt.get("data"), provider);
         }

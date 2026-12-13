@@ -2,7 +2,6 @@ package com.lowdragmc.lowdraglib2.test.gametest.mp;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
 import net.minecraft.core.Holder;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.FunctionGameTestInstance;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -19,7 +18,7 @@ import java.util.function.Consumer;
 
 public final class MPGameTests {
     private static final DeferredRegister<Consumer<GameTestHelper>> TEST_FUNCTIONS =
-            DeferredRegister.create(BuiltInRegistries.TEST_FUNCTION, LDLib2.MOD_ID);
+            DeferredRegister.create(Registries.TEST_FUNCTION, LDLib2.MOD_ID);
     private static boolean initialized = false;
 
     private MPGameTests() {

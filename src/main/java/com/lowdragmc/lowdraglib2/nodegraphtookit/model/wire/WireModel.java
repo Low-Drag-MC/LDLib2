@@ -11,7 +11,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import it.unimi.dsi.fastutil.Pair;
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
@@ -235,7 +235,7 @@ public class WireModel extends GraphElementModel implements IPortWireIndexModel,
     }
 
     @Override
-    public Tag serializeAdditionalNBT(HolderLookup.Provider provider) {
+    public Tag serializeAdditionalNBT(HolderGetter.Provider provider) {
         var tag = new CompoundTag();
         // Port uid is the primary key; node uid + port id are the RECOVERY keys: a port's uid hashes
         // its type, so a retyped/vanished port used to strand the wire on load. With these, the
@@ -291,7 +291,7 @@ public class WireModel extends GraphElementModel implements IPortWireIndexModel,
     }
 
     @Override
-    public void deserializeAdditionalNBT(Tag tag, HolderLookup.Provider provider) {
+    public void deserializeAdditionalNBT(Tag tag, HolderGetter.Provider provider) {
         // Port and reroute-point references are resolved by GraphModel after all nodes and points
         // are created. Store the UUIDs temporarily in the tag - GraphModel will read them.
     }

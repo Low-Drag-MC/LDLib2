@@ -1,8 +1,8 @@
 package com.lowdragmc.lowdraglib2.gui.texture.renderstate;
 
 import com.lowdragmc.lowdraglib2.client.utils.RenderBufferUtils;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
@@ -15,7 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public record FloatLineStripRenderState(
-        RenderPipeline pipeline,
+        GuiPipeline pipeline,
         TextureSetup textureSetup,
         Matrix3x2fc pose,
         List<Vector2f> points,
@@ -27,7 +27,7 @@ public record FloatLineStripRenderState(
         @Nullable ScreenRectangle bounds
 ) implements GuiElementRenderState {
     public FloatLineStripRenderState(
-            RenderPipeline pipeline,
+            GuiPipeline pipeline,
             TextureSetup textureSetup,
             Matrix3x2fc pose,
             List<Vector2f> points,

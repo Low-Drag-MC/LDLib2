@@ -8,13 +8,12 @@ import com.lowdragmc.lowdraglib2.gui.texture.renderstate.FloatLineStripRenderSta
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import com.lowdragmc.lowdraglib2.utils.FluidHelperClient;
 import com.lowdragmc.lowdraglib2.math.Rect;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import com.mojang.datafixers.util.Either;
@@ -24,7 +23,6 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.client.ClientHooks;
-import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
 import net.neoforged.neoforge.fluids.FluidStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -50,7 +48,7 @@ public class DrawerHelperClient {
         vMax = vMax - maskTop / 16f * (vMax - vMin);
 
         context.innerBlit(
-                RenderPipelines.GUI_TEXTURED, textureSprite.atlasLocation(),
+                GuiPipeline.TEXTURED, textureSprite.atlasLocation(),
                 xCoord, xCoord + 16 - maskRight, yCoord + maskTop, yCoord + 16,
                 uMin, uMax, vMin, vMax,
                 fluidColor
@@ -142,9 +140,7 @@ public class DrawerHelperClient {
     public static void drawItemStack(@NotNull GUIContext context, ItemStack itemStack, int x, int y, int seed, @Nullable String countText) {
         if (itemStack.isEmpty()) return;
         context.graphics.item(itemStack, x, y);
-        // the item's own count font, as AbstractContainerScreen#renderSlot picks it
-        var font = IClientItemExtensions.of(itemStack).getFont(itemStack, IClientItemExtensions.FontContext.ITEM_COUNT);
-        context.graphics.itemDecorations(font != null ? font : context.mc.font, itemStack, x, y, countText);
+        context.graphics.itemDecorations(context.mc.font, itemStack, x, y, countText);
     }
 
     public static List<Component> getItemToolTip(ItemStack itemStack) {
@@ -157,23 +153,23 @@ public class DrawerHelperClient {
     }
 
     public static void drawSolidRect(@NotNull GUIContext context, float x, float y, float width, float height, int color) {
-        drawSolidRect(context, RenderPipelines.GUI, x, y, width, height, color);
+        drawSolidRect(context, GuiPipeline.DEFAULT, x, y, width, height, color);
     }
 
-    public static void drawSolidRect(@NotNull GUIContext context, RenderPipeline renderPipeline, float x, float y, float width, float height, int color) {
-        context.fill(renderPipeline, x, y, x + width, y + height, color, color, color, color);
+    public static void drawSolidRect(@NotNull GUIContext context, GuiPipeline guiPipeline, float x, float y, float width, float height, int color) {
+        context.fill(guiPipeline, x, y, x + width, y + height, color, color, color, color);
     }
 
     public static void drawGradientRect(@NotNull GUIContext context, float x, float y, float width, float height, int startColor, int endColor, boolean horizontal) {
-        drawGradientRect(context, RenderPipelines.GUI, x, y, width, height, startColor, endColor, horizontal);
+        drawGradientRect(context, GuiPipeline.DEFAULT, x, y, width, height, startColor, endColor, horizontal);
     }
 
-    public static void drawGradientRect(@NotNull GUIContext context, RenderPipeline renderPipeline, float x, float y, float width, float height,
+    public static void drawGradientRect(@NotNull GUIContext context, GuiPipeline guiPipeline, float x, float y, float width, float height,
                                         int startColor, int endColor, boolean horizontal) {
         if (horizontal) {
-            context.fill(renderPipeline, x, y, x + width, y + height, startColor, startColor, endColor, endColor);
+            context.fill(guiPipeline, x, y, x + width, y + height, startColor, startColor, endColor, endColor);
         } else {
-            context.fill(renderPipeline, x, y, x + width, y + height, startColor, endColor, endColor, startColor);
+            context.fill(guiPipeline, x, y, x + width, y + height, startColor, endColor, endColor, startColor);
         }
     }
 
@@ -192,10 +188,10 @@ public class DrawerHelperClient {
         ));
     }
 
-    public static void drawTexLines(@NotNull GUIContext context, RenderPipeline renderPipeline, TextureSetup textureSetup,
+    public static void drawTexLines(@NotNull GUIContext context, GuiPipeline guiPipeline, TextureSetup textureSetup,
                                     List<Vector2f> points, int startColor, int endColor, float width) {
         context.addGuiElement(new FloatLineStripRenderState(
-                renderPipeline,
+                guiPipeline,
                 textureSetup,
                 context.pose.copyPose(),
                 points,
@@ -236,7 +232,7 @@ public class DrawerHelperClient {
                     (int) context.localMouseX, (int) context.localMouseY,
                     tooltipPositioner(hoverTooltips),
                     hoverTooltips.background(),
-                    false,
+                    0,
                     stack);
         }
     }

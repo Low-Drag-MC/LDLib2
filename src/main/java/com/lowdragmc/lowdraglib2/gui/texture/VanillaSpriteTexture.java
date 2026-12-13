@@ -15,7 +15,7 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.experimental.Accessors;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.data.AtlasIds;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -124,7 +124,7 @@ public class VanillaSpriteTexture extends TransformTexture {
             if (sprite == null || width <= 0 || height <= 0) {
                 return;
             }
-            context.blitSprite(RenderPipelines.GUI_TEXTURED, sprite, x, y, width, height, texture.getColor());
+            context.blitSprite(GuiPipeline.TEXTURED, sprite, x, y, width, height, texture.getColor());
         }
     }
 }

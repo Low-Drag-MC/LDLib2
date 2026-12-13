@@ -10,15 +10,14 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.render.GuiRenderer;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.gui.render.pip.PictureInPictureRenderer;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.state.gui.BlitRenderState;
 import net.minecraft.client.renderer.state.gui.GuiRenderState;
 import net.minecraft.util.ARGB;
-import net.minecraft.util.Mth;
 import org.joml.Matrix3x2f;
 import org.joml.Vector4f;
 
@@ -201,15 +200,15 @@ public class VisualLayerPipRenderer extends PictureInPictureRenderer<VisualLayer
 
     @Override
     protected void blitTexture(VisualLayerPipState state, GuiRenderState guiRenderState) {
-        // GUI_TEXTURED_PREMULTIPLIED_ALPHA blend = (ONE, 1-srcA) — expects premultiplied.
+        // TEXTURED_PREMULTIPLIED_ALPHA blend = (ONE, 1-srcA) — expects premultiplied.
         // Off-target is straight-alpha, so we premultiply opacity into rgb here:
         //   tint = (opacity, opacity, opacity, opacity)
         // shader does sample * tint, output is premultiplied.
         GpuTextureView view = ((PictureInPictureRendererAccessor)(Object) this).ldlib2$getTextureView();
-        int alpha = Math.round(Mth.clamp(state.opacity(), 0.0F, 1.0F) * 255.0F);
+        int alpha = Math.round(Math.clamp(state.opacity(), 0.0F, 1.0F) * 255.0F);
         int tint = ARGB.color(alpha, alpha, alpha, alpha);
         guiRenderState.addBlitToCurrentLayer(new BlitRenderState(
-                RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA,
+                GuiPipeline.TEXTURED_PREMULTIPLIED_ALPHA,
                 TextureSetup.singleTexture(view, RenderSystem.getSamplerCache().getRepeat(FilterMode.NEAREST)),
                 state.pose(),
                 state.x0(), state.y0(), state.x1(), state.y1(),

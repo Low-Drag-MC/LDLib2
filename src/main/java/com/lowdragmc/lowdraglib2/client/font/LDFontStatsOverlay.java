@@ -8,7 +8,6 @@ import com.lowdragmc.lowdraglib2.gui.ui.UI;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import dev.vfyjxf.taffy.style.AlignItems;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import org.jetbrains.annotations.Nullable;
 
@@ -88,7 +87,7 @@ public final class LDFontStatsOverlay implements ModularHudLayer {
     }
 
     @Override
-    public void render(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
+    public void render(GuiGraphicsExtractor graphics) {
         if (!LDFontStats.isEnabled()) {
             return;
         }
@@ -105,7 +104,7 @@ public final class LDFontStatsOverlay implements ModularHudLayer {
 
         LDFontStats.suspend(true);
         try {
-            ModularHudLayer.super.render(graphics, deltaTracker);
+            ModularHudLayer.super.render(graphics);
         } finally {
             LDFontStats.suspend(false);
         }

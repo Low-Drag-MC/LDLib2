@@ -2,8 +2,8 @@ package com.lowdragmc.lowdraglib2.gui.texture.renderstate;
 
 import com.lowdragmc.lowdraglib2.client.shader.LDLibShaders;
 import com.lowdragmc.lowdraglib2.core.mixins.accessor.BufferBuilderAccessor;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
@@ -17,7 +17,7 @@ import org.lwjgl.system.MemoryUtil;
  * Each float[4] is {h, s, b, a}.
  */
 public record FloatHSBRectRenderState(
-    RenderPipeline pipeline,
+    GuiPipeline pipeline,
     TextureSetup textureSetup,
     Matrix3x2f pose,
     float x0, float y0, float x1, float y1,
@@ -27,7 +27,7 @@ public record FloatHSBRectRenderState(
 ) implements GuiElementRenderState {
 
     public FloatHSBRectRenderState(
-        RenderPipeline pipeline,
+        GuiPipeline pipeline,
         TextureSetup textureSetup,
         Matrix3x2f pose,
         float x0, float y0, float x1, float y1,

@@ -96,7 +96,7 @@ public class SyntheticInputDriver extends InputDriver {
         markHeld(keyCode, true);
         var screen = screen();
         if (screen != null) {
-            screen.keyPressed(new KeyEvent(keyCode, Keys.keycodeOf(keyCode), modifiers | heldModifiers()));
+            screen.keyPressed(new KeyEvent(keyCode, Keys.keycodeOf(keyCode), modifiers | heldModifiers(), false));
         }
         if (listener != null) listener.keyDown(keyCode, modifiers | heldModifiers());
     }
@@ -105,7 +105,7 @@ public class SyntheticInputDriver extends InputDriver {
     public void keyUp(int keyCode, int modifiers) {
         var screen = screen();
         if (screen != null) {
-            screen.keyReleased(new KeyEvent(keyCode, Keys.keycodeOf(keyCode), modifiers | heldModifiers()));
+            screen.keyReleased(new KeyEvent(keyCode, Keys.keycodeOf(keyCode), modifiers | heldModifiers(), false));
         }
         markHeld(keyCode, false);
         if (listener != null) listener.keyUp(keyCode, modifiers | heldModifiers());

@@ -280,13 +280,13 @@ public final class GraphNodePreviewTest {
         helper.succeed();
     }
 
-    private static CompoundTag serializeGraph(CustomGraphModelImpl graphModel, net.minecraft.core.HolderLookup.Provider provider) {
+    private static CompoundTag serializeGraph(CustomGraphModelImpl graphModel, net.minecraft.core.HolderGetter.Provider provider) {
         var output = TagValueOutput.createWithContext(ProblemReporter.Collector.DISCARDING, provider);
         graphModel.serialize(output);
         return output.buildResult();
     }
 
-    private static void deserializeGraph(CustomGraphModelImpl graphModel, CompoundTag tag, net.minecraft.core.HolderLookup.Provider provider) {
+    private static void deserializeGraph(CustomGraphModelImpl graphModel, CompoundTag tag, net.minecraft.core.HolderGetter.Provider provider) {
         graphModel.deserialize(TagValueInput.create(ProblemReporter.Collector.DISCARDING, provider, tag));
     }
 }

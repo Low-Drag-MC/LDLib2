@@ -21,7 +21,7 @@ import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import dev.vfyjxf.taffy.style.AlignItems;
 import lombok.Getter;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.resources.Identifier;
 
 /**
@@ -216,7 +216,7 @@ public class AnimationTexture extends TransformTexture {
             float imageU = frameX * cell;
             float imageV = frameY * cell;
 
-            context.blit(RenderPipelines.GUI_TEXTURED, texture.imageLocation, x, y,
+            context.blit(GuiPipeline.TEXTURED, texture.imageLocation, x, y,
                     width, height, imageU, imageV, imageU + cell, imageV + cell,
                     texture.getColor());
         }

@@ -6,7 +6,7 @@ import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.ui.UITemplate;
 import com.lowdragmc.lowdraglib2.integration.kjs.KJSBindings;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 
@@ -39,12 +39,12 @@ public class UIResource extends Resource<UITemplate> {
 
     @Nullable
     @Override
-    public Tag serializeResource(UITemplate value, HolderLookup.Provider provider) {
+    public Tag serializeResource(UITemplate value, HolderGetter.Provider provider) {
         return UITemplate.CODEC.encodeStart(provider.createSerializationContext(NbtOps.INSTANCE), value).result().orElse(null);
     }
 
     @Override
-    public UITemplate deserializeResource(Tag nbt, HolderLookup.Provider provider) {
+    public UITemplate deserializeResource(Tag nbt, HolderGetter.Provider provider) {
         return UITemplate.CODEC.parse(provider.createSerializationContext(NbtOps.INSTANCE), nbt).result().orElseGet(UITemplate::missing);
     }
 

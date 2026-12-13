@@ -21,7 +21,6 @@ import lombok.NoArgsConstructor;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Block;
 import org.jetbrains.annotations.NotNull;
@@ -88,7 +87,7 @@ public class TestElements implements IScreenTest {
                                                 new ProgressBar().label(label -> label.setText("30%")).setProgress(0.3f).barContainer(barContainer ->
                                                         barContainer.addEventListener(UIEvents.MOUSE_DOWN, event -> {
                                                             if (barContainer.isMouseOverContent(event.x, event.y)) {
-                                                                var percent = (Mth.clamp(event.x, barContainer.getContentX(),
+                                                                var percent = (Math.clamp(event.x, barContainer.getContentX(),
                                                                         barContainer.getContentX() + barContainer.getContentWidth()) - barContainer.getContentX())
                                                                         / barContainer.getContentWidth();
                                                                 if (barContainer.getParent() instanceof ProgressBar progressBar) {

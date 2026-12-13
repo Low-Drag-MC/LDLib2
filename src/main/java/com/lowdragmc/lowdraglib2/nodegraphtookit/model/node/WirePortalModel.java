@@ -14,7 +14,7 @@ import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
@@ -84,7 +84,7 @@ public abstract class WirePortalModel extends NodeModel implements IHasDeclarati
     }
 
     @Override
-    public Tag serializeAdditionalNBT(HolderLookup.Provider provider) {
+    public Tag serializeAdditionalNBT(HolderGetter.Provider provider) {
         var tag = (CompoundTag) super.serializeAdditionalNBT(provider);
         if (typeHandle != null) {
             tag.putString("typeHandle", typeHandle.getIdentification());
@@ -93,7 +93,7 @@ public abstract class WirePortalModel extends NodeModel implements IHasDeclarati
     }
 
     @Override
-    public void deserializeAdditionalNBT(Tag tag, HolderLookup.Provider provider) {
+    public void deserializeAdditionalNBT(Tag tag, HolderGetter.Provider provider) {
         super.deserializeAdditionalNBT(tag, provider);
         if (tag instanceof CompoundTag compound) {
             if (compound.contains("typeHandle")) {

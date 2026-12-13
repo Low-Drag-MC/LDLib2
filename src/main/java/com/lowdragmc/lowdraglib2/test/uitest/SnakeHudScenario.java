@@ -69,14 +69,12 @@ public class SnakeHudScenario implements UIScenario {
                 .checkHovered("#restart_button")
                 .checkClass("#restart_button", "__hovered__")
                 // The check above already covers the synthetic cursor indirectly - the hover is
-                // recomputed from MouseHandler#xpos/ypos on every rendered frame, and a step only runs
+                // recomputed from MouseHandler#getScaledXPos/YPos on every rendered frame, and a step only runs
                 // after one - but a failure there reads as "hover is broken". This says which half.
                 .step("Minecraft reads the cursor the harness drives", ctx -> {
-                    var window = ctx.mc().getWindow();
-                    var reported = ctx.mc().mouseHandler.xpos() * window.getGuiScaledWidth()
-                            / Math.max(1, window.getScreenWidth());
+                    var reported = ctx.mc().mouseHandler.getScaledXPos(ctx.mc().getWindow());
                     var expected = ctx.el("#restart_button").bounds().centerX();
-                    ctx.check("xpos() reports the hovered element's centre",
+                    ctx.check("getScaledXPos() reports the hovered element's centre",
                             Math.abs(reported - expected) <= 1.0, expected, reported);
                 })
                 .screenshotElement("02_restart_hovered", "#restart_button")

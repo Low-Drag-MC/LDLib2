@@ -21,7 +21,6 @@ import dev.vfyjxf.taffy.style.TaffyDimension;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.experimental.Accessors;
-import net.minecraft.util.Mth;
 import org.w3c.dom.Element;
 
 import javax.annotation.ParametersAreNonnullByDefault;
@@ -111,7 +110,7 @@ public abstract class SplitView extends UIElement {
     public void loadXml(Element element) {
         // percentage
         if (element.hasAttribute("percentage")) {
-            setPercentage(Mth.clamp(XmlUtils.getAsFloat(element, "percentage", 50), 0f, 100f));
+            setPercentage(Math.clamp(XmlUtils.getAsFloat(element, "percentage", 50), 0f, 100f));
         }
         super.loadXml(element);
     }
@@ -173,7 +172,7 @@ public abstract class SplitView extends UIElement {
 
         @Override
         public Horizontal setPercentage(float percentage) {
-            first.getLayout().widthPercent(Mth.clamp(percentage, getMinPercentage(), getMaxPercentage()));
+            first.getLayout().widthPercent(Math.clamp(percentage, getMinPercentage(), Math.max(getMinPercentage(), getMaxPercentage())));
             return this;
         }
 
@@ -233,7 +232,7 @@ public abstract class SplitView extends UIElement {
 
         @Override
         public Vertical setPercentage(float percentage) {
-            first.getLayout().heightPercent(Mth.clamp(percentage, getMinPercentage(), getMaxPercentage()));
+            first.getLayout().heightPercent(Math.clamp(percentage, getMinPercentage(), Math.max(getMinPercentage(), getMaxPercentage())));
             return this;
         }
 

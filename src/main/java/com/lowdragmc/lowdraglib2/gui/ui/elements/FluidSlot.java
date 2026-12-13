@@ -382,8 +382,10 @@ public class FluidSlot extends BindableUIElement<FluidStack> {
             if (!fluidStack.isEmpty()) {
                 if (withFluidName) tooltips.add(FluidHelper.getDisplayName(fluidStack));
                 tooltips.add(Component.translatable("ldlib.fluid.amount", fluidStack.getAmount(), capacity).append(" " + FluidHelper.getUnit()));
-                tooltips.add(Component.translatable("ldlib.fluid.temperature", FluidHelper.getTemperature(fluidStack)));
-                tooltips.add(Component.translatable(FluidHelper.isLighterThanAir(fluidStack) ? "ldlib.fluid.state_gas" : "ldlib.fluid.state_liquid"));
+                var temperature = FluidHelper.getTemperature(fluidStack);
+                if (temperature != null) {
+                    tooltips.add(Component.translatable("ldlib.fluid.temperature", temperature));
+                }
             } else {
                 tooltips.add(Component.translatable("ldlib.fluid.empty"));
                 tooltips.add(Component.translatable("ldlib.fluid.amount", 0, capacity).append(" " + FluidHelper.getUnit()));

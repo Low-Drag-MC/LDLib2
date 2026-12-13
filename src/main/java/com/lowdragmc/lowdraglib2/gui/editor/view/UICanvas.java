@@ -105,13 +105,13 @@ public class UICanvas extends UIElement {
 
     protected void onKeyDown(UIEvent event) {
         if (this.canvasModularUI == null) return;
-        ModularUIClientAccess.getWidget(this.canvasModularUI).keyPressed(new KeyEvent(event.keyCode, event.shortcutKey, event.modifiers));
+        ModularUIClientAccess.getWidget(this.canvasModularUI).keyPressed(new KeyEvent(event.keyCode, event.shortcutKey, event.modifiers, event.repeat));
         event.stopPropagation();
     }
 
     protected void onKeyUp(UIEvent event) {
         if (this.canvasModularUI == null) return;
-        ModularUIClientAccess.getWidget(this.canvasModularUI).keyReleased(new KeyEvent(event.keyCode, event.shortcutKey, event.modifiers));
+        ModularUIClientAccess.getWidget(this.canvasModularUI).keyReleased(new KeyEvent(event.keyCode, event.shortcutKey, event.modifiers, false));
         event.stopPropagation();
     }
 

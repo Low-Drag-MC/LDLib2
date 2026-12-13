@@ -10,7 +10,8 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.renderer.RenderPassLayouts;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -116,8 +117,8 @@ public final class GameFrameCapture {
         // cleared opaque and written colour only: the world leaves the alpha as it likes, and a picture drawn with
         // blending would let it through. A pass rather than copyTextureToTexture, which would carry that alpha over.
         try (var pass = RenderSystem.getDevice().createCommandEncoder()
-                .createRenderPass(() -> "ldlib2 game frame copy", output, Optional.of(OPAQUE_BLACK))) {
-            pass.setPipeline(RenderSystem.getCompiledPipeline(LDLibRenderPipelines.OPAQUE_SCREEN_COPY));
+                .createRenderPass(() -> "ldlib2 game frame copy", RenderPassLayouts.COLOR_ONLY, output, Optional.of(OPAQUE_BLACK))) {
+            pass.setPipeline(RenderSystem.getCompiledPipeline(LDLibRenderPipelines.OPAQUE_SCREEN_COPY, pass.activeSubpass()));
             pass.setUniform("InSampler", sourceView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
             pass.draw(3, 1, 0, 0);
         }
@@ -143,7 +144,7 @@ public final class GameFrameCapture {
         var view = target.getColorTextureView();
         if (view == null) return;
         // drawn smaller than it was taken, nearest would shimmer; and bottom up, as render targets are
-        context.blit(RenderPipelines.GUI_TEXTURED, view, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR),
+        context.blit(GuiPipeline.TEXTURED, view, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR),
                 x, y, x + width, y + height, 0, 1, 1, 0, -1);
     }
 

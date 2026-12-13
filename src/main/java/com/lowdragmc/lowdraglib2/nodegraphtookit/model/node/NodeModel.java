@@ -19,7 +19,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.constant.TypeConstant;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.NodeDefinitionScope;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.SubPortDefinitionScope;
 import lombok.Getter;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
@@ -78,7 +78,7 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
     }
 
     @Override
-    public Tag serializeAdditionalNBT(HolderLookup.Provider provider) {
+    public Tag serializeAdditionalNBT(HolderGetter.Provider provider) {
         var tag = new CompoundTag();
         // Serialize inputConstantsById
         var constantsTag = new CompoundTag();
@@ -92,7 +92,7 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
     }
 
     @Override
-    public void deserializeAdditionalNBT(Tag tag, HolderLookup.Provider provider) {
+    public void deserializeAdditionalNBT(Tag tag, HolderGetter.Provider provider) {
         if (tag instanceof CompoundTag compound && compound.contains("inputConstants")) {
             var constantsTag = compound.getCompoundOrEmpty("inputConstants");
             var allKeys = constantsTag.keySet();

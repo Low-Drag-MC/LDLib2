@@ -20,6 +20,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
+import net.minecraft.client.gui.narration.NarrationTrigger;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -49,11 +50,8 @@ public final class ModularUIWidget implements GuiEventListener, NarratableEntry,
     }
 
     @Override
-    public NarrationPriority narrationPriority() {
-        if (modularUI.focused) {
-            return NarrationPriority.FOCUSED;
-        }
-        return isHovered() ? NarrationPriority.HOVERED : NarrationPriority.NONE;
+    public NarrationPriority narrationPriority(NarrationTrigger narrationTrigger) {
+        return NarrationPriority.of(modularUI.focused, isHovered(), narrationTrigger);
     }
 
     @Override
@@ -351,6 +349,7 @@ public final class ModularUIWidget implements GuiEventListener, NarratableEntry,
             event.keyCode = keyCode;
             event.shortcutKey = shortcutKey;
             event.modifiers = modifiers;
+            event.repeat = keyEvent.repeat();
             event.target = modularUI.focusedElement;
             UIEventDispatcher.dispatchEvent(event);
             var hasHandler = event.hasHandler;
@@ -517,7 +516,25 @@ public final class ModularUIWidget implements GuiEventListener, NarratableEntry,
         UIEventDispatcher.dispatchEvent(event);
     }
 
+    /**
+     * Draws the UI with the pointer and frame time of {@code graphics}. A screen beneath another layer is drawn
+     * without a pointer: vanilla's {@code -1} is a point an element can cover, so one nothing can is used instead.
+     */
     @Override
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        if (graphics.mouseSuppressed) {
+            extractRenderState(graphics, Integer.MAX_VALUE, Integer.MAX_VALUE, graphics.partialTicks());
+        } else {
+            extractRenderState(graphics, graphics.mouseX(), graphics.mouseY(), graphics.partialTicks());
+        }
+    }
+
+    /**
+     * Draws the UI with a pointer of the caller's: a host that shows it in a view of its own - moved, scaled, or in
+     * a window of its own - knows where the pointer is over it, which {@code graphics} does not.
+     * {@link Integer#MAX_VALUE} means no pointer; the UI being debugged gets the real one instead, since the debugger
+     * layered over it picks elements through it (see {@link DebugScreen#REAL_MOUSE_POS}).
+     */
     public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
         if (modularUI.isTickWhileRending() && Minecraft.getInstance() instanceof MinecraftAccessor accessor) {
             var currentTick = accessor.ldlib2$getClientTickCount();

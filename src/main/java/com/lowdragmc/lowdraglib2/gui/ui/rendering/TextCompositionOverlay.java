@@ -5,10 +5,10 @@ import com.lowdragmc.lowdraglib2.gui.ui.ModularUIClientAccess;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.client.gui.components.TextCursorUtils;
 import net.minecraft.client.input.PreeditEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
@@ -81,7 +81,7 @@ public final class TextCompositionOverlay implements Renderable {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
         var left = inputLeft;
         var right = left + textWidth;
         if (right > graphics.guiWidth()) {
@@ -94,7 +94,7 @@ public final class TextCompositionOverlay implements Renderable {
         }
         var top = bottom - font.lineHeight;
         ModularUIClientAccess.setTextInputArea(modularUI, left, top, right, bottom);
-        graphics.blitSprite(RenderPipelines.GUI_TEXTURED, BACKGROUND, left - BORDER_OFFSET, top - BORDER_OFFSET,
+        graphics.blitSprite(GuiPipeline.TEXTURED, BACKGROUND, left - BORDER_OFFSET, top - BORDER_OFFSET,
                 right - left + BORDER_OFFSET * 2, bottom - top + BORDER_OFFSET * 2);
         graphics.text(font, text, left, top, TEXT_COLOR, false);
         if (TextCursorUtils.isCursorVisible(Util.getMillis() - initTimeMs)) {

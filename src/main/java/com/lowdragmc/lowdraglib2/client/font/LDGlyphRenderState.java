@@ -1,10 +1,10 @@
 package com.lowdragmc.lowdraglib2.client.font;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.font.TextRenderable;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
@@ -30,7 +30,7 @@ import java.util.List;
  *     texture also keeps a screen of text at one draw call, which is the point of the large atlas pages.</li>
  * </ul>
  */
-public record LDGlyphRenderState(RenderPipeline pipeline, GpuTextureView textureView, TextureSetup textureSetup,
+public record LDGlyphRenderState(GuiPipeline pipeline, GpuTextureView textureView, TextureSetup textureSetup,
                                  Matrix3x2fc pose, List<TextRenderable> renderables,
                                  @Nullable ScreenRectangle scissorArea,
                                  @Nullable ScreenRectangle bounds) implements GuiElementRenderState {

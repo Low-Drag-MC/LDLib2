@@ -5,7 +5,7 @@ import com.lowdragmc.lowdraglib2.syncdata.holder.IManagedHolder;
 import com.lowdragmc.lowdraglib2.syncdata.holder.IPersistManagedHolder;
 import com.lowdragmc.lowdraglib2.syncdata.holder.ISyncMangedHolder;
 import com.lowdragmc.lowdraglib2.syncdata.holder.blockentity.*;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -45,7 +45,7 @@ public abstract class BlockEntityMixin {
     }
 
     @Inject(method = "getUpdateTag", at = @At(value = "RETURN"))
-    private void injectGetUpdateTag(HolderLookup.Provider provider, CallbackInfoReturnable<CompoundTag> cir) {
+    private void injectGetUpdateTag(HolderGetter.Provider provider, CallbackInfoReturnable<CompoundTag> cir) {
         if (this instanceof ISyncMangedHolder syncMangedHolder) {
             var tag = cir.getReturnValue();
             tag.put(syncMangedHolder.getSyncTag(), syncMangedHolder.serializeInitialData(provider));
@@ -64,7 +64,7 @@ public abstract class BlockEntityMixin {
         if (this instanceof ISyncMangedHolder syncMangedHolder) {
             var initial = input.read(syncMangedHolder.getSyncTag(), CompoundTag.CODEC);
             if (initial.isPresent()) {
-                HolderLookup.Provider provider;
+                HolderGetter.Provider provider;
                 if (input instanceof TagValueInput tagInput) {
                     provider = tagInput.context.lookup();
                 } else {

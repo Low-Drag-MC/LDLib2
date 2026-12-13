@@ -22,7 +22,7 @@ import com.lowdragmc.lowdraglib2.test.gametest.syncdata.bench.SyncBenchBlock;
 import com.lowdragmc.lowdraglib2.test.gametest.syncdata.bench.SyncBenchBlockEntity;
 import com.lowdragmc.lowdraglib2.test.gametest.ui.UIGameTests;
 import com.lowdragmc.lowdraglib2.utils.ReflectionUtils;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -31,7 +31,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 public class CommonProxy {
     public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(LDLib2.MOD_ID);
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(LDLib2.MOD_ID);
-    private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITY_TYPES = DeferredRegister.create(BuiltInRegistries.BLOCK_ENTITY_TYPE, LDLib2.MOD_ID);
+    private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITY_TYPES = DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, LDLib2.MOD_ID);
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<TestBlockEntity>> TEST_BE_TYPE;
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<SyncTestBlockEntity>> SYNC_TEST_BE_TYPE;

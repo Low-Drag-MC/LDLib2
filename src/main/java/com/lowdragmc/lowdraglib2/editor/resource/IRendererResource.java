@@ -17,7 +17,7 @@ import com.lowdragmc.lowdraglib2.integration.kjs.KJSBindings;
 import com.lowdragmc.lowdraglib2.utils.data.BlockInfo;
 import com.lowdragmc.lowdraglib2.utils.virtuallevel.TrackedDummyWorld;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.Tag;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
@@ -46,12 +46,12 @@ public class IRendererResource extends Resource<IRenderer> {
 
     @Nullable
     @Override
-    public Tag serializeResource(IRenderer renderer, HolderLookup.Provider provider) {
+    public Tag serializeResource(IRenderer renderer, HolderGetter.Provider provider) {
         return renderer.serializeWrapper();
     }
 
     @Override
-    public IRenderer deserializeResource(Tag tag, HolderLookup.Provider provider) {
+    public IRenderer deserializeResource(Tag tag, HolderGetter.Provider provider) {
         return IRenderer.deserializeWrapper(tag);
     }
 

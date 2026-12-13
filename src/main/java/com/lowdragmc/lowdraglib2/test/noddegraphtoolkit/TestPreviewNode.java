@@ -11,7 +11,6 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
 
 /**
  * A custom node that opts into a preview panel via {@link #hasNodePreview()}, and demonstrates the
@@ -92,7 +91,7 @@ public class TestPreviewNode extends Node {
             valueLabel.setValue(Component.literal(String.format("in = %.2f", value)));
         }
         if (swatch != null) {
-            int g = Mth.clamp((int) value, 0, 255);
+            int g = Math.clamp((int) value, 0, 255);
             int color = 0xFF000000 | (g << 16) | (g << 8) | g;
             swatch.style(s -> s.background(new ColorRectTexture(color)));
         }

@@ -1,7 +1,6 @@
 package com.lowdragmc.lowdraglib2.client.scene;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
-import com.lowdragmc.lowdraglib2.core.mixins.accessor.MeshDataAccessor;
 import com.lowdragmc.lowdraglib2.gui.ui.data.SceneLighting;
 import com.lowdragmc.lowdraglib2.math.Position;
 import com.lowdragmc.lowdraglib2.math.PositionedRect;
@@ -13,7 +12,6 @@ import com.mojang.blaze3d.ProjectionType;
 import com.mojang.blaze3d.buffers.Std140Builder;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.renderpearl.api.pipeline.IndexType;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.device.GpuDevice;
@@ -39,14 +37,16 @@ import net.minecraft.client.renderer.*;
 import net.minecraft.client.renderer.block.*;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
+import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
 import net.minecraft.client.renderer.chunk.VisibilitySet;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
-import net.minecraft.client.renderer.oit.OitRenderPassProvider;
 import net.minecraft.client.renderer.oit.OitStage;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.ARGB;
 import net.minecraft.world.level.CardinalLighting;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
@@ -96,13 +96,15 @@ public abstract class WorldSceneRenderer {
     }
 
     /**
-     * A GPU-resident section mesh: vertex (and, for sorted translucent, index) data uploaded to
-     * {@link GpuBuffer}s, ready to be drawn through the terrain pipeline. {@code indexBuffer} is
-     * {@code null} for solid/cutout (they use the shared sequential quad index).
+     * A GPU-resident section mesh: its faces, then the baked quads they reference, uploaded as the texel buffer
+     * the terrain pipeline pulls its vertices from (plus, for sorted translucent, an index buffer).
+     * {@code indexBuffer} is {@code null} for solid/cutout (they use the shared sequential quad index).
+     *
+     * @param bakedFaceOffset where the baked quads start, in texels of the vertex buffer
      */
     protected record SectionGpuMesh(GpuBuffer vertexBuffer, @Nullable GpuBuffer indexBuffer,
                                     @Nullable com.mojang.renderpearl.api.pipeline.IndexType indexType, int indexCount,
-                                    int originX, int originY, int originZ) implements AutoCloseable {
+                                    int bakedFaceOffset, int originX, int originY, int originZ) implements AutoCloseable {
         @Override
         public void close() {
             vertexBuffer.close();
@@ -110,7 +112,7 @@ public abstract class WorldSceneRenderer {
         }
     }
 
-    /** Pack a section origin (block coords, multiples of 16) into a dedup key for the UBO list. */
+    /** Pack a section origin (block coords, multiples of 16) into the key blocks are bucketed by. */
     private static long packSectionOrigin(int x, int y, int z) {
         return net.minecraft.core.SectionPos.asLong(x >> 4, y >> 4, z >> 4);
     }
@@ -221,7 +223,7 @@ public abstract class WorldSceneRenderer {
     /** Lazily-created 4-byte readback buffer for async depth pixel sampling. */
     @Nullable
     private GpuBuffer depthReadbackBuffer;
-    /** True between issuing a copyTextureToBuffer and the fence callback firing. */
+    /** True between issuing a copyTextureToBuffer and its fenced readback task running. */
     private boolean depthReadInFlight;
     /** Most recent completed depth sample (NDC 0..1). Lags by 1+ frames; initial value
      *  corresponds to the far plane so first-frame unProject still yields a valid ray. */
@@ -253,6 +255,8 @@ public abstract class WorldSceneRenderer {
     private boolean drawingWithOit;
     @Nullable
     private SceneOitTargets oitTargets;
+    @Nullable
+    private SceneWaterMask waterMask;
     @Setter @Nullable
     private Consumer<BlockHitResult> onLookingAt;
     @Setter @Nullable
@@ -319,6 +323,10 @@ public abstract class WorldSceneRenderer {
             oitTargets.close();
             oitTargets = null;
         }
+        if (waterMask != null) {
+            waterMask.close();
+            waterMask = null;
+        }
         submitNodeStorage = null;
         cachedBuffersIdentity = null;
     }
@@ -368,15 +376,6 @@ public abstract class WorldSceneRenderer {
         s.projectionMatrix.set(projectionMatrix);
         s.cameraEntityPartialTicks = partialTicks;
         return s;
-    }
-
-    /** Decode ARGB int into the 0..1 float multipliers used by {@link VertexConsumerWrapper#setColorMultiplier}. */
-    private static void applyArgbColorMultiplier(VertexConsumerWrapper w, int argb) {
-        float a = ((argb >> 24) & 0xFF) / 255f;
-        float r = ((argb >> 16) & 0xFF) / 255f;
-        float g = ((argb >>  8) & 0xFF) / 255f;
-        float b = ( argb        & 0xFF) / 255f;
-        w.setColorMultiplier(r, g, b, a);
     }
 
     public WorldSceneRenderer setParticleManager(ParticleManager particleManager) {
@@ -811,18 +810,26 @@ public abstract class WorldSceneRenderer {
             //     executeClassicTransparency). Hooks that draw rather than submit get that pass through
             //     SceneRenderContext#renderPass.
             try (var frame = dispatcher.prepareFrame(storage)) {
+                // what keeps water out (a boat's hull) masks the translucent terrain
+                SceneWaterMask mask = null;
+                if (frame.hasAnyWaterMask()) {
+                    mask = waterMask = SceneWaterMask.ensure(waterMask, color.getWidth(0), color.getHeight(0));
+                    mask.draw(frame);
+                }
+                boolean hasWaterMask = mask != null;
                 var pass = openScenePass(color, depth, "LDLib2 scene");
                 try {
+                    if (mask != null) mask.bind(pass);
                     if (terrain != null && terrain.isLive(this)) {
-                        terrain.draw(pass, ChunkSectionLayerGroup.OPAQUE, null);
+                        terrain.draw(pass, ChunkSectionLayerGroup.OPAQUE, null, hasWaterMask);
                     }
                     var dispatchCtx = ctx.withRenderPass(pass);
                     frame.executeSolid(pass);
                     if (drawingWithOit) {
-                        // the phases are passes of their own, as the level's are
+                        // the phases share one pass of their own, as the level's do
                         pass.close();
                         try {
-                            drawTranslucentOit(frame, terrain, color, Objects.requireNonNull(depth));
+                            drawTranslucentOit(frame, terrain, color, Objects.requireNonNull(depth), mask);
                         } finally {
                             pass = openScenePass(color, depth, "LDLib2 scene (after OIT)");
                         }
@@ -832,7 +839,7 @@ public abstract class WorldSceneRenderer {
                         // Translucent terrain writes depth, so it comes after everything solid: drawn first, it would
                         // hide the block entities and entities behind it.
                         if (terrain != null && terrain.isLive(this)) {
-                            terrain.draw(pass, ChunkSectionLayerGroup.TRANSLUCENT, null);
+                            terrain.draw(pass, ChunkSectionLayerGroup.TRANSLUCENT, null, hasWaterMask);
                         }
                     }
 
@@ -866,38 +873,34 @@ public abstract class WorldSceneRenderer {
     }
 
     private static RenderPass openScenePass(GpuTextureView color, @Nullable GpuTextureView depth, String label) {
-        var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                () -> label, color, Optional.empty(), depth, OptionalDouble.empty());
+        var encoder = RenderSystem.getDevice().createCommandEncoder();
+        var pass = depth == null
+                ? encoder.createRenderPass(() -> label, RenderPassLayouts.COLOR_ONLY, color)
+                : encoder.createRenderPass(() -> label, RenderPassLayouts.COLOR_DEPTH, color, Optional.empty(),
+                        depth, OptionalDouble.empty());
         RenderSystem.bindDefaultUniforms(pass);
         return pass;
     }
 
     /**
      * The translucent terrain and features through the three phases of improved (order-independent) transparency,
-     * then their composite, as {@code LevelRenderer.executeOit} draws the level's. No pass is open.
+     * then their composite, in one pass of their own as {@code LevelRenderer.executeOit} draws the level's. No pass is
+     * open.
      */
     private void drawTranslucentOit(FeatureRenderDispatcher.PreparedFrame frame, @Nullable TerrainDraws terrain,
-                                    GpuTextureView color, GpuTextureView depth) {
+                                    GpuTextureView color, GpuTextureView depth, @Nullable SceneWaterMask mask) {
         var targets = oitTargets = SceneOitTargets.ensure(oitTargets, color.getWidth(0), color.getHeight(0));
-        targets.clear();
-        var params = targets.parameters(depth);
-        for (OitStage stage : OitStage.values()) {
-            try (var pass = OitRenderPassProvider.createRenderPass(stage, () -> "LDLib2 scene", params)) {
+        try (var pass = targets.openPass(color, depth)) {
+            if (mask != null) mask.bind(pass);
+            for (OitStage stage : OitStage.values()) {
                 if (terrain != null && terrain.isLive(this)) {
-                    terrain.draw(pass, ChunkSectionLayerGroup.TRANSLUCENT, RenderPipelines.OIT_TERRAIN.getPipeline(stage));
+                    terrain.draw(pass, ChunkSectionLayerGroup.TRANSLUCENT, stage, mask != null);
                 }
                 frame.executeOit(stage, pass);
+                targets.endStage(pass, stage);
             }
-            if (stage == OitStage.DEPTH_BOUNDS) {
-                targets.cullDepthBounds(depth, params);
-            }
+            targets.composite(pass);
         }
-        compositeOit(targets, color, depth);
-    }
-
-    /** Resolves the OIT phases onto the scene. No pass is open. */
-    private void compositeOit(SceneOitTargets targets, GpuTextureView color, GpuTextureView depth) {
-        targets.composite(color, depth);
     }
 
     /**
@@ -920,7 +923,7 @@ public abstract class WorldSceneRenderer {
                     results.renderedLayers.forEach((layer, list) -> {
                         var dst = gpu.computeIfAbsent(layer, l -> new ArrayList<SectionGpuMesh>());
                         for (var cm : list) {
-                            var gm = uploadSectionMesh(device, cm);
+                            var gm = uploadSectionMesh(device, layer, cm);
                             if (gm != null) dst.add(gm);
                         }
                     });
@@ -940,11 +943,11 @@ public abstract class WorldSceneRenderer {
         }
     }
 
-    private BufferBuilder getOrBeginLayer(Map<ChunkSectionLayer, BufferBuilder> startedLayers, SectionBufferBuilderPack buffers, ChunkSectionLayer layer) {
+    private SectionBufferBuilder getOrBeginLayer(Map<ChunkSectionLayer, SectionBufferBuilder> startedLayers, SectionBufferBuilderPack buffers, ChunkSectionLayer layer) {
         var builder = startedLayers.get(layer);
         if (builder == null) {
             var buffer = buffers.buffer(layer);
-            builder = new BufferBuilder(buffer, PrimitiveTopology.QUADS, layer.vertexFormat());
+            builder = new SectionBufferBuilder(buffer, PrimitiveTopology.QUADS, layer);
             startedLayers.put(layer, builder);
         }
         return builder;
@@ -952,12 +955,15 @@ public abstract class WorldSceneRenderer {
 
     /** Upload one section-local {@link SectionCpuMesh} to {@link GpuBuffer}s. Render-thread only. */
     @Nullable
-    private static SectionGpuMesh uploadSectionMesh(GpuDevice device, SectionCpuMesh cm) {
+    private static SectionGpuMesh uploadSectionMesh(GpuDevice device, ChunkSectionLayer layer, SectionCpuMesh cm) {
         var mesh = cm.mesh();
         ByteBuffer vb = mesh.vertexBuffer();
         if (vb == null) return null;
         var drawState = mesh.drawState();
-        GpuBuffer vbo = device.createBuffer(() -> "scene section vbo", GpuBuffer.USAGE_VERTEX, vb);
+        // the faces come first, the baked quads they index after them (SectionBufferBuilder.build)
+        int texelSize = BindGroupLayouts.TERRAIN_VERTEX_TEXEL_FORMAT.blockSize();
+        int bakedFaceOffset = drawState.indexCount() / 6 * layer.vertexBufferFaceSize() / texelSize;
+        GpuBuffer vbo = device.createBuffer(() -> "scene section vertices", GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER, vb);
         GpuBuffer ibo = null;
         IndexType indexType = null;
         ByteBuffer ib = mesh.indexBuffer();
@@ -967,7 +973,7 @@ public abstract class WorldSceneRenderer {
             ibo = device.createBuffer(() -> "scene section ibo", GpuBuffer.USAGE_INDEX, ib);
             indexType = drawState.indexType();
         }
-        return new SectionGpuMesh(vbo, ibo, indexType, drawState.indexCount(),
+        return new SectionGpuMesh(vbo, ibo, indexType, drawState.indexCount(), bakedFaceOffset,
                 cm.originX(), cm.originY(), cm.originZ());
     }
 
@@ -978,7 +984,7 @@ public abstract class WorldSceneRenderer {
         for (var e : cpu.entrySet()) {
             var list = new ArrayList<SectionGpuMesh>();
             for (var cm : e.getValue()) {
-                var gm = uploadSectionMesh(device, cm);
+                var gm = uploadSectionMesh(device, e.getKey(), cm);
                 if (gm != null) list.add(gm);
             }
             if (!list.isEmpty()) out.put(e.getKey(), list);
@@ -988,9 +994,10 @@ public abstract class WorldSceneRenderer {
 
     /**
      * Section meshes laid out for one terrain draw: everything {@code ChunkSectionsToRender.DrawSeparate}
-     * would hold for the game's own level, built outside the pass so the pass only has to replay it.
+     * would hold for the game's own level, built outside the pass so the pass only has to replay it. Each mesh is
+     * a draw group of its own, its buffers being its own.
      */
-    private record TerrainDraws(Map<ChunkSectionLayer, List<RenderPass.Draw<GpuBufferSlice[]>>> drawsByLayer,
+    private record TerrainDraws(Map<ChunkSectionLayer, List<ChunkSectionsToRender.DrawSeparateDrawGroup>> groupsByLayer,
                                 GpuBufferSlice[] sectionInfos, GpuBufferSlice terrainTransform,
                                 int largestIndexCount, GpuTextureView atlas,
                                 Map<ChunkSectionLayer, List<SectionGpuMesh>> meshes, boolean owned) implements AutoCloseable {
@@ -1001,10 +1008,10 @@ public abstract class WorldSceneRenderer {
         }
 
         /**
-         * Draws one group's layers, like {@code ChunkSectionsToRender.renderGroup}: the opaque one before the features,
-         * the translucent one after them. {@code pipeline}: instead of each layer's own (an OIT phase's).
+         * Draws one group's layers, like {@code ChunkSectionsToRender.renderLayers}: the opaque one before the
+         * features, the translucent one after them, or in each phase of improved transparency ({@code oitStage}).
          */
-        void draw(RenderPass pass, ChunkSectionLayerGroup group, @Nullable RenderPipeline pipeline) {
+        void draw(RenderPass pass, ChunkSectionLayerGroup group, @Nullable OitStage oitStage, boolean hasWaterMask) {
             var seq = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
             // already large enough: buildTerrainDraws grew it before the pass opened
             GpuBuffer defaultIndexBuffer = largestIndexCount == 0 ? null : seq.getBuffer();
@@ -1016,12 +1023,23 @@ public abstract class WorldSceneRenderer {
             pass.setUniform("Sampler2", Minecraft.getInstance().gameRenderer.lightmap(),
                     RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
             for (ChunkSectionLayer layer : group.layers()) {
-                var draws = drawsByLayer.get(layer);
-                if (draws == null || draws.isEmpty()) continue;
+                var groups = groupsByLayer.get(layer);
+                if (groups == null || groups.isEmpty()) continue;
                 pass.pushDebugGroup(() -> "Scene terrain layer: " + layer.label());
-                pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline != null ? pipeline : layer.pipeline(false)));
-                pass.drawMultipleIndexed(draws, defaultIndexBuffer, defaultIndexType, List.of("ChunkSection"), sectionInfos);
-                pass.popDebugGroup();
+                try {
+                    // no improved fog: a scene has no sky of its own to fade into
+                    pass.setPipeline(RenderSystem.getCompiledPipeline(
+                            layer.pipeline(false, false, false, false, oitStage, hasWaterMask), pass.activeSubpass()));
+                    for (var drawGroup : groups) {
+                        pass.setUniform("TerrainVertexBuffer", drawGroup.vertexBuffer());
+                        var indexBuffer = drawGroup.indexBuffer();
+                        pass.setIndexBuffer(indexBuffer == null ? Objects.requireNonNull(defaultIndexBuffer) : indexBuffer.buffer(),
+                                Objects.requireNonNull(drawGroup.indexType() == null ? defaultIndexType : drawGroup.indexType()));
+                        pass.drawMultipleIndexed(drawGroup.draws(), List.of("ChunkSection"), sectionInfos);
+                    }
+                } finally {
+                    pass.popDebugGroup();
+                }
             }
         }
 
@@ -1035,9 +1053,9 @@ public abstract class WorldSceneRenderer {
 
     /**
      * Lays section-local meshes out for the vanilla core/terrain pipeline, mirroring
-     * {@code LevelRenderer.prepareChunkRenders}: each section contributes one
-     * {@link DynamicGpuData.ChunkSectionInfo} (its world origin), and the view rotation plus atlas size
-     * go into the TerrainUniform UBO.
+     * {@code LevelRenderer.prepareChunkRenders}: each mesh contributes one
+     * {@link DynamicGpuData.ChunkSectionInfo} (its world origin and where its baked quads start), and the view
+     * rotation plus atlas size go into the TerrainUniform UBO.
      *
      * @param owned whether the returned draws own {@code meshesByLayer} and close them with themselves
      * @return {@code null} when there is nothing to draw
@@ -1046,7 +1064,7 @@ public abstract class WorldSceneRenderer {
     private TerrainDraws buildTerrainDraws(Map<ChunkSectionLayer, List<SectionGpuMesh>> meshesByLayer, boolean owned) {
         if (meshesByLayer.isEmpty()) return null;
         var mc = Minecraft.getInstance();
-        var blockAtlas = mc.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
+        var blockAtlas = mc.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
         // The core/terrain shader computes pos = Position + (ChunkPosition - CameraBlockPos) + CameraOffset,
         // then ProjMat * ModelViewMat * pos. CameraBlockPos/CameraOffset come from the Globals UBO (set to
         // eyePos for the scene) so the camera translation is handled there; ModelViewMat must therefore be
@@ -1057,37 +1075,32 @@ public abstract class WorldSceneRenderer {
         viewRotation.m30(0f).m31(0f).m32(0f);
 
         List<DynamicGpuData.ChunkSectionInfo> infos = new ArrayList<>();
-        var originToUbo = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
-        originToUbo.defaultReturnValue(-1);
-        EnumMap<ChunkSectionLayer, List<RenderPass.Draw<GpuBufferSlice[]>>> drawsByLayer =
+        EnumMap<ChunkSectionLayer, List<ChunkSectionsToRender.DrawSeparateDrawGroup>> groupsByLayer =
                 new EnumMap<>(ChunkSectionLayer.class);
         int largestIndexCount = 0;
 
         for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
             var meshes = meshesByLayer.get(layer);
             if (meshes == null || meshes.isEmpty()) continue;
-            var draws = new ArrayList<RenderPass.Draw<GpuBufferSlice[]>>(meshes.size());
+            if (layer.translucent()) {
+                // back to front, as the game draws its own translucent sections
+                meshes = new ArrayList<>(meshes);
+                meshes.sort(Comparator.comparingDouble(this::sectionDistanceSq).reversed());
+            }
+            var groups = new ArrayList<ChunkSectionsToRender.DrawSeparateDrawGroup>(meshes.size());
             for (var m : meshes) {
-                long key = packSectionOrigin(m.originX(), m.originY(), m.originZ());
-                int uboIndex = originToUbo.get(key);
-                if (uboIndex == -1) {
-                    uboIndex = infos.size();
-                    infos.add(new DynamicGpuData.ChunkSectionInfo(m.originX(), m.originY(), m.originZ(), 1.0f));
-                    originToUbo.put(key, uboIndex);
-                }
-                final int fUbo = uboIndex;
+                final int sectionInfo = infos.size();
+                infos.add(new DynamicGpuData.ChunkSectionInfo(m.originX(), m.originY(), m.originZ(), 1.0f,
+                        0, m.bakedFaceOffset()));
                 if (m.indexBuffer() == null) {
                     largestIndexCount = Math.max(largestIndexCount, m.indexCount());
                 }
-                draws.add(new RenderPass.Draw<>(0, m.vertexBuffer(), m.indexBuffer(), m.indexType(),
-                        0, m.indexCount(), 0,
-                        (ubos, uploader) -> uploader.setUniform("ChunkSection", ubos[fUbo])));
+                groups.add(new ChunkSectionsToRender.DrawSeparateDrawGroup(m.vertexBuffer().slice(),
+                        m.indexBuffer() == null ? null : m.indexBuffer().slice(), m.indexType(),
+                        List.of(new RenderPass.Draw<GpuBufferSlice[]>(0, m.indexCount(), 0,
+                                (ubos, uploader) -> uploader.setUniform("ChunkSection", ubos[sectionInfo])))));
             }
-            if (layer.translucent()) {
-                // back to front, as the game draws its own translucent sections
-                draws = new ArrayList<>(draws.reversed());
-            }
-            drawsByLayer.put(layer, draws);
+            groupsByLayer.put(layer, groups);
         }
         if (infos.isEmpty()) return null;
 
@@ -1097,8 +1110,15 @@ public abstract class WorldSceneRenderer {
         }
         GpuBufferSlice[] infoSlices = SceneChunkSections.write(infos.toArray(new DynamicGpuData.ChunkSectionInfo[0]));
         GpuBufferSlice terrainTransform = RenderSystem.getDynamicUniforms().writeTerrainTransform(viewRotation, blockAtlas.getWidth(0), blockAtlas.getHeight(0));
-        return new TerrainDraws(drawsByLayer, infoSlices, terrainTransform, largestIndexCount, blockAtlas,
+        return new TerrainDraws(groupsByLayer, infoSlices, terrainTransform, largestIndexCount, blockAtlas,
                 meshesByLayer, owned);
+    }
+
+    private double sectionDistanceSq(SectionGpuMesh mesh) {
+        double dx = mesh.originX() + 8 - eyePos.x;
+        double dy = mesh.originY() + 8 - eyePos.y;
+        double dz = mesh.originZ() + 8 - eyePos.z;
+        return dx * dx + dy * dy + dz * dz;
     }
 
     // Lighting's own directions for the level entry, which it keeps private
@@ -1409,15 +1429,13 @@ public abstract class WorldSceneRenderer {
         private final FluidStateModelSet fluidModelSet;
         private final BlockEntityRenderDispatcher blockEntityRenderer;
         private final boolean cutoutLeaves;
-        private final Map<ChunkSectionLayer, BufferBuilder> startedLayers = new EnumMap<>(ChunkSectionLayer.class);
-        private final float[] curOffset = new float[3];
-        private final int[] curColor = {-1};
-        private final boolean[] curHasTransform = {false};
-        private final float[] fluidOffset = new float[3];
+        private final Map<ChunkSectionLayer, SectionBufferBuilder> startedLayers = new EnumMap<>(ChunkSectionLayer.class);
+        /** What the hook gives the block being compiled: a world-space offset and an ARGB multiplier. */
+        private final Vector3f offset = new Vector3f();
+        private boolean hasOffset;
+        private int colorMultiplier = -1;
         /** World origin of the section currently being compiled (block coords, multiples of 16). */
         private int curOriginX, curOriginY, curOriginZ;
-        private final EnumMap<ChunkSectionLayer, VertexConsumerWrapper> layerWrappers =
-                new EnumMap<>(ChunkSectionLayer.class);
         private final BlockQuadOutput quadOutput;
         private final BlockQuadOutput opaqueQuadOutput;
         private final FluidRenderer.Output fluidOutput;
@@ -1435,42 +1453,46 @@ public abstract class WorldSceneRenderer {
             this.fluidRenderer = new FluidRenderer(fluidModelSet);
             this.blockEntityRenderer = mc.getBlockEntityRenderDispatcher();
             this.cutoutLeaves = mc.options.cutoutLeaves().get();
-            this.quadOutput = (x, y, z, quad, instance) -> {
-                var layer = quad.materialInfo().layer();
-                var builder = renderer.getOrBeginLayer(startedLayers, builders, layer);
-                if (!curHasTransform[0]) {
-                    builder.putBlockBakedQuad(x, y, z, quad, instance);
-                    return;
-                }
-                var wrapper = layerWrappers.computeIfAbsent(layer, l -> new VertexConsumerWrapper(builder));
-                wrapper.clearOffset();
-                wrapper.addOffset(curOffset[0], curOffset[1], curOffset[2]);
-                wrapper.clearColor();
-                if (curColor[0] != -1) applyArgbColorMultiplier(wrapper, curColor[0]);
-                wrapper.putBlockBakedQuad(x, y, z, quad, instance);
-            };
-            this.opaqueQuadOutput = (x, y, z, quad, instance) -> {
-                var builder = renderer.getOrBeginLayer(startedLayers, builders, ChunkSectionLayer.SOLID);
-                if (!curHasTransform[0]) {
-                    builder.putBlockBakedQuad(x, y, z, quad, instance);
-                    return;
-                }
-                var wrapper = layerWrappers.computeIfAbsent(ChunkSectionLayer.SOLID, l -> new VertexConsumerWrapper(builder));
-                wrapper.clearOffset();
-                wrapper.addOffset(curOffset[0], curOffset[1], curOffset[2]);
-                wrapper.clearColor();
-                if (curColor[0] != -1) applyArgbColorMultiplier(wrapper, curColor[0]);
-                wrapper.putBlockBakedQuad(x, y, z, quad, instance);
-            };
-            this.fluidOutput = layer -> {
-                BufferBuilder builder = renderer.getOrBeginLayer(startedLayers, builders, layer);
-                VertexConsumerWrapper wrapper = new VertexConsumerWrapper(builder);
-                wrapper.addOffset(fluidOffset[0] + curOffset[0],
-                                  fluidOffset[1] + curOffset[1],
-                                  fluidOffset[2] + curOffset[2]);
-                if (curColor[0] != -1) applyArgbColorMultiplier(wrapper, curColor[0]);
-                return wrapper;
-            };
+            this.quadOutput = (x, y, z, quad, instance) -> putQuad(quad.materialInfo().layer(), x, y, z, quad, instance);
+            this.opaqueQuadOutput = (x, y, z, quad, instance) -> putQuad(ChunkSectionLayer.SOLID, x, y, z, quad, instance);
+            this.fluidOutput = (layer, x, y, z, quad, tint, brightness, lightCoords) ->
+                    renderer.getOrBeginLayer(startedLayers, builders, layer)
+                            .addFluidQuad(x, y, z, offset(quad), multiply(tint), brightness, lightCoords);
+        }
+
+        private void putQuad(ChunkSectionLayer layer, float x, float y, float z, BakedQuad quad, QuadInstance instance) {
+            var builder = renderer.getOrBeginLayer(startedLayers, builders, layer);
+            if (colorMultiplier == -1) {
+                builder.addQuad(x, y, z, offset(quad), instance);
+                return;
+            }
+            // the tint is the face's own colour, which the section stores and the shader multiplies in
+            int tint = instance.getColor();
+            instance.setColor(ARGB.multiply(tint, colorMultiplier));
+            try {
+                builder.addQuad(x, y, z, offset(quad), instance);
+            } finally {
+                instance.setColor(tint);
+            }
+        }
+
+        private int multiply(int tint) {
+            return colorMultiplier == -1 ? tint : ARGB.multiply(tint, colorMultiplier);
+        }
+
+        /**
+         * The quad moved by the hook's offset. Its corners carry it: they are floats, while the position of the face
+         * that a section stores is packed to fifteenths of a block and to the section's own bounds.
+         */
+        private BakedQuad offset(BakedQuad quad) {
+            if (!hasOffset) {
+                return quad;
+            }
+            return new BakedQuad(
+                    quad.position0().add(offset, new Vector3f()), quad.position1().add(offset, new Vector3f()),
+                    quad.position2().add(offset, new Vector3f()), quad.position3().add(offset, new Vector3f()),
+                    quad.packedUV0(), quad.packedUV1(), quad.packedUV2(), quad.packedUV3(),
+                    quad.direction(), quad.materialInfo(), quad.bakedNormals(), quad.bakedColors());
         }
 
         private void renderBlock(BlockPos pos, @Nullable ISceneBlockRenderHook hook, Results results) {
@@ -1495,9 +1517,6 @@ public abstract class WorldSceneRenderer {
                 if (!fluidState.isEmpty()) {
                     // FluidRenderer.tesselate already emits section-local positions (pos & 15), which is
                     // exactly what the core/terrain pipeline + ChunkSection UBO expect — no origin add-back.
-                    fluidOffset[0] = 0f;
-                    fluidOffset[1] = 0f;
-                    fluidOffset[2] = 0f;
                     var customRenderer = fluidModelSet.get(fluidState).customRenderer();
                     if (customRenderer == null
                             || !customRenderer.renderFluid(fluidRenderer, fluidState, region, pos, fluidOutput, blockState)) {
@@ -1524,21 +1543,14 @@ public abstract class WorldSceneRenderer {
 
         private void refreshHookState(BlockPos pos, @Nullable ISceneBlockRenderHook hook,
                                       net.minecraft.world.level.block.state.BlockState blockState) {
-            if (hook != null) {
-                Vector3f off = hook.getOffset(renderer.world, pos, blockState);
-                if (off != null) {
-                    curOffset[0] = off.x;
-                    curOffset[1] = off.y;
-                    curOffset[2] = off.z;
-                } else {
-                    curOffset[0] = curOffset[1] = curOffset[2] = 0f;
-                }
-                curColor[0] = hook.getColorMultiplier(renderer.world, pos, blockState);
+            Vector3f off = hook == null ? null : hook.getOffset(renderer.world, pos, blockState);
+            if (off != null) {
+                offset.set(off);
             } else {
-                curOffset[0] = curOffset[1] = curOffset[2] = 0f;
-                curColor[0] = -1;
+                offset.zero();
             }
-            curHasTransform[0] = curOffset[0] != 0f || curOffset[1] != 0f || curOffset[2] != 0f || curColor[0] != -1;
+            hasOffset = offset.x != 0f || offset.y != 0f || offset.z != 0f;
+            colorMultiplier = hook == null ? -1 : hook.getColorMultiplier(renderer.world, pos, blockState);
         }
 
         /** Start compiling a new 16³ section at the given world origin. */
@@ -1553,30 +1565,28 @@ public abstract class WorldSceneRenderer {
             // Translucent sorting happens in section-local space, so the camera is offset by the origin.
             var vertexSorting = VertexSorting.byDistance(
                     renderer.eyePos.x - curOriginX, renderer.eyePos.y - curOriginY, renderer.eyePos.z - curOriginZ);
-            for (Map.Entry<ChunkSectionLayer, BufferBuilder> entry : startedLayers.entrySet()) {
+            for (Map.Entry<ChunkSectionLayer, SectionBufferBuilder> entry : startedLayers.entrySet()) {
                 ChunkSectionLayer layer = entry.getKey();
                 MeshData mesh = entry.getValue().build();
                 if (mesh != null) {
                     if (layer == ChunkSectionLayer.TRANSLUCENT) {
-                        mesh.sortQuads(builders.buffer(layer), vertexSorting);
+                        mesh.sortQuads(builders.buffer(layer), vertexSorting, layer);
                     }
                     results.renderedLayers.computeIfAbsent(layer, k -> new ArrayList<>())
                             .add(new SectionCpuMesh(mesh, curOriginX, curOriginY, curOriginZ));
                 }
             }
             startedLayers.clear();
-            layerWrappers.clear();
         }
 
         private void discard() {
-            for (BufferBuilder builder : startedLayers.values()) {
+            for (SectionBufferBuilder builder : startedLayers.values()) {
                 MeshData mesh = builder.build();
                 if (mesh != null) {
                     mesh.close();
                 }
             }
             startedLayers.clear();
-            layerWrappers.clear();
         }
     }
 
@@ -1585,7 +1595,7 @@ public abstract class WorldSceneRenderer {
      * vanilla {@code SectionCompiler.compile}: blocks are bucketed into 16³ sections and compiled in
      * <em>section-local</em> coordinates ({@code pos - sectionOrigin}). The section origin is applied
      * back at draw time via the {@code ChunkSection} offset UBO (see {@link #buildTerrainDraws}). Only one
-     * {@link BufferBuilder} per layer is alive at a time because the section is built (and its builders
+     * {@link SectionBufferBuilder} per layer is alive at a time because the section is built (and its builders
      * reset) before the next section starts.
      * <p>
      * The returned {@link Results#renderedLayers} owns the built CPU meshes; callers must either upload
@@ -1793,10 +1803,9 @@ public abstract class WorldSceneRenderer {
      * Returns the most recently completed sample; first call returns the far-plane fallback.
      * <p>
      * The copy is encoded via {@link com.mojang.renderpearl.api.commands.CommandEncoder#copyTextureToBuffer
-     * copyTextureToBuffer}, which internally registers the readback callback through
-     * {@code RenderSystem.queueFencedTask}; the callback fires when the fence signals (typically
-     * the next frame) without stalling the render thread. Repeated calls within a single frame
-     * coalesce into a single in-flight task.
+     * copyTextureToBuffer} and the readback is queued behind it with {@code RenderSystem.queueFencedTask};
+     * it runs once the fence signals (typically the next frame) without stalling the render thread.
+     * Repeated calls within a single frame coalesce into a single in-flight task.
      */
     private float readDepthPixelAsync(int mouseX, int mouseY) {
         var depthView = currentDepthTarget;
@@ -1832,21 +1841,17 @@ public abstract class WorldSceneRenderer {
             // of dereferencing a closed buffer.
             final GpuBuffer issuedBuf = depthReadbackBuffer;
             depthReadInFlight = true;
-            device.createCommandEncoder().copyTextureToBuffer(
-                    depthTex, issuedBuf, 0L,
-                    () -> {
-                        try {
-                            if (issuedBuf != depthReadbackBuffer) return; // released or recreated
-                            // 26.2: CommandEncoder.mapBuffer is gone; map directly on the GpuBuffer.
-                            try (var view = issuedBuf.map(0L, 4L, true, false)) {
-                                lastDepthSample = view.data().getFloat(0);
-                            }
-                        } finally {
-                            depthReadInFlight = false;
-                        }
-                    },
-                    0, mouseX, mouseY, 1, 1
-            );
+            device.createCommandEncoder().copyTextureToBuffer(depthTex, issuedBuf, 0L, 0, mouseX, mouseY, 1, 1);
+            RenderSystem.queueFencedTask(() -> {
+                try {
+                    if (issuedBuf != depthReadbackBuffer) return; // released or recreated
+                    try (var view = issuedBuf.map(0L, 4L, true, false)) {
+                        lastDepthSample = view.data().getFloat(0);
+                    }
+                } finally {
+                    depthReadInFlight = false;
+                }
+            });
         }
         return lastDepthSample;
     }
@@ -1884,91 +1889,4 @@ public abstract class WorldSceneRenderer {
         return winPos;
     }
 
-
-    public static class VertexConsumerWrapper implements VertexConsumer {
-
-        final VertexConsumer builder;
-        @Setter
-        float offsetX, offsetY, offsetZ;
-        float r = 1, g = 1, b = 1, a = 1;
-
-        public VertexConsumerWrapper(VertexConsumer builder) {
-            this.builder = builder;
-        }
-
-        public void addOffset(float offsetX, float offsetY, float offsetZ) {
-            this.offsetX += offsetX;
-            this.offsetY += offsetY;
-            this.offsetZ += offsetZ;
-        }
-
-        public void setColorMultiplier(float r, float g, float b, float a) {
-            this.r = r;
-            this.g = g;
-            this.b = b;
-            this.a = a;
-        }
-
-        public void clearOffset() {
-            this.offsetX = 0;
-            this.offsetY = 0;
-            this.offsetZ = 0;
-        }
-
-        public void clearColor() {
-            this.r = 1;
-            this.g = 1;
-            this.b = 1;
-            this.a = 1;
-        }
-
-        @Override
-        public VertexConsumer addVertex(float x, float y, float z) {
-            return builder.addVertex(x + offsetX, y + offsetY, z + offsetZ);
-        }
-
-        @Override
-        public VertexConsumer setColor(int red, int green, int blue, int alpha) {
-            return builder.setColor((int) (red * r), (int) (green * g), (int) (blue * b), (int) (alpha * a));
-        }
-
-        @Override
-        public VertexConsumer setColor(int color) {
-            int a0 = (color >> 24) & 0xFF;
-            int r0 = (color >> 16) & 0xFF;
-            int g0 = (color >> 8) & 0xFF;
-            int b0 = color & 0xFF;
-            return builder.setColor((int) (r0 * r), (int) (g0 * g), (int) (b0 * b), (int) (a0 * a));
-        }
-
-        @Override
-        public VertexConsumer setUv(float u, float v) {
-            return builder.setUv(u, v);
-        }
-
-        @Override
-        public VertexConsumer setUv1(int u, int v) {
-            return builder.setUv1(u, v);
-        }
-
-        @Override
-        public VertexConsumer setUv2(int u, int v) {
-            return builder.setUv2(u, v);
-        }
-
-        @Override
-        public VertexConsumer setUv3(float u, float v) {
-            return builder.setUv3(u, v);
-        }
-
-        @Override
-        public VertexConsumer setNormal(float x, float y, float z) {
-            return builder.setNormal(x, y, z);
-        }
-
-        @Override
-        public VertexConsumer setLineWidth(float width) {
-            return builder.setLineWidth(width);
-        }
-    }
 }

@@ -3,17 +3,16 @@ package com.lowdragmc.lowdraglib2.gui.hud;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUIClientAccess;
 import com.lowdragmc.lowdraglib2.math.Size;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.neoforged.neoforge.client.gui.GuiLayer;
+import net.neoforged.neoforge.client.gui.HudLayer;
 import org.jetbrains.annotations.Nullable;
 
 import javax.annotation.ParametersAreNonnullByDefault;
 
 @ParametersAreNonnullByDefault
 @FunctionalInterface
-public interface ModularHudLayer extends GuiLayer {
+public interface ModularHudLayer extends HudLayer {
 
     @Nullable ModularUI getModularUI();
 
@@ -45,12 +44,13 @@ public interface ModularHudLayer extends GuiLayer {
         return true;
     }
 
+    /** The HUD takes no pointer, and animates with the world's partial tick rather than the frame time. */
     @Override
-    default void render(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
+    default void render(GuiGraphicsExtractor graphics) {
         var mui = getModularUI();
         if (mui == null) return;
         if (validModularUI(mui)) {
-            var partialTicks = deltaTracker.getGameTimeDeltaPartialTick(false);
+            var partialTicks = graphics.deltaTracker().getGameTimeDeltaPartialTick(false);
             ModularUIClientAccess.getWidget(mui).extractRenderState(graphics, Integer.MAX_VALUE, Integer.MAX_VALUE, partialTicks);
         }
     }

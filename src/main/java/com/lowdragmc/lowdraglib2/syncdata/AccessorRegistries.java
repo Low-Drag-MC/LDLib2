@@ -35,6 +35,7 @@ import net.minecraft.util.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -404,7 +405,7 @@ public class AccessorRegistries {
         setPriority(1000);
         registerAccessor(CustomDirectAccessor.builder(Number.class)
                 .codec(LDLibExtraCodecs.NUMBER)
-                .streamCodec(ByteBufCodecs.fromCodec(LDLibExtraCodecs.NUMBER))
+                .streamCodec(ByteBufCodecs.fromCodec(LDLibExtraCodecs.NUMBER, NbtAccounter::defaultQuota))
                 .codecMark()
                 .build());
         registerAccessor(CustomDirectAccessor.builder(Vector3fc.class, true)
@@ -508,12 +509,12 @@ public class AccessorRegistries {
         if (LDLib2.isClient()) {
             registerAccessor(CustomDirectAccessor.builder(IGuiTexture.class, true)
                     .codec(IGuiTexture.CODEC)
-                    .streamCodec(ByteBufCodecs.fromCodec(IGuiTexture.CODEC))
+                    .streamCodec(ByteBufCodecs.fromCodec(IGuiTexture.CODEC, NbtAccounter::defaultQuota))
                     .copyMark(IGuiTexture::copy)
                     .build());
             registerAccessor(CustomDirectAccessor.builder(IRenderer.class, true)
                     .codec(IRenderer.CODEC)
-                    .streamCodec(ByteBufCodecs.fromCodec(IRenderer.CODEC))
+                    .streamCodec(ByteBufCodecs.fromCodec(IRenderer.CODEC, NbtAccounter::defaultQuota))
                     .build());
         }
         registerAccessor(CustomDirectAccessor.builder(RecipeHolder.class)
@@ -529,7 +530,7 @@ public class AccessorRegistries {
                 .build());
         registerAccessor(CustomDirectAccessor.builder(IResourcePath.class, true)
                 .codec(IResourcePath.CODEC)
-                .streamCodec(ByteBufCodecs.fromCodec(IResourcePath.CODEC))
+                .streamCodec(ByteBufCodecs.fromCodec(IResourcePath.CODEC, NbtAccounter::defaultQuota))
                 .build());
         registerAccessor(CustomDirectAccessor.builder(UITemplate.class)
                 .codec(UITemplate.CODEC)

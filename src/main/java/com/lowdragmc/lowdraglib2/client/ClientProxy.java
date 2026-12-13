@@ -14,6 +14,7 @@ public class ClientProxy extends CommonProxy {
     public ClientProxy(IEventBus eventBus, ModContainer modContainer) {
         super(eventBus);
         eventBus.register(new ClientModBusEventListener());
+        LDMenuScreens.init(eventBus);
         modContainer.registerConfig(ModConfig.Type.CLIENT, LDLibClientConfig.SPEC);
         // Without a screen factory NeoForge shows no Config button for the mod in the mod list, leaving the
         // file as the only way in. ConfigurationScreen builds the screen from the spec.

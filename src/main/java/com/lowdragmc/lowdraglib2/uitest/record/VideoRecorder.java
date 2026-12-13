@@ -16,12 +16,12 @@ import java.nio.file.Path;
  * One take: every frame rendered while it is open goes, in order, into one video file.
  *
  * <p>Per frame, on the render thread: a GPU pass converts the frame to I420 and
- * {@code copyTextureToBuffer} starts an asynchronous read into one of {@value #SLOTS} buffers. When the read
- * completes depends on the graphics backend: OpenGL queues it behind a fence
- * ({@code RenderSystem#queueFencedTask}) that the game drains at the start of every frame, while Vulkan runs
- * it from the {@code submit()} that ends the frame after the one that issued it. Either way the completion
- * runs on the render thread, in the order the reads were issued, so the video comes out in order; it maps
- * the buffer, copies the bytes into a pooled array and hands it to {@link FfmpegEncoder}'s writer thread.
+ * {@code copyTextureToBuffer} starts an asynchronous read into one of {@value #SLOTS} buffers, and the
+ * collection is queued behind it with {@code RenderSystem#queueFencedTask}, which the game drains at the
+ * start of every frame. A fence signals only once the submit it belongs to has finished, so on Vulkan that
+ * is a frame after the one that issued it. The completion runs on the render thread, in the order the reads
+ * were issued, so the video comes out in order; it maps the buffer, copies the bytes into a pooled array
+ * and hands it to {@link FfmpegEncoder}'s writer thread.
  *
  * <p>So nothing here may wait for a read to complete within a frame - on Vulkan it cannot until the frame
  * has been submitted. Capturing never needs to: Vulkan keeps at most two frames in flight, fewer than the
@@ -152,8 +152,8 @@ public final class VideoRecorder {
         converter.convert(view, regionX, regionY, regionWidth, regionHeight);
         int slot = (int) (issued % SLOTS);
         var readback = readbacks[slot];
-        RenderSystem.getDevice().createCommandEncoder()
-                .copyTextureToBuffer(converter.texture(), readback, 0, () -> collect(readback), 0);
+        RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(converter.texture(), readback, 0, 0);
+        RenderSystem.queueFencedTask(() -> collect(readback));
         issued++;
         convertNanos += System.nanoTime() - started;
         VideoClock.advanceFrame();
@@ -165,8 +165,7 @@ public final class VideoRecorder {
      */
     private RenderTarget composite(RenderTarget source) {
         if (composite == null) {
-            // the game's own depth format, which NeoForge may have given a stencil aspect, so every gui pipeline
-            // draws into it unchanged
+            // the gui renderer clears its target's depth after a blur, though no gui pass tests against it
             var depthFormat = Minecraft.getInstance().gameRenderer.mainRenderTarget().getDepthTexture().getFormat();
             composite = new TextureTarget("ldlib2 recording composite", source.width, source.height, GpuFormat.RGBA8_UNORM, depthFormat);
         }
@@ -178,8 +177,6 @@ public final class VideoRecorder {
         }
         var encoder = RenderSystem.getDevice().createCommandEncoder();
         encoder.copyTextureToTexture(sourceColor, color, 0, 0, 0, 0, 0, source.width, source.height);
-        // 0.0, the far plane: the gui draws reversed-Z, testing GREATER_THAN_OR_EQUAL, so 1.0 would hide it all
-        encoder.clearDepthTexture(depth, 0.0);
         overlay.draw(composite);
         return composite;
     }
@@ -211,9 +208,8 @@ public final class VideoRecorder {
     }
 
     /**
-     * Pumps the game's fenced-task queue until {@code count} reads have completed. That only completes OpenGL's
-     * reads; a Vulkan read completes in a frame's {@code submit()}, so on Vulkan this is reached only if every
-     * slot is in flight, which its pipeline depth keeps from happening.
+     * Pumps the game's fenced-task queue until {@code count} reads have completed. A read's task runs once the
+     * submit that issued it has finished on the GPU.
      */
     private void awaitCollected(long count) throws IOException {
         long deadline = System.nanoTime() + READBACK_TIMEOUT_NANOS;

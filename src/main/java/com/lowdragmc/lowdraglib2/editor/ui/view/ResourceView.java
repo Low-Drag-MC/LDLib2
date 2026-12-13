@@ -43,7 +43,6 @@ import dev.vfyjxf.taffy.style.TaffyPosition;
 import lombok.Getter;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
 
 import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
@@ -823,7 +822,7 @@ public class ResourceView extends View {
             // As a default rather than inline, so a theme can give the marker its own accent.
             tabDropPlaceholder.addClass(CLASS_DROP_PLACEHOLDER).moveInlineAsDefault();
             container.addChildAt(tabDropPlaceholder,
-                    Mth.clamp(computeDropIndex(event.x, event.y), 0, container.getChildren().size()));
+                    Math.clamp(computeDropIndex(event.x, event.y), 0, container.getChildren().size()));
             return;
         }
         // Already under the pointer, so where the drop would land has not changed. Worth short
@@ -838,7 +837,7 @@ public class ResourceView extends View {
         if (index > from) index--;
         if (index == from) return;
         tabDropPlaceholder.removeSelf();
-        container.addChildAt(tabDropPlaceholder, Mth.clamp(index, 0, container.getChildren().size()));
+        container.addChildAt(tabDropPlaceholder, Math.clamp(index, 0, container.getChildren().size()));
     }
 
     protected void onStripDragLeave(UIEvent event) {
@@ -907,7 +906,7 @@ public class ResourceView extends View {
         // Taking the tab out shifts everything after it down one, so a target past it has to follow.
         var target = current < index ? index - 1 : index;
         container.removeChild(tab);
-        container.addChildAt(tab, Mth.clamp(target, 0, container.getChildren().size()));
+        container.addChildAt(tab, Math.clamp(target, 0, container.getChildren().size()));
         tab.setDisplay(!isTabHidden(tab));
         captureTabOrder();
     }
@@ -1388,7 +1387,7 @@ public class ResourceView extends View {
                     layout.height(height);
                     layout.marginAll(0);
                 });
-                addChildAt(tabDropPlaceholder, Mth.clamp(dropIndex(event.y), 0, getChildren().size()));
+                addChildAt(tabDropPlaceholder, Math.clamp(dropIndex(event.y), 0, getChildren().size()));
                 return;
             }
             // as in the strip: a marker that moves itself shifts the rows the next index is measured against
@@ -1398,7 +1397,7 @@ public class ResourceView extends View {
             if (index > from) index--;
             if (index == from) return;
             tabDropPlaceholder.removeSelf();
-            addChildAt(tabDropPlaceholder, Mth.clamp(index, 0, getChildren().size()));
+            addChildAt(tabDropPlaceholder, Math.clamp(index, 0, getChildren().size()));
         }
 
         /** Where a row dropped at this height would go: before or after the nearest row showing. */
@@ -1437,7 +1436,7 @@ public class ResourceView extends View {
             var current = getChildren().indexOf(tab);
             if (index < 0 || current < 0) return;
             removeChild(tab);
-            addChildAt(tab, Mth.clamp(current < index ? index - 1 : index, 0, getChildren().size()));
+            addChildAt(tab, Math.clamp(current < index ? index - 1 : index, 0, getChildren().size()));
             tab.setDisplay(!isTabHidden(tab));
             var reordered = new ArrayList<Resource<?>>();
             for (var child : getChildren()) {
@@ -1497,8 +1496,8 @@ public class ResourceView extends View {
                     y = tab.getPositionY() - height;
                 }
             }
-            x = Mth.clamp(x, parent.getPositionX(), Math.max(parent.getPositionX(), parent.getPositionX() + parent.getSizeWidth() - width));
-            y = Mth.clamp(y, parent.getPositionY(), Math.max(parent.getPositionY(), parent.getPositionY() + parent.getSizeHeight() - height));
+            x = Math.clamp(x, parent.getPositionX(), Math.max(parent.getPositionX(), parent.getPositionX() + parent.getSizeWidth() - width));
+            y = Math.clamp(y, parent.getPositionY(), Math.max(parent.getPositionY(), parent.getPositionY() + parent.getSizeHeight() - height));
             var dx = x - getPositionX();
             var dy = y - getPositionY();
             if (Math.abs(dx) < 0.5f && Math.abs(dy) < 0.5f) return;

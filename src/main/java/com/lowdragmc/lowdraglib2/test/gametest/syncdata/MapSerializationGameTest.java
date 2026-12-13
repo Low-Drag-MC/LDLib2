@@ -7,7 +7,7 @@ import com.lowdragmc.lowdraglib2.utils.ByteBufUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.TestData;
@@ -226,7 +226,7 @@ public final class MapSerializationGameTest {
             return m;
         }
 
-        public CompoundTag serializeNBT(HolderLookup.Provider provider) {
+        public CompoundTag serializeNBT(HolderGetter.Provider provider) {
             var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, provider);
             this.serialize(output);
             return output.buildResult();
@@ -657,7 +657,7 @@ public final class MapSerializationGameTest {
         // V has no no-arg ctor → fabrication should fail with helpful message
         @Persisted public final Map<String, NoCtorNested> autoNoCtor = new HashMap<>();
 
-        public CompoundTag serializeNBT(HolderLookup.Provider provider) {
+        public CompoundTag serializeNBT(HolderGetter.Provider provider) {
             var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, provider);
             this.serialize(output);
             return output.buildResult();

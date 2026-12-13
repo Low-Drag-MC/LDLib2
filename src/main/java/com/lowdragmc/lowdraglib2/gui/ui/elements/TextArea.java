@@ -33,10 +33,10 @@ import com.lowdragmc.lowdraglib2.utils.HistoryStack;
 import com.lowdragmc.lowdraglib2.utils.TextUtilities;
 import com.lowdragmc.lowdraglib2.utils.XmlUtils;
 import it.unimi.dsi.fastutil.Pair;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.FontDescription;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.TaffyDisplay;
@@ -45,7 +45,6 @@ import lombok.Setter;
 import lombok.experimental.Accessors;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.Mth;
 import net.minecraft.util.StringUtil;
 import com.mojang.blaze3d.platform.InputConstants;
 import org.w3c.dom.Element;
@@ -428,19 +427,13 @@ public class TextArea extends BindableUIElement<String[]> {
     protected float horizontalClamp(float normalizedValue) {
         var containerWidth = getMaxWidth() - contentView.getContentWidth();
         var fontSize = textAreaStyle.fontSize();
-        return Mth.clamp(Mth.abs(normalizedValue),
-                fontSize / containerWidth,
-                (fontSize + textAreaStyle.lineSpacing()) / containerWidth)
-                * (normalizedValue > 0 ? 1 : -1);
+        return ScrollerView.scrollClamp(normalizedValue, fontSize / containerWidth, (fontSize + textAreaStyle.lineSpacing()) / containerWidth);
     }
 
     protected float verticalClamp(float normalizedValue) {
         var containerHeight = getMaxHeight() - contentView.getContentHeight();
         var fontSize = textAreaStyle.fontSize();
-        return Mth.clamp(Mth.abs(normalizedValue),
-                fontSize / containerHeight,
-                (fontSize + textAreaStyle.lineSpacing()) / containerHeight)
-                * (normalizedValue > 0 ? 1 : -1);
+        return ScrollerView.scrollClamp(normalizedValue, fontSize / containerHeight, (fontSize + textAreaStyle.lineSpacing()) / containerHeight);
     }
 
     protected void updateScrollers() {
@@ -450,9 +443,9 @@ public class TextArea extends BindableUIElement<String[]> {
         var leftWidth = maxWidth - contentView.getContentWidth();
         var leftHeight = maxHeight - contentView.getContentHeight();
         var hP = leftWidth == 0 ? 0 : scrollX / leftWidth;
-        hP = Mth.clamp(hP, 0, 1);
+        hP = Math.clamp(hP, 0, 1);
         var wP = leftHeight == 0 ? 0 : scrollY / leftHeight;
-        wP = Mth.clamp(wP, 0, 1);
+        wP = Math.clamp(wP, 0, 1);
         horizontalScroller.setValue(hP);
         verticalScroller.setValue(wP);
         var mode = textAreaStyle.viewMode();
@@ -552,8 +545,8 @@ public class TextArea extends BindableUIElement<String[]> {
      */
     protected Component styledLineComponent(int line, int from, int to) {
         var text = lines.get(line);
-        from = Mth.clamp(from, 0, text.length());
-        to = Mth.clamp(to, 0, text.length());
+        from = Math.clamp(from, 0, text.length());
+        to = Math.clamp(to, 0, text.length());
         return TextUtilities.withFont(text.substring(from, to), getTextAreaStyle().font());
     }
 
@@ -599,8 +592,8 @@ public class TextArea extends BindableUIElement<String[]> {
     }
 
     public void setCursor(int line, int col) {
-        cursorLine = Mth.clamp(line, 0, lines.size() - 1);
-        cursorCol = Mth.clamp(col, 0, lines.get(cursorLine).length());
+        cursorLine = Math.clamp(line, 0, lines.size() - 1);
+        cursorCol = Math.clamp(col, 0, lines.get(cursorLine).length());
         ensureCursorVisible();
     }
 
@@ -889,7 +882,7 @@ public class TextArea extends BindableUIElement<String[]> {
 
     protected void page(int direction) {
         float visibleLines = Math.max(1, (int) (contentView.getContentHeight() / lineHeight()));
-        int newLine = Mth.clamp(cursorLine + (int) (direction * visibleLines), 0, lines.size() - 1);
+        int newLine = Math.clamp(cursorLine + (int) (direction * visibleLines), 0, lines.size() - 1);
         int col = Math.min(cursorCol, lines.get(newLine).length());
         setCursor(newLine, col);
     }
@@ -975,8 +968,8 @@ public class TextArea extends BindableUIElement<String[]> {
                 var startLine = lines.get(start.line());
                 var endLine = lines.get(end.line());
 
-                var from = Mth.clamp(start.col(), 0, startLine.length());
-                var to = Mth.clamp(end.col(), 0, endLine.length());
+                var from = Math.clamp(start.col(), 0, startLine.length());
+                var to = Math.clamp(end.col(), 0, endLine.length());
 
                 String before = startLine.substring(0, from);
                 String after = endLine.substring(to);
@@ -1250,7 +1243,7 @@ public class TextArea extends BindableUIElement<String[]> {
             }
 
             float contentTotalHeight = Math.max(area.lineHeight(), area.lines.size() * area.lineHeight());
-            scrollY = Mth.clamp(Float.isNaN(scrollY) ? 0 : scrollY, 0, Math.max(0, contentTotalHeight - height));
+            scrollY = Math.clamp(Float.isNaN(scrollY) ? 0 : scrollY, 0, Math.max(0, contentTotalHeight - height));
             scrollX = Math.max(0, Float.isNaN(scrollX) ? 0 : scrollX);
             return Pair.of(scrollX, scrollY);
         }
@@ -1262,7 +1255,7 @@ public class TextArea extends BindableUIElement<String[]> {
             var font = LDFonts.font();
 
             var relY = (float) (mouseY - y + area.getScrollY()) - 2;
-            int line = Mth.clamp((int) Math.floor(relY / area.lineHeight()), 0, Math.max(0, area.lines.size() - 1));
+            int line = Math.clamp((int) Math.floor(relY / area.lineHeight()), 0, Math.max(0, area.lines.size() - 1));
             var lineText = area.lines.get(line);
             var relX = (float) (mouseX - x + area.getScrollX());
 
@@ -1275,11 +1268,11 @@ public class TextArea extends BindableUIElement<String[]> {
             if (subLength >= fullLength) {
                 col = lineText.length();
             } else {
-                var subLen = subWithFont.getString().length();
+                var subLen = subWithFont.getString(Integer.MAX_VALUE).length();
                 float nextCharWidth = font.getSplitter().stringWidth(area.styledLineComponent(line, 0, subLen + 1)) * scale - subLength;
                 col = (relX - subLength) - nextCharWidth / 2f > 0 ? subLen + 1 : subLen;
             }
-            return new Cursor(line, Mth.clamp(col, 0, lineText.length()));
+            return new Cursor(line, Math.clamp(col, 0, lineText.length()));
         }
     }
 
@@ -1323,7 +1316,7 @@ public class TextArea extends BindableUIElement<String[]> {
 
             int firstVisibleLine = (int) Math.floor(area.getScrollY() / area.lineHeight());
             int maxVisibleLines = (int) Math.ceil(height / area.lineHeight()) + 1;
-            int lastVisibleLine = Mth.clamp(firstVisibleLine + maxVisibleLines, 0, Math.max(area.lines.size() - 1, 0));
+            int lastVisibleLine = Math.clamp(firstVisibleLine + maxVisibleLines, 0, Math.max(area.lines.size() - 1, 0));
 
             area.drawContentLines(context, font, scale, x, y, firstVisibleLine, lastVisibleLine);
             drawSelection(area, context, font, scale, x, y, firstVisibleLine, lastVisibleLine);
@@ -1344,8 +1337,8 @@ public class TextArea extends BindableUIElement<String[]> {
                     int from = (line == start.line()) ? start.col() : 0;
                     int to = (line == end.line()) ? end.col() : text.length();
 
-                    from = Mth.clamp(from, 0, text.length());
-                    to = Mth.clamp(to, 0, text.length());
+                    from = Math.clamp(from, 0, text.length());
+                    to = Math.clamp(to, 0, text.length());
 
                     float minX = font.getSplitter().stringWidth(area.styledLineComponent(line, 0, from)) * scale - area.getScrollX();
                     float maxX;
@@ -1359,7 +1352,7 @@ public class TextArea extends BindableUIElement<String[]> {
 
                     DrawerHelperClient.drawSolidRect(
                             context,
-                            RenderPipelines.GUI_TEXT_HIGHLIGHT,
+                            GuiPipeline.TEXT_HIGHLIGHT,
                             x + minX,
                             lineY,
                             maxX - minX,

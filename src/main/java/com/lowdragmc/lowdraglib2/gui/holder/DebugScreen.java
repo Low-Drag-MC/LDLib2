@@ -44,9 +44,10 @@ public class DebugScreen extends ModularUIScreen {
     /**
      * Where the pointer really is.
      *
-     * <p>Minecraft renders the screens beneath a screen layer with the mouse at {@link Integer#MAX_VALUE}
-     * so they cannot report anything as hovered. The inspected UI is one of those, and the debugger
-     * needs its hover, so {@code ModularUI} substitutes this back in.
+     * <p>Minecraft renders the screens beneath a screen layer without a pointer
+     * ({@code GuiGraphicsExtractor#extractWithoutMouse}) so they cannot report anything as hovered. The
+     * inspected UI is one of those, and the debugger needs its hover, so {@code ModularUIWidget}
+     * substitutes this back in.
      */
     public final static Vector2i REAL_MOUSE_POS = new Vector2i();
     public ModularUI targetUI;
@@ -244,12 +245,11 @@ public class DebugScreen extends ModularUIScreen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        REAL_MOUSE_POS.set(mouseX, mouseY);
-        // No depth juggling, unlike 1.21: 26.1's gui renderer is deferred and this layer's own render
-        // states are appended after the ones the layer beneath contributed, so they already sort on
-        // top of the inspected UI and of the debugger overlay it drew.
-        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
+        REAL_MOUSE_POS.set(graphics.mouseX(), graphics.mouseY());
+        // this layer's render states are appended after the ones the layer beneath contributed, so they
+        // already sort on top of the inspected UI and of the debugger overlay it drew
+        super.extractRenderState(graphics);
     }
 
     @Override

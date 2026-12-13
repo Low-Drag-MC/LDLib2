@@ -92,12 +92,12 @@ public class TransformGizmo extends SceneObject implements ISceneRendering, ISce
      */
     public static final RenderType POSITION_COLOR_NO_DEPTH = RenderType.create(
             "ldlib_position_color_no_depth",
-            RenderSetup.builder(LDLibRenderPipelines.POSITION_COLOR_NO_DEPTH)
+            RenderSetup.nonOitBuilder(LDLibRenderPipelines.POSITION_COLOR_NO_DEPTH)
                     .createRenderSetup()
     );
     private static final RenderType NO_DEPTH_LINES = RenderType.create(
             "ldlib_no_depth_lines",
-            RenderSetup.builder(LDLibRenderPipelines.NO_DEPTH_LINES)
+            RenderSetup.nonOitBuilder(LDLibRenderPipelines.NO_DEPTH_LINES)
                     .setLayeringTransform(LayeringTransform.VIEW_OFFSET_Z_LAYERING)
                     .createRenderSetup()
     );

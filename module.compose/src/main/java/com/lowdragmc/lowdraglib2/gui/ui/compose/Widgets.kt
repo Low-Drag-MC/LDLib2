@@ -1324,9 +1324,9 @@ private class ComposedInventorySlots : LdlInventorySlots() {
         if (event.customData === mui) return
         val inventory = mui.player?.inventory ?: return
         rows.forEachIndexed { r, row ->
-            row.slots.forEachIndexed { c, slot -> slot.bind(Slot(inventory, r * 9 + c + 9, 0, 0)) }
+            row.slots.forEachIndexed { c, slot -> slot.bind(Slot(inventory, r * 9 + c + 9, 0, 0, Slot.Section.INVENTORY)) }
         }
-        hotbar.slots.forEachIndexed { i, slot -> slot.bind(Slot(inventory, i, 0, 0)) }
+        hotbar.slots.forEachIndexed { i, slot -> slot.bind(Slot(inventory, i, 0, 0, Slot.Section.HOTBAR)) }
     }
 }
 

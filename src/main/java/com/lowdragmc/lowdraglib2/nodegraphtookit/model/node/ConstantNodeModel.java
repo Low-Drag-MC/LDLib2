@@ -10,7 +10,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.constant.Constant;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.constant.TypeConstant;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.NodeDefinitionScope;
 import lombok.Getter;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
@@ -67,7 +67,7 @@ public class ConstantNodeModel extends NodeModel implements ISingleOutputPortNod
     }
 
     @Override
-    public Tag serializeAdditionalNBT(HolderLookup.Provider provider) {
+    public Tag serializeAdditionalNBT(HolderGetter.Provider provider) {
         var tag = (CompoundTag) super.serializeAdditionalNBT(provider);
         if (constant != null) {
             tag.put("constant", TypeConstant.serializeConstant(constant, provider));
@@ -76,7 +76,7 @@ public class ConstantNodeModel extends NodeModel implements ISingleOutputPortNod
     }
 
     @Override
-    public void deserializeAdditionalNBT(Tag tag, HolderLookup.Provider provider) {
+    public void deserializeAdditionalNBT(Tag tag, HolderGetter.Provider provider) {
         super.deserializeAdditionalNBT(tag, provider);
         if (tag instanceof CompoundTag compound && compound.contains("constant")) {
             constant = TypeConstant.deserializeConstant(compound.getCompoundOrEmpty("constant"), provider);

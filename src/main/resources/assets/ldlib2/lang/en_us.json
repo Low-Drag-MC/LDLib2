@@ -17,8 +17,6 @@
   "ldlib.fluid.amount": "§9Amount: %d/%d",
   "ldlib.item.amount": "§9Amount: %d",
   "ldlib.fluid.temperature": "§cTemperature: %d K",
-  "ldlib.fluid.state_gas": "§aState: Gaseous",
-  "ldlib.fluid.state_liquid": "§aState: Liquid",
   "ldlib.gui.tips.block_selector": "Block Name",
   "ldlib.gui.tips.block_meta": "BlockState Metadata",
   "ldlib.gui.tips.item_selector": "Item Name",

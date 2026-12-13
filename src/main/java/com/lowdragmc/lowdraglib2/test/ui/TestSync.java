@@ -108,7 +108,7 @@ public class TestSync implements IMenuTest {
                     var s2cEvent = button.addRPCEvent(RPCEventBuilder.simple(Fluid.class, fluid -> {
                         // execute from client
                         assert (LDLib2.isRemote());
-                        button.setText(fluid.getFluidType().getDescription());
+                        button.setText(fluid.getDescription());
                     }));
                     button.addServerEventListener(UIEvents.MOUSE_DOWN, e -> {
                         if (fluidTank.getResource(0).getFluid() == Fluids.WATER) {

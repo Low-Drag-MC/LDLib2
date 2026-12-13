@@ -39,6 +39,7 @@ public class UIEvent {
                     byteBuf.writeVarInt(event.shortcutKey);
                     byteBuf.writeVarInt(event.modifiers);
                     byteBuf.writeVarInt(event.codePoint);
+                    byteBuf.writeBoolean(event.repeat);
                 } else {
                     byteBuf.writeBoolean(false);
                 }
@@ -63,6 +64,7 @@ public class UIEvent {
                     event.shortcutKey = byteBuf.readVarInt();
                     event.modifiers = byteBuf.readVarInt();
                     event.codePoint = byteBuf.readVarInt();
+                    event.repeat = byteBuf.readBoolean();
                 }
                 if (byteBuf.readBoolean()) {
                     event.command = byteBuf.readUtf();
@@ -127,9 +129,11 @@ public class UIEvent {
      *   character. Use it for shortcuts named after a letter, the way vanilla's {@code KeyEvent#isCopy}
      *   does, so Ctrl+Z is the key labelled Z on an AZERTY keyboard too.</li>
      *   <li>{@code modifiers} is the {@code SDL_KMOD_*} mask, see {@code InputConstants.MOD_*}.</li>
+     *   <li>{@code repeat}, for a key down: the key is being held, and this is the system repeating it.</li>
      * </ul>
      */
     public int keyCode, shortcutKey, modifiers;
+    public boolean repeat;
     /**
      * Hover Tooltips
      */

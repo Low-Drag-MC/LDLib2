@@ -15,7 +15,7 @@ import com.lowdragmc.lowdraglib2.syncdata.IPersistedSerializable;
 import com.lowdragmc.lowdraglib2.utils.PersistedParser;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
@@ -58,7 +58,7 @@ public interface IGuiTexture extends IPersistedSerializable, IConfigurable, ILDL
 
             @Override
             public void draw(IGuiTexture.MissingTexture texture, com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext context, float x, float y, float width, float height) {
-                context.blitSprite(RenderPipelines.GUI_TEXTURED, context.graphics.guiSprites.missingSprite(), x, y, width, height, -1);
+                context.blitSprite(GuiPipeline.TEXTURED, context.graphics.guiSprites.missingSprite(), x, y, width, height, -1);
             }
         }
     }

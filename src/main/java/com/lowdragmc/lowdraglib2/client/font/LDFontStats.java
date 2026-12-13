@@ -1,10 +1,10 @@
 package com.lowdragmc.lowdraglib2.client.font;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 
 import java.util.Set;
+import net.minecraft.client.gui.GuiPipeline;
 
 /**
  * Opt in instrumentation for the text pipeline, used to check whether the smooth font renderer actually made
@@ -117,13 +117,13 @@ public final class LDFontStats {
     }
 
     /**
-     * Records one glyph submission. 26.1's GUI renderer groups elements by pipeline and texture binding, so a
-     * distinct pair is a distinct draw call - the same thing 1.21 counted as a render type.
+     * Records one glyph submission. The GUI renderer groups elements by pipeline and texture binding, so a
+     * distinct pair is a distinct draw call.
      */
-    public static void batch(RenderPipeline pipeline, GpuTextureView textureView) {
+    public static void batch(GuiPipeline pipeline, GpuTextureView textureView) {
         BATCHES.add(new Batch(pipeline, textureView));
     }
 
-    private record Batch(RenderPipeline pipeline, GpuTextureView textureView) {
+    private record Batch(GuiPipeline pipeline, GpuTextureView textureView) {
     }
 }

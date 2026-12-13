@@ -403,7 +403,7 @@ public class Scene extends UIElement {
             var realDelta = getLocalMouseNormal(event.deltaX, event.deltaY);
             rotationYaw += realDelta.x + 360;
             rotationYaw = rotationYaw % 360;
-            rotationPitch = (float) Mth.clamp(rotationPitch + realDelta.y, -89.9, 89.9);
+            rotationPitch = (float) Math.clamp(rotationPitch + realDelta.y, -89.9, 89.9);
             if (renderer != null) {
                 this.<WorldSceneRenderer>getRenderer().setCameraLookAt(center, camZoom(), Math.toRadians(rotationYaw), Math.toRadians(rotationPitch));
             }
@@ -450,7 +450,7 @@ public class Scene extends UIElement {
 
     protected void onMouseWheel(UIEvent event) {
         if (!intractable || !scalable || event.target != this) return;
-        zoom = (float) Mth.clamp(zoom + (event.deltaY < 0 ? 0.5 : -0.5), 0.1, 999);
+        zoom = (float) Math.clamp(zoom + (event.deltaY < 0 ? 0.5 : -0.5), 0.1, 999);
         if (renderer != null) {
             var renderer = this.<WorldSceneRenderer>getRenderer();
             renderer.setCameraOrtho(range * zoom, range * zoom, range * zoom);

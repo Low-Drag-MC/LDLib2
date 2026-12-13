@@ -16,7 +16,6 @@ import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.TaffyDisplay;
 import lombok.Getter;
 import lombok.experimental.Accessors;
-import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 
 import javax.annotation.ParametersAreNonnullByDefault;
@@ -223,18 +222,22 @@ public class ScrollerView extends UIElement {
 
     protected float horizontalClamp(float normalizedValue) {
         var containerWidth = getContainerWidth() - viewPort.getContentWidth();
-        return Mth.clamp(Mth.abs(normalizedValue),
-                scrollerViewStyle.minScrollPixel() / containerWidth,
-                scrollerViewStyle.maxScrollPixel() / containerWidth)
-                * (normalizedValue > 0 ? 1 : -1);
+        return scrollClamp(normalizedValue, scrollerViewStyle.minScrollPixel() / containerWidth, scrollerViewStyle.maxScrollPixel() / containerWidth);
     }
 
     protected float verticalClamp(float normalizedValue) {
         var containerHeight = getContainerHeight() - viewPort.getContentHeight();
-        return Mth.clamp(Mth.abs(normalizedValue),
-                scrollerViewStyle.minScrollPixel() / containerHeight,
-                scrollerViewStyle.maxScrollPixel() / containerHeight)
-                * (normalizedValue > 0 ? 1 : -1);
+        return scrollClamp(normalizedValue, scrollerViewStyle.minScrollPixel() / containerHeight, scrollerViewStyle.maxScrollPixel() / containerHeight);
+    }
+
+    /**
+     * Clamps the magnitude to {@code [min, max]}, keeping the sign. Unlike {@link Math#clamp} it tolerates the reversed
+     * or NaN bounds that content no bigger than the view gives.
+     */
+    static float scrollClamp(float normalizedValue, float min, float max) {
+        float magnitude = Math.abs(normalizedValue);
+        magnitude = magnitude < min ? min : Math.min(magnitude, max);
+        return magnitude * (normalizedValue > 0 ? 1 : -1);
     }
 
     protected void onViewPortLayoutChanged(UIEvent event) {
@@ -425,7 +428,7 @@ public class ScrollerView extends UIElement {
         } else if (childOffset + childSize > scrolled + portSize) { // the child is after the view port
             target = childOffset + childSize - portSize;
         }
-        scroller.setNormalizedValue(Mth.clamp(target, 0, range) / range);
+        scroller.setNormalizedValue(Math.clamp(target, 0, range) / range);
     }
 
     public ScrollerView addScrollViewChildAt(@Nullable UIElement child, int index) {

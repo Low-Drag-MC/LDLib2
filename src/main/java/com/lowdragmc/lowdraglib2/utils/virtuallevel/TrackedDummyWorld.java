@@ -101,9 +101,9 @@ public class TrackedDummyWorld extends DummyWorld {
 
     @Nonnull
     @Override
-    public Holder<Biome> getBiome(@Nonnull BlockPos pos) {
+    public Holder<Biome> getBiome(int x, int y, int z) {
         Level proxy = proxyWorld.get();
-        return proxy == null ? super.getBiome(pos) : proxy.getBiome(pos);
+        return proxy == null ? super.getBiome(x, y, z) : proxy.getBiome(x, y, z);
     }
 
     @Override

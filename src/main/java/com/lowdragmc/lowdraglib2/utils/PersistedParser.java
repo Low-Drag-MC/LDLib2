@@ -15,14 +15,13 @@ import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.*;
 import io.netty.buffer.ByteBuf;
 import lombok.experimental.UtilityClass;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.*;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.level.storage.*;
-import net.neoforged.neoforge.common.CommonHooks;
 import net.neoforged.neoforge.common.util.ValueIOSerializable;
 import net.neoforged.neoforge.network.connection.ConnectionType;
 
@@ -105,9 +104,9 @@ public final class PersistedParser {
             @Override
             public <T1> DataResult<Pair<T, T1>> decode(DynamicOps<T1> ops, T1 input) {
                 T instance = creator.get();
-                HolderLookup.Provider provider = Platform.getFrozenRegistry();
+                HolderGetter.Provider provider = Platform.getFrozenRegistry();
                 if (ops instanceof RegistryOps<T1> registryOps) {
-                    provider = CommonHooks.extractLookupProvider(registryOps);
+                    provider = registryOps.getterProvider;
                 }
                 if (instance instanceof IPersistedSerializable persistedSerializable) {
                     CompoundTag tag;
@@ -127,9 +126,9 @@ public final class PersistedParser {
 
             @Override
             public <T1> DataResult<T1> encode(T input, DynamicOps<T1> ops, T1 prefix) {
-                HolderLookup.Provider provider = Platform.getFrozenRegistry();
+                HolderGetter.Provider provider = Platform.getFrozenRegistry();
                 if (ops instanceof RegistryOps<T1> registryOps) {
-                    provider = CommonHooks.extractLookupProvider(registryOps);
+                    provider = registryOps.getterProvider;
                 }
                 if (input instanceof IPersistedSerializable persistedSerializable) {
                     try {
@@ -190,8 +189,8 @@ public final class PersistedParser {
         if (output instanceof TagValueOutput tagValueOutput) {
             var ops = tagValueOutput.ops;
             DataResult<Tag> dataResult;
-            if (ops instanceof RegistryOps<?> registryOps && registryOps.lookupProvider instanceof RegistryOps.HolderLookupAdapter adapter) {
-                dataResult = serialize(ops, object, adapter.lookupProvider);
+            if (ops instanceof RegistryOps<?> registryOps) {
+                dataResult = serialize(ops, object, registryOps.getterProvider);
             } else {
                 dataResult = serialize(ops, object, Platform.getFrozenRegistry());
             }
@@ -226,21 +225,21 @@ public final class PersistedParser {
     /**
      * This method is used to serial the specific type data to the object fields with {@link Persisted} or {@link Configurable} annotation.
      */
-    public static CompoundTag serializeNBT(Object object, HolderLookup.Provider provider) {
+    public static CompoundTag serializeNBT(Object object, HolderGetter.Provider provider) {
         return (CompoundTag) serialize(provider.createSerializationContext(NbtOps.INSTANCE), object, provider).result().orElse(new CompoundTag());
     }
 
     /**
      * This method is used to deserialize the NBT data to the object fields with {@link Persisted} or {@link Configurable} annotation.
      */
-    public static void deserializeNBT(CompoundTag tag, Object object, HolderLookup.Provider provider) {
+    public static void deserializeNBT(CompoundTag tag, Object object, HolderGetter.Provider provider) {
         deserialize(provider.createSerializationContext(NbtOps.INSTANCE), tag, object, provider);
     }
 
     /**
      * This method is used to serialize the object fields with {@link Persisted} or {@link Configurable} annotation to specific type data.
      */
-    public static <T> DataResult<T> serialize(DynamicOps<T> op, Object object, HolderLookup.Provider provider) {
+    public static <T> DataResult<T> serialize(DynamicOps<T> op, Object object, HolderGetter.Provider provider) {
         var builder = op.mapBuilder();
         serializeInternal(true, builder, op, new HashMap<>(), object.getClass(), object, provider);
         return builder.build(op.empty());
@@ -252,17 +251,16 @@ public final class PersistedParser {
      * which handles special registries and connection types.
      */
     public static void writeBuff(ByteBuf buf, Object object) {
-        var provider = buf instanceof RegistryFriendlyByteBuf registryBuf ?
-                registryBuf.registryAccess() : Platform.getFrozenRegistry();
         var registryBuf = buf instanceof RegistryFriendlyByteBuf rb ?
-                rb : new RegistryFriendlyByteBuf(buf, provider, ConnectionType.NEOFORGE);
+                rb : new RegistryFriendlyByteBuf(buf, Platform.getFrozenRegistry(), ConnectionType.NEOFORGE);
+        var provider = registryBuf.registries();
         writeStreamBuffInternal(true, registryBuf, object.getClass(), object, provider);
     }
 
     /**
      * This method is used to deserialize the specific type data to the object fields with {@link Persisted} or {@link Configurable} annotation.
      */
-    public static <T> void deserialize(DynamicOps<T> op, T data, Object object, HolderLookup.Provider provider) {
+    public static <T> void deserialize(DynamicOps<T> op, T data, Object object, HolderGetter.Provider provider) {
         op.getMap(data).ifSuccess(map -> deserializeInternal(true, map, op, new HashMap<>(), object.getClass(), object, provider));
     }
 
@@ -274,17 +272,16 @@ public final class PersistedParser {
      * utility method to populate object fields.
      */
     public static void readBuff(ByteBuf buf, Object object) {
-        var provider = buf instanceof RegistryFriendlyByteBuf registryBuf ?
-                registryBuf.registryAccess() : Platform.getFrozenRegistry();
         var registryBuf = buf instanceof RegistryFriendlyByteBuf rb ?
-                rb : new RegistryFriendlyByteBuf(buf, provider, ConnectionType.NEOFORGE);
+                rb : new RegistryFriendlyByteBuf(buf, Platform.getFrozenRegistry(), ConnectionType.NEOFORGE);
+        var provider = registryBuf.registries();
         readStreamBuffInternal(true, registryBuf, new HashMap<>(), object.getClass(), object, provider);
     }
 
     /**
      * This method is used to serialize the object fields with {@link Persisted} or {@link Configurable} annotation to the op data.
      */
-    private static <T> void serializeInternal(boolean root, RecordBuilder<T> recordBuilder, DynamicOps<T> op, Map<String, Method> skipValues, Class<?> clazz, Object object, HolderLookup.Provider provider) {
+    private static <T> void serializeInternal(boolean root, RecordBuilder<T> recordBuilder, DynamicOps<T> op, Map<String, Method> skipValues, Class<?> clazz, Object object, HolderGetter.Provider provider) {
         if (clazz == Object.class || clazz == null) return;
 
         if (root && object instanceof IPersistedSerializable serializable) {
@@ -401,7 +398,7 @@ public final class PersistedParser {
     /**
      * This method is used to deserialize the op data to the object fields with {@link Persisted} or {@link Configurable} annotation.
      */
-    private static <T> void deserializeInternal(boolean root, MapLike<T> map, DynamicOps<T> op, Map<String, Method> setters, Class<?> clazz, Object object, HolderLookup.Provider provider) {
+    private static <T> void deserializeInternal(boolean root, MapLike<T> map, DynamicOps<T> op, Map<String, Method> setters, Class<?> clazz, Object object, HolderGetter.Provider provider) {
         if (clazz == Object.class || clazz == null) return;
 
         if (root && object instanceof IPersistedSerializable serializable) {
@@ -517,7 +514,7 @@ public final class PersistedParser {
      * This internal method performs recursive serialization, traversing the class hierarchy and handling special cases
      * for serializable interfaces and additional data handling.
      */
-    private static void writeStreamBuffInternal(boolean root, RegistryFriendlyByteBuf buf, Class<?> clazz, Object object, HolderLookup.Provider provider) {
+    private static void writeStreamBuffInternal(boolean root, RegistryFriendlyByteBuf buf, Class<?> clazz, Object object, HolderGetter.Provider provider) {
         if (clazz == Object.class || clazz == null) return;
 
         if (root && object instanceof IPersistedSerializable serializable) {
@@ -583,7 +580,7 @@ public final class PersistedParser {
      * pre- and post-deserialization hooks for objects implementing {@link IPersistedSerializable}.
      * Additionally supports fields capable of serialization using {@link ValueIOSerializable}.
      */
-    private static void readStreamBuffInternal(boolean root, RegistryFriendlyByteBuf buf, Map<String, Method> setters, Class<?> clazz, Object object, HolderLookup.Provider provider) {
+    private static void readStreamBuffInternal(boolean root, RegistryFriendlyByteBuf buf, Map<String, Method> setters, Class<?> clazz, Object object, HolderGetter.Provider provider) {
         if (clazz == Object.class || clazz == null) return;
 
         if (root && object instanceof IPersistedSerializable serializable) {

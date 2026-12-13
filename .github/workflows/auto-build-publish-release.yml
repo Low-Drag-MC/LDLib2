@@ -38,6 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      minecraft-version: ${{ steps.version.outputs.minecraft-version }}
       should-publish: ${{ steps.check.outputs.should-publish }}
     steps:
       - name: Checkout repository
@@ -63,23 +64,19 @@ jobs:
       - name: Grant execute permission
         run: chmod +x gradlew
 
-      - name: Get version from gradle.properties
+      - name: Get versions from gradle.properties
         id: version
         run: |
-          if [ -f "gradle.properties" ]; then
-            VERSION=$(grep -E "^mod_version\s*=" gradle.properties | cut -d'=' -f2 | tr -d ' ')
-            if [ -z "$VERSION" ]; then
-              echo "❌ Could not find mod_version in gradle.properties"
-              exit 1
-            fi
-            echo "version=$VERSION" >> $GITHUB_OUTPUT
-            echo "Project version: $VERSION"
-          else
-            echo "❌ gradle.properties not found, falling back to Gradle command"
-            VERSION=$(./gradlew -q printVersion)
-            echo "version=$VERSION" >> $GITHUB_OUTPUT
-            echo "Project version: $VERSION"
+          read_prop() { grep -E "^$1\s*=" gradle.properties | cut -d'=' -f2 | tr -d ' \r'; }
+          VERSION=$(read_prop mod_version)
+          MC_VERSION=$(read_prop minecraft_version)
+          if [ -z "$VERSION" ] || [ -z "$MC_VERSION" ]; then
+            echo "❌ Could not read mod_version / minecraft_version from gradle.properties"
+            exit 1
           fi
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "minecraft-version=$MC_VERSION" >> $GITHUB_OUTPUT
+          echo "Project version: $VERSION (Minecraft $MC_VERSION)"
 
       - name: Check publish conditions
         id: check
@@ -228,15 +225,15 @@ jobs:
             build/libs/!(*-@(all|dev|sources|javadoc|dev-shadow)).jar
             build/libs/*-@(sources).jar
 
-          name: LDLib2-26.3-${{ needs.validate.outputs.version }}-neoforge
-          version: mc26.3-${{ needs.validate.outputs.version }}-neoforge
+          name: LDLib2-${{ needs.validate.outputs.minecraft-version }}-${{ needs.validate.outputs.version }}-neoforge
+          version: mc${{ needs.validate.outputs.minecraft-version }}-${{ needs.validate.outputs.version }}-neoforge
           version-type: ${{ inputs.versionType }}
           changelog-file: CHANGELOG.*
 
           loaders: |
             neoforge
           game-versions: |
-            26.3
+            ${{ needs.validate.outputs.minecraft-version }}
           game-version-filter: none
           java: |
             25

@@ -18,7 +18,6 @@ import lombok.Setter;
 import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.Style;
 
 import java.util.Collections;
@@ -213,7 +212,7 @@ public class TextTexture extends TransformTexture {
                 texture.texts = LDFonts.font().getSplitter()
                         .splitLines(texture.text, texture.width, Style.EMPTY)
                         .stream()
-                        .map(FormattedText::getString)
+                        .map(line -> line.getString(Integer.MAX_VALUE))
                         .collect(Collectors.toList());
                 if (texture.texts.isEmpty()) {
                     texture.texts = Collections.singletonList(texture.text);

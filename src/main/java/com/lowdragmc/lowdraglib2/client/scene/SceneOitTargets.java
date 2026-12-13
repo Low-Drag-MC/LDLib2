@@ -2,36 +2,25 @@ package com.lowdragmc.lowdraglib2.client.scene;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.pipeline.ColorTargetState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.oit.OitRenderPassProvider;
-import net.minecraft.resources.Identifier;
+import net.minecraft.client.renderer.RenderPassLayouts;
+import net.minecraft.client.renderer.oit.OitStage;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Vector4f;
-import org.joml.Vector4fc;
-
-import java.util.EnumMap;
-import java.util.Map;
-import java.util.Optional;
-import java.util.OptionalDouble;
 
 /**
- * A scene's targets for improved (order-independent) transparency, sized to the scene, with the passes
- * {@code LevelRenderer.executeOit} runs around the three phases: the depth-bounds cull after the first, and the
- * composite onto the scene. Render thread only.
+ * A scene's targets for improved (order-independent) transparency, sized to the scene, and the one
+ * {@link RenderPassLayouts#OIT} pass {@code LevelRenderer.executeOit} draws the three phases and their composite in.
+ * The targets only live inside that pass: it clears them as it opens and drops them as it closes.
+ * Render thread only.
  */
 public final class SceneOitTargets implements AutoCloseable {
-    private static final Vector4fc DEPTH_BOUNDS_CLEAR = new Vector4f(-Float.MAX_VALUE, 0, 0, 0);
-    private static final Vector4fc ZERO = new Vector4f(0, 0, 0, 0);
-    private static final int USAGE = GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING
-            | GpuTexture.USAGE_COPY_DST;
-    /** The composite for a scene whose colour is not the level's format. */
-    private static final Map<GpuFormat, RenderPipeline> COMPOSITES = new EnumMap<>(GpuFormat.class);
+    /** Attachments the pass reads back as input attachments, which takes both. */
+    private static final int USAGE = GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING;
 
     private final int width;
     private final int height;
@@ -67,86 +56,62 @@ public final class SceneOitTargets implements AutoCloseable {
         if (current != null && current.width == width && current.height == height) {
             return current;
         }
+        var targets = new SceneOitTargets(width, height);
         if (current != null) {
             current.close();
         }
-        return new SceneOitTargets(width, height);
-    }
-
-    /** Clears what the phases accumulate into. No pass is open. */
-    public void clear() {
-        var encoder = RenderSystem.getDevice().createCommandEncoder();
-        encoder.clearColorTexture(depthBounds, DEPTH_BOUNDS_CLEAR);
-        encoder.clearColorTexture(accumulate, ZERO);
-        for (GpuTexture texture : transmittance) {
-            encoder.clearColorTexture(texture, ZERO);
-        }
-    }
-
-    /** The phases' parameters, testing against {@code depth}. */
-    public OitRenderPassProvider.Parameters parameters(GpuTextureView depth) {
-        return new OitRenderPassProvider.Parameters(depthBoundsView, transmittanceViews, accumulateView, depth);
+        return targets;
     }
 
     /**
-     * After the depth-bounds phase: the bounds without what the opaque scene hides, which the later phases read
-     * ({@code params} is switched to them). No pass is open.
+     * Opens the pass the phases draw in over the scene's {@code color} and {@code depth}, its uniforms bound, in the
+     * depth-bounds phase. The phases then go through {@link #endStage} in their order, and {@link #composite} last.
      */
-    public void cullDepthBounds(GpuTextureView depth, OitRenderPassProvider.Parameters params) {
-        var nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Scene OIT cull depth bounds",
-                depthBoundsCulledView, Optional.empty(), depth, OptionalDouble.empty())) {
-            RenderSystem.bindDefaultUniforms(pass);
-            pass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.BLIT_DEPTH_BOUNDS));
-            pass.setUniform("InSampler", depthBoundsView, nearest);
-            pass.draw(3, 1, 0, 0);
-            pass.setUniform("DepthBoundsSampler", depthBoundsView, nearest);
-            pass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.OIT_DEPTH_BOUNDS_CULL));
-            pass.draw(3, 1, 0, 0);
+    public RenderPass openPass(GpuTextureView color, GpuTextureView depth) {
+        var builder = RenderPassDescriptor.builder(() -> "LDLib2 scene OIT", RenderPassLayouts.OIT);
+        builder.withAttachment(color);
+        builder.withAttachment(depth);
+        builder.withAttachmentDontStore(depthBoundsView, LevelRenderer.DEPTH_BOUNDS_CLEAR_COLOR);
+        builder.withAttachmentDontLoadDontStore(depthBoundsCulledView);
+        for (GpuTextureView view : transmittanceViews) {
+            builder.withAttachmentDontStore(view, LevelRenderer.ZERO_CLEAR_COLOR);
         }
-        params.setDepthBoundsTargetView(depthBoundsCulledView);
+        builder.withAttachmentDontStore(accumulateView, LevelRenderer.ZERO_CLEAR_COLOR);
+        var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(builder.build());
+        RenderSystem.bindDefaultUniforms(pass);
+        pass.setUniform("DepthBoundsSampler", depthBoundsView);
+        bindBins(pass);
+        return pass;
     }
 
-    /** Resolves the phases onto {@code color}, writing the nearest translucent depth into {@code depth}. No pass is open. */
-    public void composite(GpuTextureView color, GpuTextureView depth) {
-        var nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Scene OIT composite",
-                color, Optional.empty(), depth, OptionalDouble.empty())) {
-            RenderSystem.bindDefaultUniforms(pass);
-            pass.setUniform("Sampler0", accumulateView, nearest);
-            for (int i = 0; i < transmittanceViews.length; i++) {
-                pass.setUniform("Coeff" + i, transmittanceViews[i], nearest);
-            }
-            pass.setUniform("DepthBoundsSampler", depthBoundsView, nearest);
-            pass.setPipeline(RenderSystem.getCompiledPipeline(compositeFor(color.texture().getFormat())));
+    /**
+     * Ends {@code stage}, moving {@code pass} to the next phase. After the depth bounds, the bounds the opaque scene
+     * hides are culled first, and the later phases read what is left.
+     */
+    public void endStage(RenderPass pass, OitStage stage) {
+        if (stage == OitStage.DEPTH_BOUNDS) {
+            pass.nextSubpass();
+            pass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.BLIT_DEPTH_BOUNDS, pass.activeSubpass()));
             pass.draw(3, 1, 0, 0);
+            pass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.OIT_DEPTH_BOUNDS_CULL, pass.activeSubpass()));
+            pass.draw(3, 1, 0, 0);
+            pass.setUniform("DepthBoundsSampler", depthBoundsCulledView);
         }
+        pass.nextSubpass();
     }
 
+    /** Resolves the phases onto the scene, in the last subpass of {@code pass}, once every stage has ended. */
+    public void composite(RenderPass pass) {
+        pass.setUniform("AccumulateSampler", accumulateView);
+        bindBins(pass);
+        pass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.OIT_COMPOSITE, pass.activeSubpass()));
+        pass.draw(3, 1, 0, 0);
+    }
 
-    private static RenderPipeline compositeFor(GpuFormat format) {
-        var vanilla = RenderPipelines.OIT_COMPOSITE;
-        var target = vanilla.getColorTargetStates().getFirst();
-        if (target == null || target.format() == format) {
-            return vanilla;
+    private void bindBins(RenderPass pass) {
+        for (int i = 0; i < transmittanceViews.length; i++) {
+            pass.setUniform("Bins" + i, transmittanceViews[i]);
         }
-        return COMPOSITES.computeIfAbsent(format, f -> vanilla.toBuilder()
-                .withLocation(Identifier.fromNamespaceAndPath("ldlib2", "pipeline/scene_oit_composite_" + f.name().toLowerCase()))
-                .withColorTargetState(0, new ColorTargetState(target.blendFunction(), f, target.writeMask()))
-                .build());
-    }
-
-    public GpuTextureView accumulate() {
-        return accumulateView;
-    }
-
-    /** The bounds before the cull, as the composite reads them. */
-    public GpuTextureView depthBounds() {
-        return depthBoundsView;
-    }
-
-    public GpuTextureView[] transmittance() {
-        return transmittanceViews.clone();
     }
 
     @Override

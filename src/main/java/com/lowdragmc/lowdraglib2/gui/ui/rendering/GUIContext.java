@@ -16,11 +16,11 @@ import com.lowdragmc.lowdraglib2.gui.texture.renderstate.FloatColoredTriangleRen
 import com.lowdragmc.lowdraglib2.gui.texture.renderstate.FloatRoundedRectRenderState;
 import com.lowdragmc.lowdraglib2.gui.texture.renderstate.FloatTiledBlitRenderState;
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
@@ -343,25 +343,25 @@ public class GUIContext implements IGUIContext {
     }
 
     public void fill(
-            RenderPipeline renderPipeline, float x0, float y0, float x1, float y1,
+            GuiPipeline guiPipeline, float x0, float y0, float x1, float y1,
             int colorU0V0, int colorU0V1, int colorU1V1, int colorU1V0
     ) {
         this.addGuiElement(
                 new FloatColoredRectangleRenderState(
-                        renderPipeline, TextureSetup.noTexture(), this.pose.copyPose(), x0, y0, x1, y1,
+                        guiPipeline, TextureSetup.noTexture(), this.pose.copyPose(), x0, y0, x1, y1,
                         ColorUtils.mulColor(colorU0V0, elementColor), ColorUtils.mulColor(colorU0V1, elementColor), ColorUtils.mulColor(colorU1V1, elementColor), ColorUtils.mulColor(colorU1V0, elementColor), graphics.peekScissorStack()
                 )
         );
     }
 
     public void fillTriangle(
-            RenderPipeline renderPipeline,
+            GuiPipeline guiPipeline,
             Vector2f position0, Vector2f position1, Vector2f position2,
             int color0, int color1, int color2
     ) {
         this.addGuiElement(
                 new FloatColoredTriangleRenderState(
-                        renderPipeline, TextureSetup.noTexture(), this.pose.copyPose(),
+                        guiPipeline, TextureSetup.noTexture(), this.pose.copyPose(),
                         position0, position1, position2,
                         ColorUtils.mulColor(color0, elementColor),
                         ColorUtils.mulColor(color1, elementColor),
@@ -372,15 +372,15 @@ public class GUIContext implements IGUIContext {
     }
 
     public void fillTriangle(
-            RenderPipeline renderPipeline,
+            GuiPipeline guiPipeline,
             Vector2f position0, Vector2f position1, Vector2f position2,
             int color
     ) {
-        this.fillTriangle(renderPipeline, position0, position1, position2, color, color, color);
+        this.fillTriangle(guiPipeline, position0, position1, position2, color, color, color);
     }
 
     public void blit(
-            RenderPipeline renderPipeline,
+            GuiPipeline guiPipeline,
             Identifier texture,
             float x, float y,
             float u, float v,
@@ -390,7 +390,7 @@ public class GUIContext implements IGUIContext {
             int color
     ) {
         this.innerBlit(
-                renderPipeline,
+                guiPipeline,
                 texture,
                 x,
                 x + width,
@@ -405,7 +405,7 @@ public class GUIContext implements IGUIContext {
     }
 
     public void blit(
-            RenderPipeline renderPipeline,
+            GuiPipeline guiPipeline,
             Identifier texture,
             float x, float y,
             float width, float height,
@@ -414,7 +414,7 @@ public class GUIContext implements IGUIContext {
             int color
     ) {
         this.innerBlit(
-                renderPipeline,
+                guiPipeline,
                 texture,
                 x, x + width,
                 y, y + height,
@@ -424,27 +424,27 @@ public class GUIContext implements IGUIContext {
         );
     }
 
-    public void blitSprite(RenderPipeline renderPipeline, Identifier location,
+    public void blitSprite(GuiPipeline guiPipeline, Identifier location,
                            float x, float y, float width, float height, int color) {
         var sprite = graphics.guiSprites.getSprite(location);
         var scaling = getSpriteScaling(sprite);
         switch (scaling) {
             case GuiSpriteScaling.Stretch stretch ->
-                    this.blitSprite(renderPipeline, sprite, x, y, width, height, color);
+                    this.blitSprite(guiPipeline, sprite, x, y, width, height, color);
             case GuiSpriteScaling.Tile tile ->
-                    this.blitTiledSprite(renderPipeline, sprite, x, y, width, height, 0, 0, tile.width(), tile.height(), tile.width(), tile.height(), color);
+                    this.blitTiledSprite(guiPipeline, sprite, x, y, width, height, 0, 0, tile.width(), tile.height(), tile.width(), tile.height(), color);
             case GuiSpriteScaling.NineSlice nineSlice ->
-                    this.blitNineSlicedSprite(renderPipeline, sprite, nineSlice, x, y, width, height, color);
+                    this.blitNineSlicedSprite(guiPipeline, sprite, nineSlice, x, y, width, height, color);
             default -> {
             }
         }
     }
 
-    public void blitSprite(RenderPipeline renderPipeline, TextureAtlasSprite sprite,
+    public void blitSprite(GuiPipeline guiPipeline, TextureAtlasSprite sprite,
                            float x, float y, float width, float height, int color) {
         if (width != 0 && height != 0) {
             this.innerBlit(
-                    renderPipeline, sprite.atlasLocation(),
+                    guiPipeline, sprite.atlasLocation(),
                     x, x + width, y, y + height,
                     sprite.getU0(), sprite.getU1(), sprite.getV0(), sprite.getV1(),
                     color
@@ -453,7 +453,7 @@ public class GUIContext implements IGUIContext {
     }
 
     public void blitSprite(
-            RenderPipeline renderPipeline,
+            GuiPipeline guiPipeline,
             TextureAtlasSprite sprite,
             float spriteWidth,
             float spriteHeight,
@@ -467,7 +467,7 @@ public class GUIContext implements IGUIContext {
     ) {
         if (width != 0 && height != 0) {
             this.innerBlit(
-                    renderPipeline,
+                    guiPipeline,
                     sprite.atlasLocation(),
                     x,
                     x + width,
@@ -483,7 +483,7 @@ public class GUIContext implements IGUIContext {
     }
 
     public void blitTiledSprite(
-            RenderPipeline renderPipeline,
+            GuiPipeline guiPipeline,
             TextureAtlasSprite sprite,
             float x, float y, float width, float height,
             float textureX, float textureY, float tileWidth, float tileHeight, float spriteWidth, float spriteHeight,
@@ -492,11 +492,11 @@ public class GUIContext implements IGUIContext {
         if (width > 0 && height > 0) {
             if (tileWidth > 0 && tileHeight > 0) {
                 var spriteTexture = mc.getTextureManager().getTexture(sprite.atlasLocation());
-                var texture = spriteTexture.getTextureView();
+                var texture = spriteTexture.textureView();
                 this.submitTiledBlit(
-                        renderPipeline,
+                        guiPipeline,
                         texture,
-                        spriteTexture.getSampler(),
+                        spriteTexture.sampler(),
                         tileWidth,
                         tileHeight,
                         x,
@@ -516,7 +516,7 @@ public class GUIContext implements IGUIContext {
     }
 
     public void blitNineSlicedSprite(
-            RenderPipeline renderPipeline, TextureAtlasSprite sprite, GuiSpriteScaling.NineSlice nineSlice,
+            GuiPipeline guiPipeline, TextureAtlasSprite sprite, GuiSpriteScaling.NineSlice nineSlice,
             float x, float y, float width, float height, int color
     ) {
         var border = nineSlice.border();
@@ -527,11 +527,11 @@ public class GUIContext implements IGUIContext {
         var sw = nineSlice.width();
         var sh = nineSlice.height();
         if (width == nineSlice.width() && height == nineSlice.height()) {
-            this.blitSprite(renderPipeline, sprite, sw, sh, 0, 0, x, y, width, height, color);
+            this.blitSprite(guiPipeline, sprite, sw, sh, 0, 0, x, y, width, height, color);
         } else if (height == nineSlice.height()) {
-            this.blitSprite(renderPipeline, sprite, nineSlice.width(), nineSlice.height(), 0, 0, x, y, borderLeft, height, color);
+            this.blitSprite(guiPipeline, sprite, nineSlice.width(), nineSlice.height(), 0, 0, x, y, borderLeft, height, color);
             this.blitNineSliceInnerSegment(
-                    renderPipeline, nineSlice, sprite,
+                    guiPipeline, nineSlice, sprite,
                     x + borderLeft, y,
                     width - borderRight - borderLeft,
                     height,
@@ -544,7 +544,7 @@ public class GUIContext implements IGUIContext {
                     color
             );
             this.blitSprite(
-                    renderPipeline,
+                    guiPipeline,
                     sprite,
                     nineSlice.width(),
                     nineSlice.height(),
@@ -557,9 +557,9 @@ public class GUIContext implements IGUIContext {
                     color
             );
         } else if (width == nineSlice.width()) {
-            this.blitSprite(renderPipeline, sprite, nineSlice.width(), nineSlice.height(), 0, 0, x, y, width, borderTop, color);
+            this.blitSprite(guiPipeline, sprite, nineSlice.width(), nineSlice.height(), 0, 0, x, y, width, borderTop, color);
             this.blitNineSliceInnerSegment(
-                    renderPipeline,
+                    guiPipeline,
                     nineSlice,
                     sprite,
                     x,
@@ -575,7 +575,7 @@ public class GUIContext implements IGUIContext {
                     color
             );
             this.blitSprite(
-                    renderPipeline,
+                    guiPipeline,
                     sprite,
                     nineSlice.width(),
                     nineSlice.height(),
@@ -588,9 +588,9 @@ public class GUIContext implements IGUIContext {
                     color
             );
         } else {
-            this.blitSprite(renderPipeline, sprite, nineSlice.width(), nineSlice.height(), 0, 0, x, y, borderLeft, borderTop, color);
+            this.blitSprite(guiPipeline, sprite, nineSlice.width(), nineSlice.height(), 0, 0, x, y, borderLeft, borderTop, color);
             this.blitNineSliceInnerSegment(
-                    renderPipeline,
+                    guiPipeline,
                     nineSlice,
                     sprite,
                     x + borderLeft,
@@ -606,7 +606,7 @@ public class GUIContext implements IGUIContext {
                     color
             );
             this.blitSprite(
-                    renderPipeline,
+                    guiPipeline,
                     sprite,
                     nineSlice.width(),
                     nineSlice.height(),
@@ -619,7 +619,7 @@ public class GUIContext implements IGUIContext {
                     color
             );
             this.blitSprite(
-                    renderPipeline,
+                    guiPipeline,
                     sprite,
                     nineSlice.width(),
                     nineSlice.height(),
@@ -632,7 +632,7 @@ public class GUIContext implements IGUIContext {
                     color
             );
             this.blitNineSliceInnerSegment(
-                    renderPipeline,
+                    guiPipeline,
                     nineSlice,
                     sprite,
                     x + borderLeft,
@@ -648,7 +648,7 @@ public class GUIContext implements IGUIContext {
                     color
             );
             this.blitSprite(
-                    renderPipeline,
+                    guiPipeline,
                     sprite,
                     nineSlice.width(),
                     nineSlice.height(),
@@ -661,7 +661,7 @@ public class GUIContext implements IGUIContext {
                     color
             );
             this.blitNineSliceInnerSegment(
-                    renderPipeline,
+                    guiPipeline,
                     nineSlice,
                     sprite,
                     x,
@@ -677,7 +677,7 @@ public class GUIContext implements IGUIContext {
                     color
             );
             this.blitNineSliceInnerSegment(
-                    renderPipeline,
+                    guiPipeline,
                     nineSlice,
                     sprite,
                     x + borderLeft,
@@ -693,7 +693,7 @@ public class GUIContext implements IGUIContext {
                     color
             );
             this.blitNineSliceInnerSegment(
-                    renderPipeline,
+                    guiPipeline,
                     nineSlice,
                     sprite,
                     x + width - borderRight,
@@ -712,7 +712,7 @@ public class GUIContext implements IGUIContext {
     }
 
     private void blitNineSliceInnerSegment(
-            RenderPipeline renderPipeline, GuiSpriteScaling.NineSlice nineSlice, TextureAtlasSprite sprite,
+            GuiPipeline guiPipeline, GuiSpriteScaling.NineSlice nineSlice, TextureAtlasSprite sprite,
             float x, float y, float width, float height,
             int textureX, int textureY, int textureWidth, int textureHeight,
             int spriteWidth,
@@ -722,7 +722,7 @@ public class GUIContext implements IGUIContext {
         if (width > 0 && height > 0) {
             if (nineSlice.stretchInner()) {
                 this.innerBlit(
-                        renderPipeline,
+                        guiPipeline,
                         sprite.atlasLocation(),
                         x,
                         x + width,
@@ -736,14 +736,14 @@ public class GUIContext implements IGUIContext {
                 );
             } else {
                 this.blitTiledSprite(
-                        renderPipeline, sprite, x, y, width, height, textureX, textureY, textureWidth, textureHeight, spriteWidth, spriteHeight, color
+                        guiPipeline, sprite, x, y, width, height, textureX, textureY, textureWidth, textureHeight, spriteWidth, spriteHeight, color
                 );
             }
         }
     }
 
     private void submitTiledBlit(
-            RenderPipeline pipeline,
+            GuiPipeline pipeline,
             GpuTextureView textureView,
             GpuSampler sampler,
             float tileWidth, float tileHeight,
@@ -766,12 +766,12 @@ public class GUIContext implements IGUIContext {
      * The view is drawn when the frame is, not now: it must stay open until then.
      */
     public void blit(
-            RenderPipeline renderPipeline, GpuTextureView textureView, GpuSampler sampler,
+            GuiPipeline guiPipeline, GpuTextureView textureView, GpuSampler sampler,
             float x0, float y0, float x1, float y1, float u0, float u1, float v0, float v1, int color
     ) {
         addGuiElement(
                 new FloatBlitRenderState(
-                        renderPipeline,
+                        guiPipeline,
                         TextureSetup.singleTexture(textureView, sampler),
                         pose.copyPose(),
                         x0, y0, x1, y1, u0, u1, v0, v1, ColorUtils.mulColor(color, elementColor), graphics.peekScissorStack()
@@ -780,13 +780,13 @@ public class GUIContext implements IGUIContext {
     }
 
     public void innerBlit(
-            RenderPipeline renderPipeline, Identifier location, float x0, float x1, float y0, float y1, float u0, float u1, float v0, float v1, int color
+            GuiPipeline guiPipeline, Identifier location, float x0, float x1, float y0, float y1, float u0, float u1, float v0, float v1, int color
     ) {
         var texture = mc.getTextureManager().getTexture(location);
         addGuiElement(
                 new FloatBlitRenderState(
-                        renderPipeline,
-                        TextureSetup.singleTexture(texture.getTextureView(), texture.getSampler()),
+                        guiPipeline,
+                        TextureSetup.singleTexture(texture.textureView(), texture.sampler()),
                         pose.copyPose(),
                         x0, y0, x1, y1, u0, u1, v0, v1, ColorUtils.mulColor(color, elementColor), graphics.peekScissorStack()
                 )

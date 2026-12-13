@@ -24,7 +24,7 @@ import java.util.Optional;
  * simply wrap across its rows, and the bytes past {@link #frameBytes} are never read.
  *
  * <p>Goes through the GPU abstraction rather than raw GL: {@link LDLibRenderPipelines#UITEST_I420} (shader
- * {@code ldlib2:uitest/i420}, after the game's own {@code core/screenquad}), a render pass into a texture of its own,
+ * {@code ldlib2:uitest/i420}, after the game's own {@code core/screentriangle}), a render pass into a texture of its own,
  * and a uniform buffer. Nothing it does touches state the game's own passes rely on, so there is nothing to save and
  * restore around it. Rows are read bottom-up, as the game's own {@code Screenshot} reads its target on either backend.
  */
@@ -82,7 +82,8 @@ final class YuvConverter implements AutoCloseable {
      */
     void convert(GpuTextureView source, float regionX, float regionY, float regionWidth, float regionHeight) {
         var device = RenderSystem.getDevice();
-        var pipeline = RenderSystem.getCompiledPipelineNullable(LDLibRenderPipelines.UITEST_I420);
+        var pipeline = RenderSystem.getCompiledPipelineNullable(LDLibRenderPipelines.UITEST_I420,
+                LDLibRenderPipelines.I420_LAYOUT.subpass(0));
         if (pipeline == null) {
             throw new IllegalStateException("the I420 conversion shader did not compile, see the log");
         }
@@ -99,7 +100,8 @@ final class YuvConverter implements AutoCloseable {
                     .get();
             encoder.writeToBuffer(params.slice(), data);
         }
-        try (var pass = encoder.createRenderPass(() -> "ldlib2 recording i420", textureView, Optional.empty())) {
+        try (var pass = encoder.createRenderPass(() -> "ldlib2 recording i420", LDLibRenderPipelines.I420_LAYOUT,
+                textureView, Optional.empty())) {
             pass.setPipeline(pipeline);
             pass.setUniform("Source", source, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
             pass.setUniform("I420Params", params);

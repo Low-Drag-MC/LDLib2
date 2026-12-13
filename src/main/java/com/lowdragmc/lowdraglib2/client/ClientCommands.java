@@ -6,9 +6,11 @@ import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.uitest.UITestRunner;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.suggestions.SuggestLiteralString;
 import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
@@ -58,11 +60,7 @@ public class ClientCommands {
                         }))
                 .then(createLiteral("run")
                         .then(Commands.argument("selection", StringArgumentType.greedyString())
-                                .suggests((context, builder) -> {
-                                    builder.suggest("all");
-                                    UITestRunner.registeredScenarioNames().forEach(builder::suggest);
-                                    return builder.buildFuture();
-                                })
+                                .suggests(suggestAllOr(UITestRunner.registeredScenarioNames()))
                                 .executes(context -> {
                                     var selection = StringArgumentType.getString(context, "selection");
                                     var error = UITestRunner.runInteractive(selection);
@@ -77,11 +75,7 @@ public class ClientCommands {
                                 })))
                 .then(createLiteral("record")
                         .then(Commands.argument("selection", StringArgumentType.greedyString())
-                                .suggests((context, builder) -> {
-                                    builder.suggest("all");
-                                    UITestRunner.registeredRecordingNames().forEach(builder::suggest);
-                                    return builder.buildFuture();
-                                })
+                                .suggests(suggestAllOr(UITestRunner.registeredRecordingNames()))
                                 .executes(context -> {
                                     var selection = StringArgumentType.getString(context, "selection");
                                     var error = UITestRunner.recordInteractive(selection);
@@ -93,6 +87,14 @@ public class ClientCommands {
                                             "Recording: " + selection + " (videos go to the recordings folder)"), false);
                                     return 1;
                                 })));
+    }
+
+    // suggestions must be a serialisable kind, so the names are fixed when the tree is built
+    private static SuggestionProvider<CommandSourceStack> suggestAllOr(List<String> names) {
+        var values = new ArrayList<String>(names.size() + 1);
+        values.add("all");
+        values.addAll(names);
+        return new SuggestLiteralString(values).toBrigadier();
     }
 
     /**

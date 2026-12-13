@@ -21,6 +21,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.SpawnEggItem;
+import net.minecraft.world.item.component.TypedEntityData;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.fluids.FluidStack;
 
@@ -135,12 +136,12 @@ public class RegistrySearchComponent<T> extends SearchComponentConfigurator<T> {
         public Fluid(String name, Supplier<net.minecraft.world.level.material.Fluid> supplier, Consumer<net.minecraft.world.level.material.Fluid> onUpdate, net.minecraft.world.level.material.Fluid defaultValue, boolean forceUpdate) {
             super(name, supplier, onUpdate, defaultValue, forceUpdate, BuiltInRegistries.FLUID, UIElementProvider.iconText(
                     fluid -> {
-                        var bucket = fluid.getBucket();
-                        if (bucket != Items.AIR) return new ItemStackTexture(bucket);
+                        var bucket = BuiltInRegistries.ITEM.getValue(fluid.getBucket());
+                        if (bucket != null && bucket != Items.AIR) return new ItemStackTexture(bucket);
                         if (fluid == Fluids.EMPTY) return IGuiTexture.EMPTY;
                         return new FluidStackTexture(fluid);
                     },
-                    fluid -> Component.translatable(fluid.getFluidType().getDescriptionId())
+                    net.minecraft.world.level.material.Fluid::getDescription
             ));
             setFilter(fluid -> fluid != Fluids.EMPTY && fluid.isSource(fluid.defaultFluidState()));
 
@@ -157,7 +158,7 @@ public class RegistrySearchComponent<T> extends SearchComponentConfigurator<T> {
                         fluidStack -> setValue(fluidStack.getFluid(), true));
             }
 
-            setTranslator(fluid -> LocalizationUtils.format(fluid.getFluidType().getDescriptionId()));
+            setTranslator(fluid -> LocalizationUtils.format(fluid.getDescriptionId()));
         }
     }
 
@@ -196,10 +197,7 @@ public class RegistrySearchComponent<T> extends SearchComponentConfigurator<T> {
 
         @Nullable
         public net.minecraft.world.entity.EntityType<?> getTypeFromEgg(ItemStack itemStack) {
-            if (itemStack.getItem() instanceof SpawnEggItem eggItem) {
-                return eggItem.getType(itemStack);
-            }
-            return null;
+            return itemStack.getItem() instanceof SpawnEggItem ? TypedEntityData.getType(itemStack) : null;
         }
     }
 

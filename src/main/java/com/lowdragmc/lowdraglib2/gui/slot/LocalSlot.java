@@ -16,7 +16,7 @@ import net.minecraft.world.item.ItemStack;
 @KJSBindings
 public class LocalSlot extends Slot {
     public LocalSlot() {
-        super(new UnlimitedContainer(), 0, 0, 0);
+        super(new UnlimitedContainer(), 0, 0, 0, Section.CONTAINER);
     }
 
     private static class UnlimitedContainer extends SimpleContainer {

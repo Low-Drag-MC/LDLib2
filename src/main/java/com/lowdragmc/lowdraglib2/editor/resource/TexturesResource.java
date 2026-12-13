@@ -8,7 +8,7 @@ import com.lowdragmc.lowdraglib2.gui.texture.SpriteTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.UIResourceTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.integration.kjs.KJSBindings;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 
@@ -66,12 +66,12 @@ public class TexturesResource extends Resource<IGuiTexture> {
     }
 
     @Override
-    public Tag serializeResource(IGuiTexture value, HolderLookup.Provider provider) {
+    public Tag serializeResource(IGuiTexture value, HolderGetter.Provider provider) {
         return IGuiTexture.CODEC.encodeStart(provider.createSerializationContext(NbtOps.INSTANCE), value).result().orElse(null);
     }
 
     @Override
-    public IGuiTexture deserializeResource(Tag nbt, HolderLookup.Provider provider) {
+    public IGuiTexture deserializeResource(Tag nbt, HolderGetter.Provider provider) {
         return IGuiTexture.CODEC.parse(provider.createSerializationContext(NbtOps.INSTANCE), nbt).result().orElse(IGuiTexture.MISSING_TEXTURE);
     }
 

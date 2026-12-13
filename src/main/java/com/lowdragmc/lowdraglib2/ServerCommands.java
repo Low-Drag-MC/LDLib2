@@ -24,20 +24,25 @@ import net.minecraft.network.chat.Style;
  * @implNote ServerCommands
  */
 public class ServerCommands {
-	public static List<LiteralArgumentBuilder<CommandSourceStack>> createServerCommands() {
+	/**
+	 * @param selection command requirements must be permission checks, so singleplayer-only commands are left off
+	 *                  a dedicated server's tree instead, as vanilla does with {@code /publish}.
+	 */
+	public static List<LiteralArgumentBuilder<CommandSourceStack>> createServerCommands(Commands.CommandSelection selection) {
         var commands = new ArrayList<LiteralArgumentBuilder<CommandSourceStack>>();
-        commands.addAll(List.of(
-                Commands.literal("ldlib2_ui_editor").requires(s -> s.getServer().isSingleplayer())
-                        .executes(context -> {
-                    if (!context.getSource().getServer().isSingleplayer()) {
-                        context.getSource().sendFailure(Component.literal("This command can only be used in singleplayer"));
-                        return 0;
-                    }
-                    if (context.getSource().getPlayer() == null) return 0;
-                    PlayerUIMenuType.openUI(context.getSource().getPlayer(), UIEditor.WINDOW_ID);
-                    return 1;
-                })
-        ));
+        if (selection != Commands.CommandSelection.DEDICATED) {
+            commands.add(Commands.literal("ldlib2_ui_editor")
+                    .executes(context -> {
+                        // an integrated server opened to LAN still registers it
+                        if (!context.getSource().getServer().isSingleplayer()) {
+                            context.getSource().sendFailure(Component.literal("This command can only be used in singleplayer"));
+                            return 0;
+                        }
+                        if (context.getSource().getPlayer() == null) return 0;
+                        PlayerUIMenuType.openUI(context.getSource().getPlayer(), UIEditor.WINDOW_ID);
+                        return 1;
+                    }));
+        }
         if (LDLib2Registries.MENU_TESTS != null && !LDLib2Registries.MENU_TESTS.values().isEmpty()) {
             commands.add(createMenuTestCommands());
         }

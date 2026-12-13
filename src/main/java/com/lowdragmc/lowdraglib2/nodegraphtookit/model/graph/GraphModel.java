@@ -34,7 +34,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.wire.WireReroutePointMode
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.wire.WireSide;
 import com.lowdragmc.lowdraglib2.utils.TagUtils;
 import lombok.Getter;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -2250,7 +2250,7 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
      */
     @Nullable
     public SubgraphNodeModel extractSelectionToLocalSubgraph(List<? extends GraphElementModel> selection,
-                                                             HolderLookup.Provider provider) {
+                                                             HolderGetter.Provider provider) {
         if (selection == null || selection.isEmpty()) return null;
         if (!allowSubgraphCreation()) {
             LDLib2.LOGGER.warn("Subgraph creation is disabled on this graph.");
@@ -2625,13 +2625,13 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
         };
     }
 
-    private static CompoundTag serializeModel(Model model, HolderLookup.Provider provider) {
+    private static CompoundTag serializeModel(Model model, HolderGetter.Provider provider) {
         var output = TagValueOutput.createWithContext(ProblemReporter.Collector.DISCARDING, provider);
         model.serialize(output);
         return output.buildResult();
     }
 
-    private static void deserializeModel(Model model, CompoundTag tag, HolderLookup.Provider provider) {
+    private static void deserializeModel(Model model, CompoundTag tag, HolderGetter.Provider provider) {
         model.deserialize(TagValueInput.create(ProblemReporter.Collector.DISCARDING, provider, tag));
     }
 
@@ -2640,7 +2640,7 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
      * Each item is stored as a CompoundTag with its uid, type ("variable" or "group"),
      * and for groups, their serialized data and nested children.
      */
-    private ListTag serializeGroupItems(GroupModelBase group, HolderLookup.Provider provider) {
+    private ListTag serializeGroupItems(GroupModelBase group, HolderGetter.Provider provider) {
         var itemsTag = new ListTag();
         for (var item : group.getItems()) {
             var itemTag = new CompoundTag();
@@ -2664,7 +2664,7 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
     /**
      * Recursively deserializes group items and rebuilds the parent-child hierarchy.
      */
-    private void deserializeGroupItems(GroupModel parent, ListTag itemsTag, HolderLookup.Provider provider) {
+    private void deserializeGroupItems(GroupModel parent, ListTag itemsTag, HolderGetter.Provider provider) {
         for (int i = 0; i < itemsTag.size(); i++) {
             var itemTag = itemsTag.getCompoundOrEmpty(i);
             var type = itemTag.getStringOr("type", "");
@@ -2692,7 +2692,7 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
     }
 
     @Override
-    public Tag serializeAdditionalNBT(HolderLookup.@NotNull Provider provider) {
+    public Tag serializeAdditionalNBT(HolderGetter.@NotNull Provider provider) {
         var tag = new CompoundTag();
 
         // 1. Variables
@@ -2787,7 +2787,7 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
     }
 
     @Override
-    public void deserializeAdditionalNBT(Tag tag, HolderLookup.@NotNull Provider provider) {
+    public void deserializeAdditionalNBT(Tag tag, HolderGetter.@NotNull Provider provider) {
         if (!(tag instanceof CompoundTag compound)) return;
 
         // Clear existing state
@@ -3181,13 +3181,13 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
     /**
      * Data record holding serialized copy/paste information.
      */
-    public record CopyPasteData(CompoundTag tag, HolderLookup.Provider provider) {}
+    public record CopyPasteData(CompoundTag tag, HolderGetter.Provider provider) {}
 
     /**
      * Copies the given elements (nodes + internal wires) into a serialized CopyPasteData.
      * Only nodes are copied; wires whose both endpoints belong to the selected set are included automatically.
      */
-    public CopyPasteData copyElements(List<? extends GraphElementModel> elements, HolderLookup.Provider provider) {
+    public CopyPasteData copyElements(List<? extends GraphElementModel> elements, HolderGetter.Provider provider) {
         // 1. Filter to AbstractNodeModel. Block nodes are excluded — they can't be pasted as
         // top-level nodes (they need a parent context), and a block's data already travels with
         // its parent context via ContextNodeModel.serializeAdditionalNBT, so copying the context

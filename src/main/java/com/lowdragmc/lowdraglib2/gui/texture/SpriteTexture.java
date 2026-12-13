@@ -27,7 +27,7 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.experimental.Accessors;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.resources.Identifier;
 
 import java.util.Map;
@@ -219,9 +219,9 @@ public class SpriteTexture extends TransformTexture {
 
         private static Size resolveImageSize(SpriteTexture texture) {
             try {
-                return Minecraft.getInstance().getTextureManager().getTexture(texture.getImageLocation()) instanceof ITextureSize textureSize
-                        ? Size.of(textureSize.ldlib2$getImageWidth(), textureSize.ldlib2$getImageHeight())
-                        : Size.of(1, 1);
+                // a 2d texture is uploaded at its image's size, so the view's size is the image's
+                var view = Minecraft.getInstance().getTextureManager().getTexture(texture.getImageLocation()).textureView();
+                return Size.of(view.getWidth(0), view.getHeight(0));
             } catch (Exception e) {
                 return Size.of(1, 1);
             }
@@ -373,7 +373,7 @@ public class SpriteTexture extends TransformTexture {
         private static void drawQuad(SpriteTexture texture, GUIContext context,
                                      float x, float y, float w, float h,
                                      float u0, float v0, float u1, float v1) {
-            context.blit(RenderPipelines.GUI_TEXTURED, texture.getImageLocation(),
+            context.blit(GuiPipeline.TEXTURED, texture.getImageLocation(),
                     x, y, w, h, u0, v0, u1, v1, texture.color);
         }
     }

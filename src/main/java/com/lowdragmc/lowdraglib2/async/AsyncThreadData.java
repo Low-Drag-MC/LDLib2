@@ -3,15 +3,11 @@ package com.lowdragmc.lowdraglib2.async;
 import com.google.common.util.concurrent.ThreadFactoryBuilder;
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.Platform;
-import com.mojang.serialization.MapCodec;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import lombok.Getter;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.saveddata.SavedData;
-import net.minecraft.world.level.saveddata.SavedDataType;
 
 import javax.annotation.Nullable;
 import javax.annotation.ParametersAreNonnullByDefault;
@@ -20,35 +16,43 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.*;
 import java.util.function.Supplier;
 
 /**
  * @author KilaBash
  * @date 2022/9/7
- * @implNote AsyncWorldSavedData
- * used for Async logic, it's world-related.
+ * @implNote used for Async logic, one per server level: made on first use, released when the level unloads.
  * all logic runnable {@link IAsyncLogic} will be constantly executed in a async thread per tick.
  * warning, you have to add and remove runnable manually.
  */
 @ParametersAreNonnullByDefault
-public class AsyncThreadData extends SavedData {
-    public static final SavedDataType<AsyncThreadData> TYPE = new SavedDataType<>(
-            LDLib2.id("async_thread"),
-            AsyncThreadData::new,
-            serverLevel -> MapCodec.unitCodec(() -> new AsyncThreadData(serverLevel)),
-            DataFixTypes.LEVEL
-    );
+public class AsyncThreadData {
+    private static final Map<ServerLevel, AsyncThreadData> BY_LEVEL = new WeakHashMap<>();
     private static final String THREAD_NAME_FORMAT = "LDLib Async Thread-%d";
     private static final int DEFAULT_SCHEDULE_PERIOD_MS = 50;
 
-    public final @Nullable WeakReference<ServerLevel> serverLevel;
+    public final WeakReference<ServerLevel> serverLevel;
 
     public static AsyncThreadData getOrCreate(ServerLevel serverLevel) {
-        return serverLevel.getDataStorage().computeIfAbsent(TYPE);
+        synchronized (BY_LEVEL) {
+            return BY_LEVEL.computeIfAbsent(serverLevel, AsyncThreadData::new);
+        }
     }
 
-    private AsyncThreadData(@Nullable ServerLevel serverLevel) {
+    /** Stops the level's async thread, if it has one, and lets go of its data. */
+    public static void release(ServerLevel serverLevel) {
+        AsyncThreadData data;
+        synchronized (BY_LEVEL) {
+            data = BY_LEVEL.remove(serverLevel);
+        }
+        if (data != null) {
+            data.releaseExecutorService();
+        }
+    }
+
+    private AsyncThreadData(ServerLevel serverLevel) {
         this.serverLevel = new WeakReference<>(serverLevel);
     }
 
@@ -65,7 +69,6 @@ public class AsyncThreadData extends SavedData {
     private long periodID = Long.MIN_VALUE;
 
     public void createExecutorService() {
-        if (serverLevel == null) return;
         if (executorService != null && !executorService.isShutdown()) return;
         executorService = Executors.newSingleThreadScheduledExecutor(THREAD_FACTORY);
         executorService.scheduleAtFixedRate(this::searchingTask, 0, DEFAULT_SCHEDULE_PERIOD_MS, TimeUnit.MILLISECONDS);
@@ -88,7 +91,6 @@ public class AsyncThreadData extends SavedData {
      * @param logic runnable
      */
     public void addAsyncLogic(IAsyncLogic logic) {
-        if (serverLevel == null) return;
         asyncLogics.merge(new LogicKey(logic), 1, Integer::sum);
         createExecutorService();
     }
@@ -98,7 +100,6 @@ public class AsyncThreadData extends SavedData {
      * @param logic runnable
      */
     public void removeAsyncLogic(IAsyncLogic logic) {
-        if (serverLevel == null) return;
         asyncLogics.computeIfPresent(new LogicKey(logic), (key, count) -> count > 1 ? count - 1 : null);
         if (asyncLogics.isEmpty()) {
             releaseExecutorService();
@@ -108,7 +109,7 @@ public class AsyncThreadData extends SavedData {
     private void searchingTask() {
         var tasks = new LinkedHashMap<Object, PeriodTask>();
         try {
-            if (serverLevel == null || serverLevel.get() == null) return;
+            if (serverLevel.get() == null) return;
             if (Platform.isServerNotSafe()) return;
             PERIOD_TASKS.set(tasks);
             asyncLogics.forEach((key, count) -> {
@@ -190,7 +191,7 @@ public class AsyncThreadData extends SavedData {
 
     private void runOnServer(Collection<PeriodTask> tasks) {
         if (tasks.isEmpty()) return;
-        var level = serverLevel == null ? null : serverLevel.get();
+        var level = serverLevel.get();
         if (level == null) return;
         var server = level.getServer();
         if (!Platform.serverSafe(server)) return;

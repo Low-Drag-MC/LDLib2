@@ -3,12 +3,12 @@ package com.lowdragmc.lowdraglib2.client.window;
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.core.mixins.accessor.RenderSystemAccessor;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.platform.MacosUtil;
 import com.mojang.blaze3d.systems.RenderSystem;
 import it.unimi.dsi.fastutil.ints.Int2LongMap;
 import it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import lombok.Getter;
-import net.minecraft.client.input.InputQuirks;
 import net.minecraft.client.input.PreeditEvent;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.sdl.SDLError;
@@ -183,7 +183,15 @@ public final class OsWindow {
         switch (event.type()) {
             case SDLEvents.SDL_EVENT_KEY_DOWN, SDLEvents.SDL_EVENT_KEY_UP -> {
                 var key = event.key();
-                var action = !key.down() ? InputConstants.RELEASE : key.repeat() ? InputConstants.REPEAT : InputConstants.PRESS;
+                int action;
+                if (MacosUtil.IS_MACOS && key.scancode() == InputConstants.KEY_CAPSLOCK) {
+                    // as vanilla's handler reads it: macOS sends caps lock down as it locks and again as it
+                    // unlocks, and up never
+                    if (!key.down()) break;
+                    action = (key.mod() & InputConstants.MOD_CAPS_LOCK) != 0 ? InputConstants.PRESS : InputConstants.RELEASE;
+                } else {
+                    action = !key.down() ? InputConstants.RELEASE : key.repeat() ? InputConstants.REPEAT : InputConstants.PRESS;
+                }
                 enqueue(new OsWindowEvent.Key(key.scancode(), key.key(), action, key.mod() & 0xFFFF));
             }
             case SDLEvents.SDL_EVENT_TEXT_INPUT -> {
@@ -212,16 +220,7 @@ public final class OsWindow {
             }
             case SDLEvents.SDL_EVENT_MOUSE_WHEEL -> {
                 var wheel = event.wheel();
-                double scrollX = wheel.x();
-                double scrollY = wheel.y();
-                // The same platform convention vanilla's own handler applies: on macOS a shift-scroll
-                // arrives as horizontal, and means vertical.
-                if (InputQuirks.SHIFT_INVERTS_SCROLL_AXIS && scrollY == 0 && scrollX != 0
-                        && (SDLKeyboard.SDL_GetModState() & InputConstants.MOD_SHIFT) != 0) {
-                    scrollY = -scrollX;
-                    scrollX = 0;
-                }
-                enqueue(new OsWindowEvent.Scroll(scrollX, scrollY));
+                enqueue(new OsWindowEvent.Scroll(wheel.x(), wheel.y()));
             }
             case SDLEvents.SDL_EVENT_WINDOW_MOUSE_ENTER -> {
                 // Another window may have changed the process-wide cursor in the meantime.

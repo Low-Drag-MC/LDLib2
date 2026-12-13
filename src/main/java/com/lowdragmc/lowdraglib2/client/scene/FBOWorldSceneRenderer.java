@@ -6,7 +6,6 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.*;
 import lombok.Getter;
-import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.BlockHitResult;
@@ -92,7 +91,8 @@ public class FBOWorldSceneRenderer extends WorldSceneRenderer {
                 GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT, GpuFormat.RGBA8_UNORM,
                 resolutionWidth, resolutionHeight, 1, 1);
         colorTextureView = device.createTextureView(colorTexture);
-        GpuFormat depthFormat = Minecraft.getInstance().gameRenderer.mainRenderTarget().getDepthTexture().getFormat();
+        // the depth of RenderPassLayouts.COLOR_DEPTH, the layout the world's pipelines draw in
+        GpuFormat depthFormat = GpuFormat.D32_FLOAT;
         // 9 (RENDER_ATTACHMENT | COPY_DST) + 2 (COPY_SRC) = 11.
         // COPY_SRC is required so WorldSceneRenderer.readDepthPixelAsync can copyTextureToBuffer
         // for hover/pick depth read-back (vanilla's PIP framework omits it; scene PIP targets get it

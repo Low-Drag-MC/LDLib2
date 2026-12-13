@@ -1,5 +1,6 @@
 package com.lowdragmc.lowdraglib2.core.mixins.ui;
 
+import com.lowdragmc.lowdraglib2.gui.holder.IAbstractContainerScreenExt;
 import com.lowdragmc.lowdraglib2.gui.holder.IModularUIHolder;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUIClientAccess;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -62,7 +63,12 @@ public abstract class ScreenMixin extends AbstractContainerEventHandler implemen
                     if (!mui.shouldCloseOnKeyInventory()) {
                         InputConstants.Key mouseKey = InputConstants.getKey(event);
                         if (minecraft.options.keyInventory.isActiveAndMatches(mouseKey)) {
-                            cir.setReturnValue(ModularUIClientAccess.getWidget(mui).keyPressed(event));
+                            var handled = ModularUIClientAccess.getWidget(mui).keyPressed(event);
+                            // whether or not anything in it took the key, or a container screen closes on it
+                            if (this instanceof IAbstractContainerScreenExt screen) {
+                                screen.ldlib2$markUiTookInput();
+                            }
+                            cir.setReturnValue(handled);
                         }
                     }
                 }

@@ -17,7 +17,7 @@ import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import com.lowdragmc.lowdraglib2.utils.AssetFiles;
 import com.lowdragmc.lowdraglib2.utils.AssetMounts;
@@ -165,7 +165,7 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
     }
 
     @Nullable
-    public CompoundTag serializeNBT(T value, HolderLookup.Provider provider) {
+    public CompoundTag serializeNBT(T value, HolderGetter.Provider provider) {
         var tag = resourceInstance.resource.serializeResource(value, provider);
         if (tag == null) return null;
         var nbt = new CompoundTag();
@@ -175,7 +175,7 @@ public final class FileResourceProvider<T> extends ResourceProvider<T>  {
     }
 
     @Nullable
-    public T deserializeNBT(CompoundTag nbt, HolderLookup.Provider provider) {
+    public T deserializeNBT(CompoundTag nbt, HolderGetter.Provider provider) {
         if (nbt.getStringOr("type", "").equals(resourceInstance.resource.getName())) {
             return resourceInstance.resource.deserializeResource(nbt.get("data"), provider);
         }

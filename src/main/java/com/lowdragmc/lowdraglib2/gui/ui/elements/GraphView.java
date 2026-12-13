@@ -21,7 +21,6 @@ import dev.vfyjxf.taffy.style.TaffyPosition;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.client.Minecraft;
-import net.minecraft.util.Mth;
 
 import javax.annotation.ParametersAreNonnullByDefault;
 import java.util.ArrayList;
@@ -268,7 +267,7 @@ public class GraphView extends UIElement {
      * view rendering at the old zoom until the next pan or relayout.
      */
     public void setScale(float scale) {
-        var newScale = Mth.clamp(scale, graphViewStyle.minScale(), graphViewStyle.maxScale());
+        var newScale = clampScale(scale);
         if (newScale == this.scale) return;
         this.scale = newScale;
         refreshContentTransform();
@@ -381,13 +380,24 @@ public class GraphView extends UIElement {
         fit(minX, minY, maxX, maxY, minScaleBound);
     }
 
+    private float clampScale(float scale) {
+        return clampScale(scale, graphViewStyle.minScale(), graphViewStyle.maxScale());
+    }
+
+    /** A style whose minimum exceeds its maximum pins the scale to the minimum. */
+    static float clampScale(float scale, float min, float max) {
+        return Math.clamp(scale, min, Math.max(min, max));
+    }
+
     public void fit(float minX, float minY, float maxX, float maxY, float minScaleBound) {
         float w = Math.max(1f, maxX - minX);
         float h = Math.max(1f, maxY - minY);
 
         float sW = getContentWidth() / w;
         float sH = getContentHeight() / h;
-        float newScale = Mth.clamp(Math.min(sW, sH), Math.max(minScaleBound, graphViewStyle.minScale()), graphViewStyle.maxScale());
+        float maxScale = graphViewStyle.maxScale();
+        // the bound the content asks for gives way to the style's maximum
+        float newScale = Math.clamp(Math.min(sW, sH), Math.min(Math.max(minScaleBound, graphViewStyle.minScale()), maxScale), maxScale);
 
         offsetX = minX;
         offsetY = minY;
@@ -412,7 +422,7 @@ public class GraphView extends UIElement {
 
     protected void onDragSourceUpdate(UIEvent event) {
         if (event.dragHandler.draggingObject instanceof DragOffset(float startOffsetX, float startOffsetY)) {
-            float invS = 1f / Math.max(0.0001f, Mth.clamp(scale, graphViewStyle.minScale(), graphViewStyle.maxScale()));
+            float invS = 1f / Math.max(0.0001f, clampScale(scale));
             var localMouse = getLocalMouse(event.x, event.y);
             var localStart = getLocalMouse(event.dragStartX, event.dragStartY);
             offsetX = startOffsetX + (localStart.x - localMouse.x) * invS;
@@ -425,7 +435,7 @@ public class GraphView extends UIElement {
         if (graphViewStyle.allowZoom() && event.target == this
                 && isSelfOrChildHover()
                 && isMouseOverContent(event.x, event.y)) {
-            var newScale = Mth.clamp(scale + event.deltaY * 0.1f, graphViewStyle.minScale(), graphViewStyle.maxScale());
+            var newScale = clampScale(scale + event.deltaY * 0.1f);
             if (newScale != scale) {
                 var localMouse = getLocalMouse(event.x, event.y);
                 var rx = localMouse.x - this.getPositionX();
@@ -494,7 +504,7 @@ public class GraphView extends UIElement {
     public static GridFineLevel resolveGridFineLevel(float scale, float base, float minPixels, int subdivisions) {
         double level = Math.ceil(Math.log(minPixels / (base * scale)) / Math.log(subdivisions));
         float size = base * (float) Math.pow(subdivisions, level);
-        float fade = Mth.clamp((size * scale - minPixels) / (minPixels * (subdivisions - 1f)), 0f, 1f);
+        float fade = Math.clamp((size * scale - minPixels) / (minPixels * (subdivisions - 1f)), 0f, 1f);
         return new GridFineLevel(size, fade);
     }
 
@@ -509,7 +519,7 @@ public class GraphView extends UIElement {
 
     /** Scales a colour's alpha, leaving RGB alone. */
     static int withAlphaFactor(int color, float factor) {
-        int alpha = Math.round(((color >>> 24) & 0xFF) * Mth.clamp(factor, 0f, 1f));
+        int alpha = Math.round(((color >>> 24) & 0xFF) * Math.clamp(factor, 0f, 1f));
         return (alpha << 24) | (color & 0x00FFFFFF);
     }
 

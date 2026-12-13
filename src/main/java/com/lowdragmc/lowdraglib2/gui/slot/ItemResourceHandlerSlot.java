@@ -38,7 +38,15 @@ public class ItemResourceHandlerSlot extends Slot {
     }
 
     public ItemResourceHandlerSlot(ResourceHandler<ItemResource> itemHandler, int index, int xPosition, int yPosition) {
-        super(emptyInventory, index, xPosition, yPosition);
+        this(itemHandler, index, xPosition, yPosition, Section.CONTAINER);
+    }
+
+    /**
+     * @param section what the slot is part of, which the screen groups its slots by for narration and keyboard
+     *                navigation
+     */
+    public ItemResourceHandlerSlot(ResourceHandler<ItemResource> itemHandler, int index, int xPosition, int yPosition, Section section) {
+        super(emptyInventory, index, xPosition, yPosition, section);
         this.itemHandler = itemHandler;
         this.index = index;
     }

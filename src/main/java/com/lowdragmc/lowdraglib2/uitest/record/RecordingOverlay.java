@@ -18,10 +18,11 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.render.GuiRenderer;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.gui.GuiRenderState;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.ExternalTextureProvider;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
@@ -250,7 +251,7 @@ public final class RecordingOverlay implements InputListener, AutoCloseable {
     /** An exact rectangle without anti-aliased edges, so adjacent bands meet without a seam. */
     private static void fillRect(GUIContext graphics, float x, float y, float width, float height, int color) {
         if (width <= 0 || height <= 0) return;
-        graphics.fill(RenderPipelines.GUI, x, y, x + width, y + height, color, color, color, color);
+        graphics.fill(GuiPipeline.DEFAULT, x, y, x + width, y + height, color, color, color, color);
     }
 
     private void drawCaption(GUIContext graphics, float unit, float dt) {
@@ -307,7 +308,7 @@ public final class RecordingOverlay implements InputListener, AutoCloseable {
         pose.translate(x, y);
         pose.scale(scale, scale);
         pose.translate(-sprite.tipX, -sprite.tipY);
-        graphics.blit(RenderPipelines.GUI_TEXTURED, sprite.location, 0, 0, sprite.width, sprite.height, 0, 0, 1, 1, -1);
+        graphics.blit(GuiPipeline.TEXTURED, sprite.location, 0, 0, sprite.width, sprite.height, 0, 0, 1, 1, -1);
         pose.popPose();
     }
 
@@ -393,6 +394,8 @@ public final class RecordingOverlay implements InputListener, AutoCloseable {
     private static final class CursorSprite {
         private final Identifier location;
         private final boolean beam;
+        @Nullable
+        private TextureResources texture;
         private int heightPx = -1;
         private int width;
         private int height;
@@ -408,15 +411,26 @@ public final class RecordingOverlay implements InputListener, AutoCloseable {
             int px = Math.max(16, shownHeightPx) * 2;
             if (px == heightPx) return;
             heightPx = px;
-            var image = rasterize(px);
-            width = image.getWidth();
-            height = image.getHeight();
-            Minecraft.getInstance().getTextureManager().register(location, new LinearTexture(location, image));
+            var previous = texture;
+            // sampled linearly: the pointer is drawn at half the size it was rasterised at
+            try (var image = rasterize(px)) {
+                width = image.getWidth();
+                height = image.getHeight();
+                texture = TextureResources.from2dImage(location::toString, image,
+                        RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+            }
+            // an external provider leaves the texture to its owner, so the one it replaces is closed here
+            Minecraft.getInstance().getTextureManager().registerProvider(location, new ExternalTextureProvider(texture));
+            if (previous != null) {
+                previous.close();
+            }
         }
 
         private void release() {
-            if (heightPx > 0) {
+            if (texture != null) {
                 Minecraft.getInstance().getTextureManager().release(location);
+                texture.close();
+                texture = null;
                 heightPx = -1;
             }
         }
@@ -494,14 +508,6 @@ public final class RecordingOverlay implements InputListener, AutoCloseable {
     private static float smoothstep(float edge0, float edge1, float value) {
         float t = clamp01((value - edge0) / (edge1 - edge0));
         return t * t * (3 - 2 * t);
-    }
-
-    /** A texture sampled linearly: the pointer is drawn at half the size it was rasterised at. */
-    private static final class LinearTexture extends DynamicTexture {
-        private LinearTexture(Identifier location, NativeImage image) {
-            super(location::toString, image);
-            this.sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
-        }
     }
 
     // endregion

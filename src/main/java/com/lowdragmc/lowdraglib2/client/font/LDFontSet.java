@@ -205,7 +205,7 @@ public class LDFontSet implements net.minecraft.client.gui.GlyphSource, AutoClos
         if (cached == null) {
             var slot = manager.atlas(bucket).whiteSlot();
             cached = new LDBakedGlyph(SpecialGlyphs.WHITE, slot.page().renderTypes(),
-                    slot.page().getTextureView(), slot.page().getSampler(),
+                    slot.page().textureView(), slot.page().sampler(),
                     slot.u0(), slot.u1(), slot.v0(), slot.v1(), 0f, 1f, 0f, 1f);
             whiteGlyphs.put(bucket, cached);
         }
@@ -279,8 +279,8 @@ public class LDFontSet implements net.minecraft.client.gui.GlyphSource, AutoClos
         } else {
             bakedRasterCount++;
         }
-        return new LDBakedGlyph(info, slot.page().renderTypes(), slot.page().getTextureView(),
-                slot.page().getSampler(), slot.u0(), slot.u1(), slot.v0(), slot.v1(),
+        return new LDBakedGlyph(info, slot.page().renderTypes(), slot.page().textureView(),
+                slot.page().sampler(), slot.u0(), slot.u1(), slot.v0(), slot.v1(),
                 raw.left(), raw.right(), raw.top(), raw.bottom());
     }
 

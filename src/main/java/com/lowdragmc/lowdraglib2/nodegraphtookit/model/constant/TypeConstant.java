@@ -11,7 +11,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.DynamicOps;
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
@@ -97,7 +97,7 @@ public class TypeConstant extends Constant {
      * <p>The whole method is try/catched at the outer level so a corrupt accessor or codec can
      * never crash a graph save — at worst the affected value is dropped from the tag.</p>
      */
-    public static CompoundTag serializeConstant(Constant constant, HolderLookup.Provider provider) {
+    public static CompoundTag serializeConstant(Constant constant, HolderGetter.Provider provider) {
         var tag = new CompoundTag();
         try {
             if (constant.getTypeHandle() != null) {
@@ -131,7 +131,7 @@ public class TypeConstant extends Constant {
      * <p>Wrapped in try/catch so a corrupt tag never throws past this call.</p>
      */
     @Nullable
-    public static Constant deserializeConstant(CompoundTag tag, HolderLookup.Provider provider) {
+    public static Constant deserializeConstant(CompoundTag tag, HolderGetter.Provider provider) {
         try {
             if (!tag.contains("type")) return null;
             var typeId = tag.getStringOr("type", "");
@@ -171,7 +171,7 @@ public class TypeConstant extends Constant {
         // ignored. The constant keeps the builder default set by initializationCallback. Not a
         // failure.
         if (!target.isSerializationEnabled()) return;
-        HolderLookup.Provider provider;
+        HolderGetter.Provider provider;
         try {
             provider = Platform.getFrozenRegistry();
         } catch (Exception e) {
@@ -193,7 +193,7 @@ public class TypeConstant extends Constant {
      * {@code deserializeFailed=true} on the constant if any present entry couldn't be decoded.
      * Used by both Phase 1 (fresh constant) and Phase 2 (existing constant with builder state).
      */
-    private static void decodeFieldsInto(Constant target, HolderLookup.Provider provider, CompoundTag tag) {
+    private static void decodeFieldsInto(Constant target, HolderGetter.Provider provider, CompoundTag tag) {
         DynamicOps<Tag> ops;
         try {
             ops = provider.createSerializationContext(NbtOps.INSTANCE);

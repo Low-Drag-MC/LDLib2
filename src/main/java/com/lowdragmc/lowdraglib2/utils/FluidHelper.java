@@ -4,11 +4,13 @@ import lombok.experimental.UtilityClass;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvent;
-import net.minecraft.world.level.BlockAndLightGetter;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.common.SoundActions;
+import net.neoforged.neoforge.fluids.FluidInstance;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.FluidType;
+import net.neoforged.neoforge.registries.datamaps.builtin.FluidTemperature;
+import net.neoforged.neoforge.registries.datamaps.builtin.NeoForgeDataMaps;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * @author KilaBash
@@ -19,35 +21,35 @@ import net.neoforged.neoforge.fluids.FluidType;
 public final class FluidHelper {
 
     public static int getBucket() {
-        return FluidType.BUCKET_VOLUME;
+        return FluidInstance.BUCKET_VOLUME;
     }
 
     public static Component getDisplayName(FluidStack fluidStack) {
-        return fluidStack.getFluid().getFluidType().getDescription(fluidStack);
+        return fluidStack.getFluid().getDescription(fluidStack);
     }
 
-    public static int getTemperature(FluidStack fluidStack) {
-        return fluidStack.getFluid().getFluidType().getTemperature(fluidStack);
-    }
-
-    public static boolean isLighterThanAir(FluidStack fluidStack) {
-        return fluidStack.getFluid().getFluidType().isLighterThanAir();
-    }
-
-    public static boolean canBePlacedInWorld(FluidStack fluidStack, BlockAndLightGetter level, BlockPos pos) {
-        return fluidStack.getFluid().getFluidType().canBePlacedInLevel(level, pos, fluidStack);
+    /**
+     * @return the fluid's temperature in Kelvin, or null when the data map has no entry for it
+     */
+    @Nullable
+    public static Integer getTemperature(FluidStack fluidStack) {
+        FluidTemperature temperature = fluidStack.getData(NeoForgeDataMaps.FLUID_TEMPERATURES);
+        return temperature == null ? null : temperature.kelvin();
     }
 
     public static boolean doesVaporize(FluidStack fluidStack, Level level, BlockPos pos) {
-        return fluidStack.getFluid().getFluidType().isVaporizedOnPlacement(level, pos, fluidStack);
+        return fluidStack.getFluid().isVaporizedOnPlacement(level, pos, fluidStack);
     }
 
+    @Nullable
     public static SoundEvent getEmptySound(FluidStack fluidStack) {
-        return fluidStack.getFluid().getFluidType().getSound(fluidStack, SoundActions.BUCKET_EMPTY);
+        return fluidStack.getFluid().getSound(SoundActions.BUCKET_EMPTY);
     }
 
+    /** The fluid's own pickup sound, as a bucket filling with it plays. */
+    @Nullable
     public static SoundEvent getFillSound(FluidStack fluidStack) {
-        return fluidStack.getFluid().getFluidType().getSound(fluidStack, SoundActions.BUCKET_FILL);
+        return fluidStack.getFluid().getPickupSound().orElse(null);
     }
 
     public static Object toRealFluidStack(FluidStack fluidStack) {

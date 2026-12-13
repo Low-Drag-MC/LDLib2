@@ -40,6 +40,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /// Surgical mixin to support visual-layer sub-renderers and UIs hosted in their own OS window:
 /// (1) make `renderState` swappable so a sub-GuiRenderer can adopt a captured sub-state
@@ -100,7 +101,7 @@ public abstract class GuiRendererMixin implements IGuiRendererExt {
     @Redirect(
             method = {
                     "draw",
-                    "enableScissor",
+                    "tryEnableScissor",
                     "preparePictureInPicture",
                     "getGuiScaleInvalidatingItemAtlasIfChanged"
             },
@@ -118,18 +119,13 @@ public abstract class GuiRendererMixin implements IGuiRendererExt {
     /// fall on every third physical pixel the target has. Where LDLib recorded the unrounded
     /// rectangle ({@link IPreciseScissor}), that is quantised here instead — once, against the real
     /// grid — so a clip inside a zoomed graph view tracks the content instead of snapping to the gui
-    /// pixel grid as it pans.
+    /// pixel grid as it pans. An untagged rectangle takes vanilla's path, which the
+    /// {@code windowRenderState} redirect above already points at the right target for a hosted window.
     ///
-    /// This is the only half of 26.1's version left. The other half was clipping against the right
-    /// *target* for a hosted window, and the {@code windowRenderState} redirect above already does
-    /// that for vanilla's own {@code enableScissor} — so an untagged rectangle needs no help here and
-    /// is left to take vanilla's path untouched.
-    ///
-    /// One scale factor, not the ratio 26.1 had to reconstruct: 26.2 builds the projection from this
-    /// same state as `width / guiScale` exactly, on the game window and a hosted one alike, so a gui
-    /// unit is exactly {@code guiScale} pixels either way.
-    @Inject(method = "enableScissor", at = @At("HEAD"), cancellable = true)
-    private void ldlib2$scissorPrecisely(ScreenRectangle rectangle, RenderPass renderPass, CallbackInfo ci) {
+    /// The projection is `width / guiScale` on the game window and a hosted one alike, so a gui unit
+    /// is exactly {@code guiScale} pixels either way.
+    @Inject(method = "tryEnableScissor", at = @At("HEAD"), cancellable = true)
+    private void ldlib2$scissorPrecisely(ScreenRectangle rectangle, RenderPass renderPass, CallbackInfoReturnable<Boolean> cir) {
         var clip = IPreciseScissor.of(rectangle);
         if (clip == null) return;
 
@@ -139,19 +135,16 @@ public abstract class GuiRendererMixin implements IGuiRendererExt {
         var window = override != null ? override
                 : Minecraft.getInstance().gameRenderer.gameRenderState().windowRenderState;
 
-        // An empty box means this draw is invisible, which 26.2 has no way to say: RenderPass throws
-        // on a zero-area scissor rather than clipping everything away as the GL call behind 26.1's
-        // did. See PreciseScissor#atLeastOnePixel for why the smallest legal box is the same answer.
-        var box = PreciseScissor.atLeastOnePixel(
-                PreciseScissor.quantize(clip, window.guiScale, window.guiScale, window.width, window.height),
-                window.width, window.height);
-        // Still empty only for a target with no area at all, which has no pixel to describe and none
-        // to draw into either. Cancelling without a scissor is right there; falling through to
-        // vanilla would hand the same degenerate numbers to the same throwing call.
-        if (box.width() > 0 && box.height() > 0) {
-            renderPass.enableScissor(box.x(), box.y(), box.width(), box.height());
+        // A clip that quantises to no pixels at all (off the target, or thinner than half a pixel)
+        // covers nothing, and vanilla's answer for that is the same as for its own empty boxes: the
+        // draw is skipped.
+        var box = PreciseScissor.quantize(clip, window.guiScale, window.guiScale, window.width, window.height);
+        if (box.width() <= 0 || box.height() <= 0) {
+            cir.setReturnValue(false);
+            return;
         }
-        ci.cancel();
+        renderPass.enableScissor(box.x(), box.y(), box.width(), box.height());
+        cir.setReturnValue(true);
     }
 
     /// Two clip rectangles that round to the same integer box are not the same clip.

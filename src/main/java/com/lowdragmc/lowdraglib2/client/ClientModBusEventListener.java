@@ -6,8 +6,6 @@ import com.lowdragmc.lowdraglib2.client.font.LDFontManager;
 import com.lowdragmc.lowdraglib2.client.font.LDFontStatsOverlay;
 import com.lowdragmc.lowdraglib2.client.shader.LDLibRenderPipelines;
 import com.lowdragmc.lowdraglib2.editor.resource.PackResourceManager;
-import com.lowdragmc.lowdraglib2.gui.factory.LDMenuTypes;
-import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerScreen;
 import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.ModularUIClientElementComponent;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.ModularUITooltipComponent;
@@ -19,28 +17,8 @@ import net.neoforged.neoforge.client.event.*;
 
 public final class ClientModBusEventListener {
     @SubscribeEvent
-    public void onRegisterMenuScreensEvent(final RegisterMenuScreensEvent event) {
-        event.register(LDMenuTypes.PLAYER_UI.get(), ModularUIContainerScreen::new);
-        event.register(LDMenuTypes.HELD_ITEM_UI.get(), ModularUIContainerScreen::new);
-        event.register(LDMenuTypes.BLOCK_UI.get(), ModularUIContainerScreen::new);
-        if (LDLib2.isKubejsLoaded()) {
-            // todo kjs
-//            LDKJSMenuTypes.onRegisterMenuScreensEvent(event);
-        }
-    }
-
-    @SubscribeEvent
     public void onRegisterClientTooltipComponentFactoriesEvent(final RegisterClientTooltipComponentFactoriesEvent event) {
         event.register(ModularUITooltipComponent.class, ModularUIClientElementComponent::new);
-    }
-
-    @SubscribeEvent
-    public void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
-        // todo renderer
-//        if (Platform.isDevEnv()) {
-//            event.registerBlockEntityRenderer(CommonProxy.TEST_BE_TYPE.get(), ATESRRendererProvider::new);
-//        }
-//        event.registerBlockEntityRenderer(CommonProxy.RENDERER_BE_TYPE.get(), ATESRRendererProvider::new);
     }
 
     @SubscribeEvent
@@ -81,7 +59,7 @@ public final class ClientModBusEventListener {
      * hidden by the rest of the HUD.
      */
     @SubscribeEvent
-    public void registerFontStatsOverlay(RegisterGuiLayersEvent event) {
+    public void registerFontStatsOverlay(RegisterHudLayersEvent event) {
         if (Platform.isDevEnv()) {
             event.registerAboveAll(LDLib2.id("font_stats"), LDFontStatsOverlay.INSTANCE);
         }

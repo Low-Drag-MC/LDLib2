@@ -132,7 +132,7 @@ public class ModularUIJEIWidget implements IRecipeWidget, IJeiGuiEventListener {
 
     @Override
     public boolean keyPressed(double mouseX, double mouseY, int keyCode, int scanCode, int modifiers) {
-        var result = ModularUIClientAccess.getWidget(modularUI).keyPressed(new KeyEvent(keyCode, scanCode, modifiers));
+        var result = ModularUIClientAccess.getWidget(modularUI).keyPressed(new KeyEvent(keyCode, scanCode, modifiers, false));
         // pause scroll
         if (!result && UIElement.isShiftDown() && modularUI.getLastHoveredElement() instanceof IDataConsumer<?> consumer) {
             for (IDataProvider<?> boundDataSource : consumer.getBoundDataSources()) {

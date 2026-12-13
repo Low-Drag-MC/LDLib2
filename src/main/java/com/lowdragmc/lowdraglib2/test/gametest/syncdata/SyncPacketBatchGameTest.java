@@ -11,7 +11,7 @@ import com.lowdragmc.lowdraglib2.utils.ByteBufUtil;
 import com.lowdragmc.lowdraglib2.utils.TagBuilder;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.core.Holder;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.TestData;
@@ -149,7 +149,7 @@ public final class SyncPacketBatchGameTest {
         var state = SyncTestBlock.BLOCK.defaultBlockState();
         var first = new SyncTestBlockEntity(new BlockPos(1, 2, 3), state) {
             @Override
-            public void writeCustomSyncData(HolderLookup.Provider provider, CompoundTag tag) {
+            public void writeCustomSyncData(HolderGetter.Provider provider, CompoundTag tag) {
                 tag.putString("note", "first");
             }
         };
@@ -157,7 +157,7 @@ public final class SyncPacketBatchGameTest {
         removed.setRemoved();
         var throwing = new ManagedCodecGameTest.SyncedHolder(level) {
             @Override
-            public void writeCustomSyncData(HolderLookup.Provider provider, CompoundTag tag) {
+            public void writeCustomSyncData(HolderGetter.Provider provider, CompoundTag tag) {
                 throw new IllegalStateException("broken holder");
             }
         };

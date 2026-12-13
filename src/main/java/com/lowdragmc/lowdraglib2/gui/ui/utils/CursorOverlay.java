@@ -47,7 +47,7 @@ public final class CursorOverlay {
         CursorOverlay.hidden = hidden;
     }
 
-    public static void render(GuiGraphicsExtractor graphics, float partialTick) {
+    public static void render(GuiGraphicsExtractor graphics) {
         var source = CursorState.getSource();
         if (source == null || hidden) return;
         var x = source.cursorX();
@@ -65,7 +65,7 @@ public final class CursorOverlay {
         // Through a GUIContext rather than the texture's own draw(GuiGraphics, ...): in 26.1 a
         // texture records render states into the frame's GuiRenderState, and the context is what
         // carries that plus the pose and the element tint the renderers read.
-        var context = GUIContext.of(graphics, 0, 0, partialTick);
+        var context = GUIContext.of(graphics, 0, 0, graphics.partialTicks());
         context.drawTexture(shadow, left + 1, top + 1, SIZE, SIZE);
         context.drawTexture(Icons.CURSOR, left, top, SIZE, SIZE);
     }

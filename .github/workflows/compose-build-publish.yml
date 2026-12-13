@@ -47,7 +47,7 @@ jobs:
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "ldlib2-min=$LDLIB2_MIN" >> $GITHUB_OUTPUT
           echo "core=$CORE" >> $GITHUB_OUTPUT
-          # The core publishes under its archives_name (ldlib2-neoforge-26.1), not the exact Minecraft version.
+          # The core publishes under its archives_name (ldlib2-neoforge-<mc>), not the exact Minecraft version.
           echo "core-artifact=$(read_prop archives_name gradle.properties)" >> $GITHUB_OUTPUT
           echo "ldlib2-compose $VERSION, needs LDLib2 $LDLIB2_MIN+, core in this checkout is $CORE"
           if [ "$(printf '%s\n%s\n' "$LDLIB2_MIN" "$CORE" | sort -V | head -n1)" != "$LDLIB2_MIN" ]; then

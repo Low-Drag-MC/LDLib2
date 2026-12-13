@@ -64,13 +64,11 @@ public final class TextUtilities {
         MutableComponent result = Component.empty();
         if (charCount <= 0) return result;
         var remaining = new int[]{charCount};
-        styled.visit((style, content) -> {
-            if (remaining[0] > 0) {
-                var take = Math.min(content.length(), remaining[0]);
-                result.append(Component.literal(content.substring(0, take)).withStyle(style));
-                remaining[0] -= take;
-            }
-            return Optional.empty();
+        styled.visitWithoutResult((style, content) -> {
+            var take = Math.min(content.length(), remaining[0]);
+            result.append(Component.literal(content.substring(0, take)).withStyle(style));
+            remaining[0] -= take;
+            return remaining[0] > 0 ? Optional.empty() : FormattedText.STOP_ITERATION;
         }, Style.EMPTY);
         return result;
     }

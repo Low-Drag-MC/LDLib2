@@ -2,7 +2,7 @@ package com.lowdragmc.lowdraglib2.client.shader;
 
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
 
 public class LDLibShaders {
 
@@ -53,7 +53,7 @@ public class LDLibShaders {
 	/**
 	 * The vertex format behind every LDLib text pipeline, SDF and raster alike (the raster shader ignores UV1;
 	 * one shared format keeps {@code LDBakedGlyph} single-path). Byte for byte it is
-	 * {@link net.minecraft.client.renderer.RenderPipelines}' entity format without {@code Normal} - vanilla's own
+	 * {@link net.minecraft.client.renderer.pipeline.RenderPipelines}' entity format without {@code Normal} - vanilla's own
 	 * text format has no UV1 at all - with the overlay channel carrying the SDF tuning (sharpness, weight).
 	 * <p>
 	 * There is no hook to bind a custom uniform buffer for a glyph draw: the GUI renderer owns the render pass

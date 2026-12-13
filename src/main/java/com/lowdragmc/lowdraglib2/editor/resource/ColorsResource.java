@@ -12,7 +12,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.ColorSelector;
 import com.lowdragmc.lowdraglib2.integration.kjs.KJSBindings;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
@@ -47,12 +47,12 @@ public class ColorsResource extends Resource<Integer> {
 
     @Nullable
     @Override
-    public Tag serializeResource(Integer value, HolderLookup.Provider provider) {
+    public Tag serializeResource(Integer value, HolderGetter.Provider provider) {
         return IntTag.valueOf(value);
     }
 
     @Override
-    public Integer deserializeResource(Tag nbt, HolderLookup.Provider provider) {
+    public Integer deserializeResource(Tag nbt, HolderGetter.Provider provider) {
         return nbt instanceof IntTag intTag ? intTag.asInt().orElse(-1) : -1;
     }
 

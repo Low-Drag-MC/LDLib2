@@ -60,12 +60,12 @@ public class InventorySlots extends UIElement {
                     var row = rows[i];
                     for (int j = 0; j < row.slots.length; j++) {
                         var slot = row.slots[j];
-                        slot.bind(new Slot(inventory, i * 9 + j + 9, 0, 0));
+                        slot.bind(new Slot(inventory, i * 9 + j + 9, 0, 0, Slot.Section.INVENTORY));
                     }
                 }
                 for (int i = 0; i < hotbar.slots.length; i++) {
                     var slot = hotbar.slots[i];
-                    slot.bind(new Slot(inventory, i, 0, 0));
+                    slot.bind(new Slot(inventory, i, 0, 0, Slot.Section.HOTBAR));
                 }
             }
         }

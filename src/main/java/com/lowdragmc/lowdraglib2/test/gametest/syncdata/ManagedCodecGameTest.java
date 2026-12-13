@@ -19,7 +19,7 @@ import com.mojang.serialization.Codec;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.TestData;
 import net.minecraft.gametest.framework.TestEnvironmentDefinition;
@@ -478,23 +478,23 @@ public final class ManagedCodecGameTest {
         helper.succeed();
     }
 
-    private static CompoundTag save(IPersistedSerializable holder, HolderLookup.Provider provider) {
+    private static CompoundTag save(IPersistedSerializable holder, HolderGetter.Provider provider) {
         var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, provider);
         holder.serialize(output);
         return output.buildResult();
     }
 
-    private static void load(IPersistedSerializable holder, HolderLookup.Provider provider, CompoundTag tag) {
+    private static void load(IPersistedSerializable holder, HolderGetter.Provider provider, CompoundTag tag) {
         holder.deserialize(TagValueInput.create(ProblemReporter.DISCARDING, provider, tag));
     }
 
-    private static CompoundTag savePersistent(IPersistManagedHolder holder, HolderLookup.Provider provider) {
+    private static CompoundTag savePersistent(IPersistManagedHolder holder, HolderGetter.Provider provider) {
         var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, provider);
         holder.saveManagedPersistentData(output, false);
         return output.buildResult();
     }
 
-    private static void loadPersistent(IPersistManagedHolder holder, HolderLookup.Provider provider, CompoundTag tag) {
+    private static void loadPersistent(IPersistManagedHolder holder, HolderGetter.Provider provider, CompoundTag tag) {
         holder.loadManagedPersistentData(TagValueInput.create(ProblemReporter.DISCARDING, provider, tag));
     }
 

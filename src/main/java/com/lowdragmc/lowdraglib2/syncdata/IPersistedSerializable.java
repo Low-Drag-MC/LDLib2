@@ -2,7 +2,7 @@ package com.lowdragmc.lowdraglib2.syncdata;
 
 import com.lowdragmc.lowdraglib2.utils.PersistedParser;
 import io.netty.buffer.ByteBuf;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.EndTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.storage.ValueInput;
@@ -20,21 +20,21 @@ import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
  * It will use {@link PersistedParser} to serialize and deserialize. Don't override methods of {@link #serialize(ValueOutput)} and {@link #deserialize(ValueInput)}. unless you know what you are doing.
  * <br>
  * <br>
- * For additional serialization, you can override {@link #serializeAdditionalNBT(HolderLookup.Provider)}. and {@link #deserializeAdditionalNBT(Tag, HolderLookup.Provider)}.
+ * For additional serialization, you can override {@link #serializeAdditionalNBT(HolderGetter.Provider)}. and {@link #deserializeAdditionalNBT(Tag, HolderGetter.Provider)}.
  * <br>
  * <br>
  * The serialization process will be:
  * <ol>
  *     <li>Call {@link #beforeSerialize()}</li>
  *     <li>Serialize fields with annotation</li>
- *     <li>Call {@link #serializeAdditionalNBT(HolderLookup.Provider)}</li>
+ *     <li>Call {@link #serializeAdditionalNBT(HolderGetter.Provider)}</li>
  *     <li>Call {@link #afterSerialize()}</li>
  * </ol>
  * The deserialization process will be:
  * <ol>
  *     <li>Call {@link #beforeDeserialize()}</li>
  *     <li>Deserialize fields with annotation</li>
- *     <li>Call {@link #deserializeAdditionalNBT(Tag, HolderLookup.Provider)}</li>
+ *     <li>Call {@link #deserializeAdditionalNBT(Tag, HolderGetter.Provider)}</li>
  *     <li>Call {@link #afterDeserialize()}</li>
  * </ol>
  */
@@ -52,7 +52,7 @@ public interface IPersistedSerializable extends ValueIOSerializable {
      * This is the initial step in the serialization process as outlined:
      * 1. {@code beforeSerialize()} is called.
      * 2. Fields marked with serialization annotations are serialized.
-     * 3. {@link #serializeAdditionalNBT(HolderLookup.Provider)} is called.
+     * 3. {@link #serializeAdditionalNBT(HolderGetter.Provider)} is called.
      * 4. {@link #afterSerialize()} is called.
      *
      * This default implementation provides no behavior and may be safely overridden.
@@ -87,11 +87,11 @@ public interface IPersistedSerializable extends ValueIOSerializable {
      * This method is typically used to store supplementary information that is not handled
      * by the default serialization process. The default implementation returns an empty {@link EndTag}.
      *
-     * @param provider The {@link HolderLookup.Provider} used to resolve any necessary
+     * @param provider The {@link HolderGetter.Provider} used to resolve any necessary
      *                 context or dependencies during the serialization of additional NBT data.
      * @return A {@link Tag} containing the serialized additional NBT data.
      */
-    default Tag serializeAdditionalNBT(HolderLookup.@NotNull Provider provider) {
+    default Tag serializeAdditionalNBT(HolderGetter.@NotNull Provider provider) {
         return EndTag.INSTANCE;
     }
 
@@ -133,10 +133,10 @@ public interface IPersistedSerializable extends ValueIOSerializable {
      *
      * @param tag      The {@link Tag} instance containing additional NBT data
      *                 to be deserialized into the object.
-     * @param provider The {@link HolderLookup.Provider} providing contextual
+     * @param provider The {@link HolderGetter.Provider} providing contextual
      *                 information or dependencies necessary for deserialization.
      */
-    default void deserializeAdditionalNBT(Tag tag, HolderLookup.@NotNull Provider provider) {
+    default void deserializeAdditionalNBT(Tag tag, HolderGetter.@NotNull Provider provider) {
 
     }
 

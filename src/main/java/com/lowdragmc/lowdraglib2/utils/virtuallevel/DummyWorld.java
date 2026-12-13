@@ -11,7 +11,6 @@ import net.minecraft.client.ClientClockManager;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleProvider;
 import net.minecraft.core.particles.ExplosionParticleInfo;
-import net.minecraft.core.particles.ParticleType;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -120,7 +119,7 @@ public class DummyWorld extends Level {
     public DummyWorld(RegistryAccess registryAccess) {
         super(ClientSupport.createLevelData(), LEVEL_ID, registryAccess,
                 registryAccess.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(BuiltinDimensionTypes.OVERWORLD),
-                true, false, 0L, 1000000);
+                true, 1000000);
         this.registryAccess = registryAccess;
         this.chunkProvider = new DummyChunkSource(this);
         this.entityStorage = new TransientEntitySectionManager<>(Entity.class, new EntityCallbacks());
@@ -169,16 +168,6 @@ public class DummyWorld extends Level {
     @Override
     public WorldBorder getWorldBorder() {
         return worldBorder;
-    }
-
-    @Override
-    public String gatherChunkSourceStats() {
-        return "";
-    }
-
-    @Override
-    public Holder<Biome> getBiome(BlockPos pPos) {
-        return super.getBiome(pPos.offset(Vec3i.ZERO));
     }
 
     ///  light
@@ -262,7 +251,7 @@ public class DummyWorld extends Level {
     }
 
     @Override
-    public Holder<Biome> getUncachedNoiseBiome(int pX, int pY, int pZ) {
+    public Holder<Biome> getUncachedBiome(int x, int y, int z) {
         return this.biome;
     }
 
@@ -518,14 +507,13 @@ public class DummyWorld extends Level {
         }
 
         @Nullable
-        public static ParticleProvider<?> getProvider(ParticleType<?> type) {
-            return Minecraft.getInstance().particleEngine.resourceManager.getProviders().get(BuiltInRegistries.PARTICLE_TYPE.getKey(type));
+        public static <T extends ParticleOptions> ParticleProvider<T> getProvider(T options) {
+            return Minecraft.getInstance().particleEngine.resourceManager.getProvider(options);
         }
 
         @Nullable
-        @SuppressWarnings({"unchecked", "rawtypes"})
-        public static Particle createParticle(DummyWorld world, ParticleOptions particleData, double x, double y, double z, double xSpeed, double ySpeed, double zSpeed) {
-            var particleProvider = (ParticleProvider)getProvider(particleData.getType());
+        public static <T extends ParticleOptions> Particle createParticle(DummyWorld world, T particleData, double x, double y, double z, double xSpeed, double ySpeed, double zSpeed) {
+            var particleProvider = getProvider(particleData);
             if (particleProvider == null) {
                 return null;
             }

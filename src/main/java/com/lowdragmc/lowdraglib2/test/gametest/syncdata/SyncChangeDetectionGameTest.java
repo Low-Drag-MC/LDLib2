@@ -14,7 +14,7 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.DynamicOps;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.core.Holder;
@@ -644,13 +644,13 @@ public final class SyncChangeDetectionGameTest {
         report(helper, failures);
     }
 
-    private static CompoundTag save(HolderLookup.Provider access, SyncProbeHolder holder) {
+    private static CompoundTag save(HolderGetter.Provider access, SyncProbeHolder holder) {
         var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, access);
         holder.saveManagedPersistentData(output, false);
         return output.buildResult();
     }
 
-    private static void load(HolderLookup.Provider access, SyncProbeHolder holder, CompoundTag tag) {
+    private static void load(HolderGetter.Provider access, SyncProbeHolder holder, CompoundTag tag) {
         holder.loadManagedPersistentData(TagValueInput.create(ProblemReporter.DISCARDING, access, tag));
     }
 

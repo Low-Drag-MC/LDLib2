@@ -172,13 +172,13 @@ public final class GraphHierarchySerializationGameTest {
 
     // --- Serialization helpers ---
 
-    private static CompoundTag serializeGraph(com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.CustomGraphModelImpl graphModel, net.minecraft.core.HolderLookup.Provider provider) {
+    private static CompoundTag serializeGraph(com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.CustomGraphModelImpl graphModel, net.minecraft.core.HolderGetter.Provider provider) {
         var output = TagValueOutput.createWithContext(ProblemReporter.Collector.DISCARDING, provider);
         graphModel.serialize(output);
         return output.buildResult();
     }
 
-    private static void deserializeGraph(com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.CustomGraphModelImpl graphModel, CompoundTag tag, net.minecraft.core.HolderLookup.Provider provider) {
+    private static void deserializeGraph(com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.CustomGraphModelImpl graphModel, CompoundTag tag, net.minecraft.core.HolderGetter.Provider provider) {
         graphModel.deserialize(TagValueInput.create(ProblemReporter.Collector.DISCARDING, provider, tag));
     }
 

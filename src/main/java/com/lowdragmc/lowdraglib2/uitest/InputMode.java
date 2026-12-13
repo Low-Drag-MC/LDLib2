@@ -15,7 +15,7 @@ public enum InputMode {
      *
      * <p>Nothing moves the physical pointer. The position is published through
      * {@link com.lowdragmc.lowdraglib2.gui.ui.utils.CursorState}, which a mixin on
-     * {@code MouseHandler#xpos()/ypos()} answers with, so tooltips, the carried item and the hovered
+     * {@code MouseHandler#getScaledXPos/getScaledYPos} answers with, so tooltips, the carried item and the hovered
      * slot follow it just as they would a real cursor — and the run needs neither the window's focus
      * nor the mouse of whoever is using the machine. It can therefore run in the background.
      */

@@ -29,11 +29,9 @@ public class MouseHandlerMixin {
     // stack and AbstractContainerScreen's hovered slot. Overriding them here is what makes a whole
     // synthetic pointer work without touching the one belonging to whoever is at the machine.
 
-    // The scaled pair is the one that actually matters, and it is not reached through the raw pair:
-    // getScaledXPos(Window) reads the xpos *field*, so overriding only the getter below leaves every
-    // rendered frame recomputing hover from the physical pointer and quietly undoing the placement
-    // the harness just made. That showed up as a hover assertion that passed or failed depending on
-    // where the mouse happened to be sitting.
+    // The scaled pair is the only public view of the pointer: the raw xpos/ypos fields have no
+    // getters, and every reader (Gui, AbstractContainerScreen, the selection lists) goes through
+    // getScaledXPos(Window).
     //
     // No conversion: a Source reports in GUI-scaled coordinates, which is exactly what these return.
 
@@ -47,21 +45,6 @@ public class MouseHandlerMixin {
     private double ldlib2$virtualScaledYpos(double original) {
         var source = CursorState.getSource();
         return source == null ? original : source.cursorY();
-    }
-
-    // Kept for anything reading the unscaled pair directly — a test asserting what Minecraft thinks
-    // the cursor is, and any third-party code that skips the scaled accessors.
-
-    @ModifyReturnValue(method = "xpos()D", at = @At("RETURN"))
-    private double ldlib2$virtualXpos(double original) {
-        var source = CursorState.getSource();
-        return source == null ? original : CursorState.toPhysicalX(source.cursorX());
-    }
-
-    @ModifyReturnValue(method = "ypos()D", at = @At("RETURN"))
-    private double ldlib2$virtualYpos(double original) {
-        var source = CursorState.getSource();
-        return source == null ? original : CursorState.toPhysicalY(source.cursorY());
     }
 
     /**
@@ -81,7 +64,7 @@ public class MouseHandlerMixin {
     }
 
     // OS input isolation. onMove as well as the buttons: handleAccumulatedMovement dispatches
-    // mouseMoved/mouseDragged from the raw xpos/ypos *fields*, which the getters above do not cover,
+    // mouseMoved/mouseDragged from the raw xpos/ypos fields, which the getters above do not cover,
     // the moment a stray click makes the window active again. Cancelling the movement here rather
     // than there also keeps accumulatedDX/DY from growing while the gate is up.
 

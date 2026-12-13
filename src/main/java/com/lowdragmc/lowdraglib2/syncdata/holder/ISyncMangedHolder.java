@@ -8,7 +8,7 @@ import com.lowdragmc.lowdraglib2.syncdata.annotation.LazyManaged;
 import com.lowdragmc.lowdraglib2.syncdata.ref.IRef;
 import com.lowdragmc.lowdraglib2.utils.ByteBufUtil;
 import com.lowdragmc.lowdraglib2.utils.TagBuilder;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -99,13 +99,13 @@ public interface ISyncMangedHolder extends IManagedHolder, IAsyncLogic {
      * Writes custom data into every sync packet, on the server thread. Not called for a sync from the async thread while
      * no player watches {@link #getTrackingPos()}, since nothing is sent then.
      */
-    default void writeCustomSyncData(HolderLookup.Provider provider, CompoundTag tag) {
+    default void writeCustomSyncData(HolderGetter.Provider provider, CompoundTag tag) {
     }
 
     /**
      * read custom data from the packet
      */
-    default void readCustomSyncData(HolderLookup.Provider provider, CompoundTag tag) {
+    default void readCustomSyncData(HolderGetter.Provider provider, CompoundTag tag) {
     }
 
     /**
@@ -118,7 +118,7 @@ public interface ISyncMangedHolder extends IManagedHolder, IAsyncLogic {
     /**
      * This is called when the block entity is first created on the client, and prepare initial data at the server side.
      */
-    default CompoundTag serializeInitialData(HolderLookup.Provider provider) {
+    default CompoundTag serializeInitialData(HolderGetter.Provider provider) {
         var tag = new CompoundTag();
         var customTag = new CompoundTag();
         writeCustomSyncData(provider, customTag);
@@ -141,7 +141,7 @@ public interface ISyncMangedHolder extends IManagedHolder, IAsyncLogic {
     /**
      * This is called when the block entity is first created on the client, and deserialize initial data at client side.
      */
-    default void deserializeInitialData(HolderLookup.Provider provider, CompoundTag tag) {
+    default void deserializeInitialData(HolderGetter.Provider provider, CompoundTag tag) {
         var customTag = tag.getCompoundOrEmpty("custom");
         readCustomSyncData(provider, customTag);
 

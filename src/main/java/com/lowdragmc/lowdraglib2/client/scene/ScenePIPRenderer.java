@@ -4,12 +4,12 @@ import com.lowdragmc.lowdraglib2.core.mixins.accessor.PictureInPictureRendererAc
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.state.gui.BlitRenderState;
 import net.minecraft.client.renderer.state.gui.GuiRenderState;
 import net.minecraft.client.gui.render.pip.PictureInPictureRenderer;
-import net.minecraft.client.renderer.RenderPipelines;
 import org.jetbrains.annotations.NotNull;
 
 /**
@@ -72,7 +72,7 @@ public class ScenePIPRenderer extends PictureInPictureRenderer<SceneRenderState>
 
             guiRenderState.addBlitToCurrentLayer(
                     new BlitRenderState(
-                            RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA,
+                            GuiPipeline.TEXTURED_PREMULTIPLIED_ALPHA,
                             TextureSetup.singleTexture(sceneTexture, RenderSystem.getSamplerCache().getRepeat(FilterMode.NEAREST)),
                             renderState.pose(),
                             renderState.x0(),

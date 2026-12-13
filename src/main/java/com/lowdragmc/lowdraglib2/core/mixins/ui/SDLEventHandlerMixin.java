@@ -32,8 +32,8 @@ public class SDLEventHandlerMixin {
         Minecraft.getInstance().execute(() -> ModularUIClientAccess.onGameWindowFileDrag(x, y));
     }
 
-    @Inject(method = "handleDropCompleteEvent(Lorg/lwjgl/sdl/SDL_Event;)V", at = @At("HEAD"))
-    private void ldlib2$fileDragEnd(SDL_Event event, CallbackInfo ci) {
+    @Inject(method = "handleDropCompleteEvent()V", at = @At("HEAD"))
+    private void ldlib2$fileDragEnd(CallbackInfo ci) {
         Minecraft.getInstance().execute(ModularUIClientAccess::onGameWindowFileDragEnd);
     }
 }

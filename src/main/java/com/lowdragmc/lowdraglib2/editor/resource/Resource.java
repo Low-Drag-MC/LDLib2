@@ -6,7 +6,7 @@ import com.lowdragmc.lowdraglib2.editor.ui.resource.ResourceProviderContainer;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import com.lowdragmc.lowdraglib2.utils.AssetFiles;
 import net.minecraft.nbt.Tag;
 
@@ -152,13 +152,13 @@ public abstract class Resource<T> {
      * Serialize resource to nbt for persistence.
      */
     @Nullable
-    public abstract Tag serializeResource(T value, HolderLookup.Provider provider);
+    public abstract Tag serializeResource(T value, HolderGetter.Provider provider);
 
     /**
      * Deserialize resource from nbt.
      */
     @Nullable
-    public abstract T deserializeResource(Tag nbt, HolderLookup.Provider provider);
+    public abstract T deserializeResource(Tag nbt, HolderGetter.Provider provider);
 
     @Override
     public String toString() {

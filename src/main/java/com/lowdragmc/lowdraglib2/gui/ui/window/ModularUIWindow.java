@@ -484,7 +484,7 @@ public class ModularUIWindow implements OsWindowHost {
                 lastModifiers = key.mods();
                 // The modifier bits come with this window's own event, so every shortcut the widget
                 // resolves from KeyEvent#isCopy and friends is correct here too.
-                var keyEvent = new KeyEvent(key.key(), key.keycode(), key.mods());
+                var keyEvent = new KeyEvent(key.key(), key.keycode(), key.mods(), key.action() == InputConstants.REPEAT);
                 if (key.action() == InputConstants.RELEASE) {
                     widget.keyReleased(keyEvent);
                 } else {
@@ -793,7 +793,7 @@ public class ModularUIWindow implements OsWindowHost {
             // (see DrawerHelperClient#drawTooltip) so it can be drawn above everything else, and this
             // is the only thing that ever runs the queue - without it a UI in its own window has
             // hover tooltips that are computed every frame and never appear.
-            graphics.extractDeferredElements((int) mouseX, (int) mouseY, partialTick);
+            graphics.extractDeferredElements();
 
             // Pass two: flush it into our target. Two overrides, because the gui renderer otherwise
             // resolves both from the game window: where pixels land (target), and the window metrics

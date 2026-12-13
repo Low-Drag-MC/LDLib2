@@ -6,7 +6,7 @@ import com.lowdragmc.lowdraglib2.editor.resource.Resource;
 import com.lowdragmc.lowdraglib2.editor.ui.resource.ResourceProviderContainer;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphView;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.util.ProblemReporter;
@@ -62,13 +62,13 @@ public abstract class GraphResource<G extends Graph> extends Resource<CompoundTa
 
     @Nullable
     @Override
-    public Tag serializeResource(CompoundTag value, HolderLookup.Provider provider) {
+    public Tag serializeResource(CompoundTag value, HolderGetter.Provider provider) {
         return value;
     }
 
     @Nullable
     @Override
-    public CompoundTag deserializeResource(Tag nbt, HolderLookup.Provider provider) {
+    public CompoundTag deserializeResource(Tag nbt, HolderGetter.Provider provider) {
         return nbt instanceof CompoundTag tag ? tag : new CompoundTag();
     }
 

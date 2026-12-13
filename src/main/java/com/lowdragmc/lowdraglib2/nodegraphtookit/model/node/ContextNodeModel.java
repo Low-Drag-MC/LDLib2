@@ -9,7 +9,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.Capabilities;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ChangeHint;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.GraphElementModel;
 import lombok.Getter;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -187,7 +187,7 @@ public abstract class ContextNodeModel extends NodeModel {
     // ------------------------------------------------------------------
 
     @Override
-    public Tag serializeAdditionalNBT(HolderLookup.Provider provider) {
+    public Tag serializeAdditionalNBT(HolderGetter.Provider provider) {
         var base = super.serializeAdditionalNBT(provider);
         var tag = base instanceof CompoundTag ct ? ct : new CompoundTag();
         if (!blocks.isEmpty()) {
@@ -208,7 +208,7 @@ public abstract class ContextNodeModel extends NodeModel {
     }
 
     @Override
-    public void deserializeAdditionalNBT(Tag tag, HolderLookup.Provider provider) {
+    public void deserializeAdditionalNBT(Tag tag, HolderGetter.Provider provider) {
         super.deserializeAdditionalNBT(tag, provider);
         blocks.clear();
         if (!(tag instanceof CompoundTag compound) || !compound.contains("blocks")) return;
@@ -247,13 +247,13 @@ public abstract class ContextNodeModel extends NodeModel {
         }
     }
 
-    private static CompoundTag serializeBlock(BlockNodeModel block, HolderLookup.Provider provider) {
+    private static CompoundTag serializeBlock(BlockNodeModel block, HolderGetter.Provider provider) {
         var output = TagValueOutput.createWithContext(ProblemReporter.Collector.DISCARDING, provider);
         block.serialize(output);
         return output.buildResult();
     }
 
-    private static void deserializeBlock(BlockNodeModel block, CompoundTag tag, HolderLookup.Provider provider) {
+    private static void deserializeBlock(BlockNodeModel block, CompoundTag tag, HolderGetter.Provider provider) {
         block.deserialize(TagValueInput.create(ProblemReporter.Collector.DISCARDING, provider, tag));
     }
 

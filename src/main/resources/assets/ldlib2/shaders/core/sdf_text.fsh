@@ -1,6 +1,10 @@
 #version 330
 #extension GL_ARB_separate_shader_objects : require
 
+#ifdef AFFECTED_BY_FOG_AND_LIGHT
+#include <minecraft:fog.glsl>
+#endif
+
 #include <minecraft:dynamictransforms.glsl>
 #include <minecraft:oit.glsl>
 
@@ -12,6 +16,10 @@ layout(location = 1) in vec4 vertexColor;
 layout(location = 2) in float vSharpness;
 // Stem thickening in pixels, useful to compensate for small font sizes looking washed out
 layout(location = 3) in float vWeight;
+#ifdef AFFECTED_BY_FOG_AND_LIGHT
+layout(location = 4) in float sphericalVertexDistance;
+layout(location = 5) in float cylindricalVertexDistance;
+#endif
 
 // The alpha-only phases of order-independent transparency write no colour at all.
 #ifndef OIT_ALPHA_ONLY
@@ -20,6 +28,18 @@ layout(location = 0) out vec4 fragColor;
 
 // The glyph atlas stores distances with onedge_value = 128, so this is where the outline sits.
 const float EDGE = 128.0 / 255.0;
+
+vec4 calculateFinalColor(vec4 color) {
+    #ifdef AFFECTED_BY_FOG_AND_LIGHT
+    color = apply_fog(color, sphericalVertexDistance, cylindricalVertexDistance, FogEnvironmentalStart, FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd, FogColor);
+    #endif
+
+    #ifdef OIT_ACCUMULATE
+    color = sampleColorForAccumulation(color);
+    #endif
+
+    return color;
+}
 
 void main() {
     float sd = texture(Sampler0, texCoord0).r;
@@ -41,13 +61,10 @@ void main() {
     }
 
     // Order-independent transparency, when the game's improved transparency is on and this text is
-    // drawn in the world: see the OIT_* pipeline sets in LDLibRenderPipelines.
+    // drawn in the world: see LDLibRenderPipelines#text.
     #ifdef OIT_ALPHA_ONLY
     executeAlphaOnlyPhase(gl_FragCoord.z, color.a);
     #else
-    #ifdef OIT_ACCUMULATE
-    color = sampleColorForAccumulation(color);
-    #endif
-    fragColor = color;
+    fragColor = calculateFinalColor(color);
     #endif
 }

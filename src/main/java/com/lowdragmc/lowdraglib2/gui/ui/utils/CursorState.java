@@ -1,6 +1,5 @@
 package com.lowdragmc.lowdraglib2.gui.ui.utils;
 
-import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -60,24 +59,5 @@ public final class CursorState {
     @Nullable
     public static Source getSource() {
         return source;
-    }
-
-    /**
-     * Converts a GUI-scaled x into the space {@code MouseHandler#xpos()} reports in — the exact
-     * inverse of the expression {@code GameRenderer} uses to convert it back, so the round trip is
-     * lossless apart from that method's own truncation to int.
-     *
-     * <p>Deliberately reads the window and nothing else: this is what the mixin that <em>overrides</em>
-     * {@code xpos()} calls, and a path back through the getter would recurse.
-     */
-    public static double toPhysicalX(float guiX) {
-        var window = Minecraft.getInstance().getWindow();
-        return guiX * window.getScreenWidth() / (double) Math.max(1, window.getGuiScaledWidth());
-    }
-
-    /** @see #toPhysicalX(float) */
-    public static double toPhysicalY(float guiY) {
-        var window = Minecraft.getInstance().getWindow();
-        return guiY * window.getScreenHeight() / (double) Math.max(1, window.getGuiScaledHeight());
     }
 }

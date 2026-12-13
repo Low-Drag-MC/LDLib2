@@ -7,7 +7,6 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.GraphModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarationModelBase;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
 import lombok.Getter;
-import net.minecraft.util.Mth;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -82,7 +81,7 @@ public class GroupModel extends GroupModelBase {
             graphModel.getCurrentGraphChangeDescription().addChangedModel(this, ChangeHint.GROUPING);
         }
         item.setParentGroup(this);
-        index = Mth.clamp(index, 0, items.size());
+        index = Math.clamp(index, 0, items.size());
         items.add(index, item);
 
     }

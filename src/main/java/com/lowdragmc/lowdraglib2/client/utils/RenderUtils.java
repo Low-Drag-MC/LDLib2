@@ -27,7 +27,7 @@ import org.jetbrains.annotations.Nullable;
 public class RenderUtils {
     private static final RenderType BLOCK_OVERLAY = RenderType.create(
             "ldlib_block_overlay",
-            RenderSetup.builder(LDLibRenderPipelines.BLOCK_OVERLAY)
+            RenderSetup.nonOitBuilder(LDLibRenderPipelines.BLOCK_OVERLAY)
                     .createRenderSetup()
     );
 

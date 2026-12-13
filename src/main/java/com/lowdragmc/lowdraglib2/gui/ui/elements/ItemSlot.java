@@ -36,6 +36,7 @@ import com.lowdragmc.lowdraglib2.utils.XmlUtils;
 import lombok.Getter;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.client.gui.components.inventory.SlotWidget;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.item.ItemResource;
@@ -616,7 +617,8 @@ public class ItemSlot extends BindableUIElement<ItemStack> {
             var drawDraggingBackground = false;
             if (ModularUIClientAccess.getScreen(mui) instanceof AbstractContainerScreen<?> containerScreen) {
                 var carried = containerScreen.getMenu().getCarried();
-                if (containerScreen.isQuickCrafting && containerScreen.quickCraftSlots.contains(itemSlot.getSlot()) && !carried.isEmpty()) {
+                if (containerScreen.isQuickCrafting && !carried.isEmpty()
+                        && quickCraftWidget(containerScreen, itemSlot.getSlot()) instanceof SlotWidget slotWidget) {
                     if (containerScreen.quickCraftSlots.size() == 1) {
                         return;
                     }
@@ -632,7 +634,7 @@ public class ItemSlot extends BindableUIElement<ItemStack> {
                         value = carried.copyWithCount(i1);
                         drawDraggingBackground = true;
                     } else {
-                        containerScreen.quickCraftSlots.remove(itemSlot.getSlot());
+                        containerScreen.quickCraftSlots.remove(slotWidget);
                         containerScreen.recalculateQuickCraftRemaining();
                     }
                 }
@@ -663,6 +665,15 @@ public class ItemSlot extends BindableUIElement<ItemStack> {
                 itemSlot.drawHover(context);
             }
             context.pose.popPose();
+        }
+
+        /** The widget a quick-craft drag over {@code slot} collected, if it has. */
+        @Nullable
+        private static SlotWidget quickCraftWidget(AbstractContainerScreen<?> screen, Slot slot) {
+            for (var widget : screen.quickCraftSlots) {
+                if (widget.slot() == slot) return widget;
+            }
+            return null;
         }
     }
 }

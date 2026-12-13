@@ -17,8 +17,6 @@
   "ldlib.fluid.amount": "§9数量：%d/%d",
   "ldlib.item.amount": "§9数量：%d",
   "ldlib.fluid.temperature": "§c温度：%d K",
-  "ldlib.fluid.state_gas": "§a状态：气态",
-  "ldlib.fluid.state_liquid": "§a状态：液态",
   "ldlib.gui.tips.block_selector": "方块名称",
   "ldlib.gui.tips.block_meta": "方块状态元数据",
   "ldlib.gui.tips.item_selector": "物品名称",

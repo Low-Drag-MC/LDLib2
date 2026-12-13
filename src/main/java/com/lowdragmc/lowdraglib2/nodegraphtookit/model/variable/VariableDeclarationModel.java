@@ -8,7 +8,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.constant.TypeConstant;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.VariableNodeModel;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
 import lombok.Getter;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
@@ -133,7 +133,7 @@ public class VariableDeclarationModel extends VariableDeclarationModelBase {
 
 
     @Override
-    public Tag serializeAdditionalNBT(HolderLookup.Provider provider) {
+    public Tag serializeAdditionalNBT(HolderGetter.Provider provider) {
         var tag = new CompoundTag();
         if (dataTypeHandle != null) {
             tag.putString("dataTypeId", dataTypeHandle.getIdentification());
@@ -145,7 +145,7 @@ public class VariableDeclarationModel extends VariableDeclarationModelBase {
     }
 
     @Override
-    public void deserializeAdditionalNBT(Tag tag, HolderLookup.Provider provider) {
+    public void deserializeAdditionalNBT(Tag tag, HolderGetter.Provider provider) {
         if (tag instanceof CompoundTag compound) {
             if (compound.contains("dataTypeId")) {
                 dataTypeHandle = TypeHandle.create(compound.getStringOr("dataTypeId", ""));

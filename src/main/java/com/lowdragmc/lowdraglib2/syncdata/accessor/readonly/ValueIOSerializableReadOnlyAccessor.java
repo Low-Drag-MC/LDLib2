@@ -7,7 +7,7 @@ import com.lowdragmc.lowdraglib2.syncdata.accessor.IMarkFunction;
 import com.lowdragmc.lowdraglib2.syncdata.mark.MarkStrategies;
 import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.JavaOps;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
@@ -16,7 +16,6 @@ import net.minecraft.resources.RegistryOps;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
-import net.neoforged.neoforge.common.CommonHooks;
 import net.neoforged.neoforge.common.util.ValueIOSerializable;
 import org.jetbrains.annotations.NotNull;
 
@@ -87,9 +86,9 @@ public class ValueIOSerializableReadOnlyAccessor implements IReadOnlyAccessor<Va
 
     @Override
     public <T> T readReadOnlyValue(DynamicOps<T> op, @NotNull ValueIOSerializable value) {
-        HolderLookup.Provider registry = Platform.getFrozenRegistry();
+        HolderGetter.Provider registry = Platform.getFrozenRegistry();
         if (op instanceof RegistryOps<T> registryOps) {
-            registry = CommonHooks.extractLookupProvider(registryOps);
+            registry = registryOps.getterProvider;
         }
         try (var reporter = new ProblemReporter.ScopedCollector(LDLib2.LOGGER)) {
             var output = TagValueOutput.createWithContext(reporter, registry);
@@ -101,9 +100,9 @@ public class ValueIOSerializableReadOnlyAccessor implements IReadOnlyAccessor<Va
 
     @Override
     public <T> void writeReadOnlyValue(DynamicOps<T> op, ValueIOSerializable value, T payload) {
-        HolderLookup.Provider registry = Platform.getFrozenRegistry();
+        HolderGetter.Provider registry = Platform.getFrozenRegistry();
         if (op instanceof RegistryOps<T> registryOps) {
-            registry = CommonHooks.extractLookupProvider(registryOps);
+            registry = registryOps.getterProvider;
         }
         try (var reporter = new ProblemReporter.ScopedCollector(LDLib2.LOGGER)) {
             var data = (op == NbtOps.INSTANCE || op instanceof DelegatingOpsAccessor<?> accessor && accessor.getDelegate() == NbtOps.INSTANCE) ?
@@ -117,7 +116,7 @@ public class ValueIOSerializableReadOnlyAccessor implements IReadOnlyAccessor<Va
     @Override
     public void readReadOnlyValueToStream(RegistryFriendlyByteBuf buffer, @NotNull ValueIOSerializable value) {
         try (var reporter = new ProblemReporter.ScopedCollector(LDLib2.LOGGER)) {
-            var output = TagValueOutput.createWithContext(reporter, buffer.registryAccess());
+            var output = TagValueOutput.createWithContext(reporter, buffer.registries());
             value.serialize(output);
             buffer.writeNbt(output.buildResult());
         }
@@ -128,7 +127,7 @@ public class ValueIOSerializableReadOnlyAccessor implements IReadOnlyAccessor<Va
         var nbt = buffer.readNbt();
         if (nbt != null) {
             try (var reporter = new ProblemReporter.ScopedCollector(LDLib2.LOGGER)) {
-                value.deserialize(TagValueInput.create(reporter, buffer.registryAccess(), nbt));
+                value.deserialize(TagValueInput.create(reporter, buffer.registries(), nbt));
             }
         }
     }

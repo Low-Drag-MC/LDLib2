@@ -129,7 +129,7 @@ public class SceneChunkSectionsScenario implements UIScenario {
 
                             // what the world leaves there when it draws by multi-draw indirect, on any machine
                             var dynamic = RenderSystem.getDynamicUniforms();
-                            dynamic.writeChunkSectionsInstanced(List.of(new DynamicGpuData.ChunkSectionInfo(0, 0, 0, 1f)));
+                            dynamic.writeChunkSectionsInstanced(List.of(new DynamicGpuData.ChunkSectionInfo(0, 0, 0, 1f, 0, 0)));
                             Object before = ctx.getField(dynamic, "chunkSections");
                             fbo.drawScene(0, 0, FBO_SIZE, FBO_SIZE, -1, -1);
                             ctx.check("the scene wrote its sections", writtenThisFrame());

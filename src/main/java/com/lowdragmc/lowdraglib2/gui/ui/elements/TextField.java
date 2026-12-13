@@ -35,7 +35,7 @@ import com.lowdragmc.lowdraglib2.utils.TextUtilities;
 import it.unimi.dsi.fastutil.Pair;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.network.chat.FontDescription;
 import net.minecraft.util.Mth;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
@@ -882,13 +882,13 @@ public class TextField extends BindableUIElement<String> {
     }
 
     public void setCursor(int pos) {
-        this.cursorPos = Mth.clamp(pos, 0, this.rawText.length());
+        this.cursorPos = Math.clamp(pos, 0, this.rawText.length());
         updateDisplayOffset();
     }
 
     public void setSelection(int start, int end) {
-        this.selectionStart = Mth.clamp(start, 0, this.rawText.length());
-        this.selectionEnd = Mth.clamp(end, 0, this.rawText.length());
+        this.selectionStart = Math.clamp(start, 0, this.rawText.length());
+        this.selectionEnd = Math.clamp(end, 0, this.rawText.length());
     }
 
 
@@ -1045,7 +1045,7 @@ public class TextField extends BindableUIElement<String> {
      */
     public int getCursorUnderMouseX(double mouseX) {
         if (!LDLib2.isClient()) {
-            return Mth.clamp(cursorPos, 0, rawText.length());
+            return Math.clamp(cursorPos, 0, rawText.length());
         }
         return TextFieldClientSupport.getCursorUnderMouseX(this, mouseX);
     }
@@ -1217,7 +1217,7 @@ public class TextField extends BindableUIElement<String> {
                 displayOffset = Math.max(cursorPosX - width + rightPad, 0);
             }
             // never scrolled further than the text needs, so a field that has grown shows what now fits
-            return Mth.clamp(displayOffset, 0, Math.max(textWidth - width + rightPad, 0));
+            return Math.clamp(displayOffset, 0, Math.max(textWidth - width + rightPad, 0));
         }
 
         static int getCursorUnderMouseX(TextField field, double mouseX) {
@@ -1237,11 +1237,11 @@ public class TextField extends BindableUIElement<String> {
             if (subLength >= fullLength) {
                 col = field.getRawText().length();
             } else {
-                var subLen = subWithFont.getString().length();
+                var subLen = subWithFont.getString(Integer.MAX_VALUE).length();
                 float nextCharWidth = font.getSplitter().stringWidth(TextUtilities.truncateStyled(styledLine, subLen + 1)) * scale - subLength;
                 col = (mouseOffset - subLength) - nextCharWidth / 2f > 0 ? subLen + 1 : subLen;
             }
-            return Mth.clamp(col, 0, field.getRawText().length());
+            return Math.clamp(col, 0, field.getRawText().length());
         }
 
         static Pair<FormattedCharSequence, Float> computeFormattedLine(TextField field) {
@@ -1322,7 +1322,7 @@ public class TextField extends BindableUIElement<String> {
                 var minX = font.getSplitter().stringWidth(TextUtilities.truncateStyled(styledLine, min)) * scale - field.getDisplayOffset();
                 var maxX = font.getSplitter().stringWidth(TextUtilities.truncateStyled(styledLine, max)) * scale - field.getDisplayOffset();
                 DrawerHelperClient.drawSolidRect(context,
-                        RenderPipelines.GUI_TEXT_HIGHLIGHT,
+                        GuiPipeline.TEXT_HIGHLIGHT,
                         x + minX,
                         lineY,
                         maxX - minX,

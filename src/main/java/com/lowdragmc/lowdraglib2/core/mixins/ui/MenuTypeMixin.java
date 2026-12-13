@@ -35,7 +35,7 @@ public abstract class MenuTypeMixin<T extends AbstractContainerMenu> {
             at = @At(value = "RETURN"))
     private void ldlib2$create2$return(int containerId, Inventory playerInventory, RegistryFriendlyByteBuf extraData, CallbackInfoReturnable<T> cir) {
         var menu = cir.getReturnValue();
-        if (this.constructor instanceof net.neoforged.neoforge.network.IContainerFactory) {
+        if (this.constructor instanceof net.neoforged.neoforge.network.ExtendedMenuSupplier) {
             NeoForge.EVENT_BUS.post(new ContainerMenuEvent.Create(playerInventory.player, menu));
         }
         if (menu instanceof IModularUIHolder holder) {

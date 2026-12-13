@@ -2,10 +2,10 @@ package com.lowdragmc.lowdraglib2.client.font;
 
 import com.lowdragmc.lowdraglib2.client.LDLibClientConfig;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.font.TextRenderable;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
@@ -155,7 +155,7 @@ public final class LDFonts {
      * single element and therefore a single draw call.
      */
     private static final class Run {
-        private final RenderPipeline pipeline;
+        private final GuiPipeline pipeline;
         private final GpuTextureView textureView;
         private final TextureSetup textureSetup;
         private final List<TextRenderable> renderables = new ArrayList<>();
@@ -164,7 +164,7 @@ public final class LDFonts {
         private float right = -Float.MAX_VALUE;
         private float bottom = -Float.MAX_VALUE;
 
-        private Run(RenderPipeline pipeline, GpuTextureView textureView, TextureSetup textureSetup) {
+        private Run(GuiPipeline pipeline, GpuTextureView textureView, TextureSetup textureSetup) {
             this.pipeline = pipeline;
             this.textureView = textureView;
             this.textureSetup = textureSetup;

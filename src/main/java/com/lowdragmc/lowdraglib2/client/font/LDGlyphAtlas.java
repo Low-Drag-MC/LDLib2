@@ -6,7 +6,11 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.font.GlyphRenderTypes;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.ExternalTextureProvider;
+import net.minecraft.client.renderer.texture.TextureHandle;
+import net.minecraft.client.renderer.texture.TextureResources;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
@@ -135,7 +139,8 @@ public class LDGlyphAtlas implements AutoCloseable {
         var page = new Page(name, pageSize, linear);
         var first = pages.isEmpty();
         pages.add(page);
-        Minecraft.getInstance().getTextureManager().register(name, page);
+        // the texture manager only hands the page out by name; the atlas keeps owning (and closing) it
+        Minecraft.getInstance().getTextureManager().registerProvider(name, new ExternalTextureProvider(page.resources));
         if (first) {
             reserveWhiteBlock(page);
         }
@@ -160,8 +165,9 @@ public class LDGlyphAtlas implements AutoCloseable {
     public void close() {
         var textureManager = Minecraft.getInstance().getTextureManager();
         for (var page : pages) {
-            // release() closes the texture it is holding, so the page must not be closed again here
+            // an external provider leaves the texture to its owner: release() only drops the name
             textureManager.release(page.name);
+            page.resources.close();
         }
         pages.clear();
         whiteSlot = null;
@@ -170,8 +176,9 @@ public class LDGlyphAtlas implements AutoCloseable {
     /**
      * One atlas page, backed by an R8 texture.
      */
-    public class Page extends AbstractTexture {
+    public class Page implements TextureHandle {
         private final Identifier name;
+        private final TextureResources resources;
         private final int size;
         private final GlyphRenderTypes renderTypes;
         private final SkylinePacker packer;
@@ -183,12 +190,12 @@ public class LDGlyphAtlas implements AutoCloseable {
             this.packer = new SkylinePacker(size, size);
             var device = RenderSystem.getDevice();
             var filter = linear ? FilterMode.LINEAR : FilterMode.NEAREST;
-            this.texture = device.createTexture(name::toString,
+            var texture = device.createTexture(name::toString,
                     GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
                     GpuFormat.R8_UNORM, size, size, 1, 1);
-            this.textureView = device.createTextureView(this.texture);
             // clamp so a glyph on the edge of a page never wraps around to the opposite side
-            this.sampler = RenderSystem.getSamplerCache().getClampToEdge(filter);
+            this.resources = new TextureResources(texture, device.createTextureView(texture),
+                    RenderSystem.getSamplerCache().getClampToEdge(filter));
             // a freshly created texture has undefined contents, so clear it or unused areas bleed into a glyph
             var zero = MemoryUtil.memCalloc(size * size);
             try {
@@ -204,6 +211,16 @@ public class LDGlyphAtlas implements AutoCloseable {
 
         public GlyphRenderTypes renderTypes() {
             return renderTypes;
+        }
+
+        @Override
+        public GpuTextureView textureView() {
+            return resources.textureView();
+        }
+
+        @Override
+        public GpuSampler sampler() {
+            return resources.sampler();
         }
 
         @Nullable
@@ -225,10 +242,10 @@ public class LDGlyphAtlas implements AutoCloseable {
         }
 
         private void upload(int x, int y, int width, int height, ByteBuffer pixels) {
-            // 26.2 takes no source format: the layout is read off the destination, and an R8_UNORM page
-            // is one byte per texel, which is exactly what the single channel bitmaps are.
+            // the layout is read off the destination: an R8_UNORM page is one byte per texel, which is
+            // exactly what the single channel bitmaps are
             RenderSystem.getDevice().createCommandEncoder().writeToTexture(
-                    getTexture(), pixels, 0, 0, x, y, width, height);
+                    resources.texture(), pixels, 0, 0, x, y, width, height);
         }
     }
 }

@@ -1,12 +1,12 @@
 package com.lowdragmc.lowdraglib2.core.mixins.ui;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.lowdragmc.lowdraglib2.gui.holder.IAbstractContainerScreenExt;
 import com.lowdragmc.lowdraglib2.gui.holder.IModularUIHolder;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUIClientAccess;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUIWidget;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.MouseButtonEvent;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
@@ -33,17 +33,21 @@ public interface ContainerEventHandlerMixin extends GuiEventListener {
     @Shadow
     Optional<GuiEventListener> getChildAt(double x, double y);
 
-    @Inject(method = "mouseClicked", at = @At(value = "HEAD", target = "Ljava/util/Optional;get()Ljava/lang/Object;"),
-            cancellable = true)
+    /**
+     * The UI gets the click before the other children, whether or not it is the child under the pointer. A click on
+     * the UI that nothing in it took goes to no other child.
+     */
+    @Inject(method = "mouseClicked", at = @At(value = "HEAD"), cancellable = true)
     private void ldlib2$mouseClicked(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
-        // because vanilla logic will always return true if the mouse is over a widget,
-        // we need to check if the mouse is over the widget itself, meanwhile we can still return false if the widget is not clicked
         for (var child : children()) {
             if (child instanceof IModularUIHolder holder) {
                 var mui = holder.getModularUI();
                 if (mui == null) continue;
                 var widget = ModularUIClientAccess.getWidget(mui);
                 if (widget.mouseClicked(event, doubleClick)) {
+                    if (this instanceof IAbstractContainerScreenExt screen) {
+                        screen.ldlib2$markUiTookInput();
+                    }
                     if (child.shouldTakeFocusAfterInteraction()) {
                         setFocused(widget);
                         if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
@@ -68,6 +72,31 @@ public interface ContainerEventHandlerMixin extends GuiEventListener {
         if (cir.getReturnValue()) return;
         if (getChildAt(event.x(), event.y()).orElse(null) instanceof ModularUIWidget widget) {
             cir.setReturnValue(widget.mouseReleased(event));
+        }
+    }
+
+    /**
+     * A container screen gives the scroll to its UI first, then to the slot under the pointer, such as a bundle in
+     * it: the screen's own dispatch would not reach that slot, as the UI widget is the child under the pointer
+     * wherever the UI is.
+     */
+    @Inject(method = "mouseScrolled", at = @At(value = "HEAD"), cancellable = true)
+    private void ldlib2$mouseScrolled(double x, double y, double scrollX, double scrollY, CallbackInfoReturnable<Boolean> cir) {
+        if (!(this instanceof IAbstractContainerScreenExt screen)) return;
+        boolean hasUi = false;
+        for (var child : children()) {
+            if (child instanceof IModularUIHolder holder) {
+                var mui = holder.getModularUI();
+                if (mui == null) continue;
+                hasUi = true;
+                if (ModularUIClientAccess.getWidget(mui).mouseScrolled(x, y, scrollX, scrollY)) {
+                    cir.setReturnValue(true);
+                    return;
+                }
+            }
+        }
+        if (hasUi && screen.ldlib2$scrollHoveredSlot(x, y, scrollX, scrollY)) {
+            cir.setReturnValue(true);
         }
     }
 

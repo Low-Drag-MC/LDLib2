@@ -17,7 +17,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.ModifierFlags;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
 import com.lowdragmc.lowdraglib2.utils.TagUtils;
 import lombok.Getter;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -225,7 +225,7 @@ public class SubgraphNodeModel extends NodeModel {
     // ---------------------------------------------------------------------
 
     @Override
-    public Tag serializeAdditionalNBT(HolderLookup.Provider provider) {
+    public Tag serializeAdditionalNBT(HolderGetter.Provider provider) {
         var base = super.serializeAdditionalNBT(provider);
         var tag = base instanceof CompoundTag ct ? ct : new CompoundTag();
         if (!portCache.isEmpty()) {
@@ -244,7 +244,7 @@ public class SubgraphNodeModel extends NodeModel {
     }
 
     @Override
-    public void deserializeAdditionalNBT(Tag tag, HolderLookup.Provider provider) {
+    public void deserializeAdditionalNBT(Tag tag, HolderGetter.Provider provider) {
         super.deserializeAdditionalNBT(tag, provider);
         portCache.clear();
         if (tag instanceof CompoundTag compound && compound.contains("portCache")) {

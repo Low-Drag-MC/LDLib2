@@ -501,7 +501,7 @@ public class SceneEditor extends UIElement implements IScene {
                 // clamp pitch so the look direction never reaches the poles (avoids gimbal-lock flicker/spin)
                 var minPitchAngle = 0.5f;
                 var pitchToUp = (float) Math.toDegrees(lookDir.angle(worldUp));
-                var newPitchToUp = Mth.clamp(pitchToUp + event.deltaY, minPitchAngle, 180f - minPitchAngle);
+                var newPitchToUp = Math.clamp(pitchToUp + event.deltaY, minPitchAngle, 180f - minPitchAngle);
                 var pitchAngle = pitchToUp - newPitchToUp;
                 lookDir = new Vector3f(lookDir).rotate(new Quaternionf(new AxisAngle4f((float) Math.toRadians(pitchAngle), cross)));
                 lookDir = new Vector3f(lookDir).rotate(new Quaternionf(new AxisAngle4f((float) Math.toRadians(-event.deltaX), worldUp)));
@@ -520,9 +520,9 @@ public class SceneEditor extends UIElement implements IScene {
     protected void onMouseWheel(UIEvent event) {
         if (isCameraMoving) {
             if (event.deltaY > 0) {
-                moveSpeed = Mth.clamp(moveSpeed + 0.01f, 0.02f, 10);
+                moveSpeed = Math.clamp(moveSpeed + 0.01f, 0.02f, 10);
             } else {
-                moveSpeed = Mth.clamp(moveSpeed - 0.01f, 0.02f, 10);
+                moveSpeed = Math.clamp(moveSpeed - 0.01f, 0.02f, 10);
             }
             setScreenTips("Move Speed: x%.2f".formatted(moveSpeed));
             // block scene events

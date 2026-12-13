@@ -1,10 +1,12 @@
 package com.lowdragmc.lowdraglib2.client.window;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
+import com.lowdragmc.lowdraglib2.core.mixins.accessor.MinecraftAccessor;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.device.GpuSurface;
 import com.mojang.renderpearl.api.device.SurfaceException;
+import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -62,7 +64,10 @@ public final class OsWindowPresenter {
 
         var current = surface;
         if (current == null) {
-            current = RenderSystem.getDevice().createSurface(window.handle(), window::isIconified);
+            // the main window's presentation path (its DXGI choice takes a restart), so both windows behave alike
+            // under capture tools and overlays
+            var dxgi = ((MinecraftAccessor) Minecraft.getInstance()).ldlib2$getWindowSurface().isDXGI();
+            current = RenderSystem.getDevice().createSurface(window.handle(), window::isIconified, dxgi);
             surface = current;
             needsConfigure = true;
         }

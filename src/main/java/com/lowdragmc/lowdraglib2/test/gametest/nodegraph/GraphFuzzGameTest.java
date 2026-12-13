@@ -47,13 +47,13 @@ public final class GraphFuzzGameTest {
         NodeGraphGameTests.registerFunctionTest(event, UNDO_REDO_PATH, NodeGraphGameTests.functionKey(UNDO_REDO_PATH), testData);
     }
 
-    private static CompoundTag serializeGraph(CustomGraphModelImpl gm, net.minecraft.core.HolderLookup.Provider provider) {
+    private static CompoundTag serializeGraph(CustomGraphModelImpl gm, net.minecraft.core.HolderGetter.Provider provider) {
         var output = TagValueOutput.createWithContext(ProblemReporter.Collector.DISCARDING, provider);
         gm.serialize(output);
         return output.buildResult();
     }
 
-    private static void deserializeGraph(CustomGraphModelImpl gm, CompoundTag tag, net.minecraft.core.HolderLookup.Provider provider) {
+    private static void deserializeGraph(CustomGraphModelImpl gm, CompoundTag tag, net.minecraft.core.HolderGetter.Provider provider) {
         gm.deserialize(TagValueInput.create(ProblemReporter.Collector.DISCARDING, provider, tag));
     }
 

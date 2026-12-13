@@ -4,7 +4,5 @@
   "ldlib.fluid.empty": "Пусто",
   "ldlib.fluid.amount": "§9Количество: %d/%d",
   "ldlib.item.amount": "§9Количество: %d",
-  "ldlib.fluid.temperature": "§cТемпература: %d K",
-  "ldlib.fluid.state_gas": "§aСостояние: Газообразное",
-  "ldlib.fluid.state_liquid": "§aСостояние: Жидкость"
+  "ldlib.fluid.temperature": "§cТемпература: %d K"
 }
