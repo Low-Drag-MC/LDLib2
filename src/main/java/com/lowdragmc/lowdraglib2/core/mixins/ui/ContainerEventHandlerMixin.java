@@ -1,6 +1,7 @@
 package com.lowdragmc.lowdraglib2.core.mixins.ui;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.lowdragmc.lowdraglib2.gui.holder.IAbstractContainerScreenExt;
 import com.lowdragmc.lowdraglib2.gui.holder.IModularUIHolder;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUIClientAccess;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUIWidget;
@@ -44,6 +45,9 @@ public interface ContainerEventHandlerMixin extends GuiEventListener {
                 if (mui == null) continue;
                 var widget = ModularUIClientAccess.getWidget(mui);
                 if (widget.mouseClicked(event, doubleClick)) {
+                    if (this instanceof IAbstractContainerScreenExt screen) {
+                        screen.ldlib2$uiTookClick();
+                    }
                     if (child.shouldTakeFocusAfterInteraction()) {
                         setFocused(widget);
                         if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {

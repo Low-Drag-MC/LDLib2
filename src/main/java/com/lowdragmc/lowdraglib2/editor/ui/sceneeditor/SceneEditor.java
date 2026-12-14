@@ -15,6 +15,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.IGUIContext;
 import com.lowdragmc.lowdraglib2.gui.util.DrawerHelperClient;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
+import com.lowdragmc.lowdraglib2.gui.ui.utils.UIElementProvider;
 import com.lowdragmc.lowdraglib2.math.Ray;
 import com.lowdragmc.lowdraglib2.math.ITransform;
 import com.lowdragmc.lowdraglib2.math.Transform;
@@ -27,6 +28,7 @@ import com.lowdragmc.lowdraglib2.editor.ui.sceneeditor.sceneobject.utils.Transfo
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 import lombok.Getter;
+import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import org.joml.AxisAngle4f;
 import org.joml.Quaternionf;
@@ -205,11 +207,8 @@ public class SceneEditor extends UIElement implements IScene {
                 .setCandidates(List.of(true, false))
                 .setValue(scene.isUseOrtho(), false)
                 .setOnValueChanged(scene::useOrtho)
-                .setCandidateUIProvider(candidate -> new Label()
-                        .textStyle(style -> style
-                                .textAlignHorizontal(Horizontal.LEFT)
-                                .textAlignVertical(Vertical.CENTER))
-                        .setText(candidate == null ? "---" : candidate ? "editor.camera.ortho" : "editor.camera.perspective"))
+                .setCandidateUIProvider(UIElementProvider.text(candidate -> Component.translatable(
+                        candidate == null ? "---" : candidate ? "editor.camera.ortho" : "editor.camera.perspective")))
                 .layout(layout -> layout.width(50))
                 .style(style -> style.tooltips("editor.camera.mode"))
                 .moveInlineAsDefault()
