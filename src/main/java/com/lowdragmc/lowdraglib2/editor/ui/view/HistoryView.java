@@ -43,6 +43,12 @@ public class HistoryView extends View implements IHistoryStack {
     @Getter
     private HistoryItem currentHistory;
     private final Map<HistoryItem, UIElement> historyUIs = new HashMap<>();
+    /**
+     * Whether the next push may merge into the newest entry. Pushes of the same source and name merge only within one
+     * gesture, such as one drag of a number: a mouse press in the editor, an undo or a redo starts the next one, so
+     * two separate edits of the same row stay two entries.
+     */
+    private boolean mergeable;
 
     public HistoryView(Editor editor) {
         super("editor.view.history", Icons.HISTORY);
@@ -62,6 +68,7 @@ public class HistoryView extends View implements IHistoryStack {
         // history may be invisible
         editor.addEventListener(UIEvents.VALIDATE_COMMAND, this::onValidateCommand);
         editor.addEventListener(UIEvents.EXECUTE_COMMAND, this::onExecuteCommand);
+        editor.addEventListener(UIEvents.MOUSE_DOWN, event -> mergeable = false, true);
     }
 
     protected void onValidateCommand(UIEvent event) {
@@ -108,6 +115,7 @@ public class HistoryView extends View implements IHistoryStack {
         undoStack.clear();
         redoStack.clear();
         currentHistory = null;
+        mergeable = false;
         scrollerView.clearAllScrollViewChildren();
         historyUIs.clear();
     }
@@ -142,7 +150,7 @@ public class HistoryView extends View implements IHistoryStack {
         if (currentHistory != null) {
             if (!undoStack.isEmpty()) {
                 var popped = undoStack.pop();
-                if (popped.source() != null && popped.source().equals(source) && popped.name().equals(name)) {
+                if (mergeable && popped.source() != null && popped.source().equals(source) && popped.name().equals(name)) {
                     // merge action here
                     if (popped.action() instanceof SerializableRecordAction<?> serializableRecord) {
                         serializableRecord.updateSnapshot();
@@ -195,6 +203,7 @@ public class HistoryView extends View implements IHistoryStack {
         historyUIs.put(newHistory, ui);
         scrollerView.addScrollViewChild(ui);
         checkStackSize();
+        mergeable = true;
     }
 
     public void undo() {
@@ -217,6 +226,7 @@ public class HistoryView extends View implements IHistoryStack {
 
     public void jumpToHistory(HistoryItem historyItem) {
         if (currentHistory == historyItem) return;
+        mergeable = false;
         if (currentHistory != null) {
             var ui = historyUIs.get(currentHistory);
             if (ui != null) {
