@@ -30,12 +30,39 @@ public abstract class AbstractContainerScreenMixin<T extends AbstractContainerMe
     @Nullable
     protected Slot hoveredSlot;
 
+    @Shadow
+    private boolean skipNextRelease;
+
+    @Shadow
+    private boolean doubleclick;
+
     @Unique
     private int ldlib2$mouseReleasedMark = 0;
 
     @Override
     public int getLdlib2$mouseReleasedMark() {
         return ldlib2$mouseReleasedMark;
+    }
+
+    @Override
+    public void ldlib2$uiTookClick() {
+        // or releasing outside the container's bounds would throw the carried stack
+        skipNextRelease = true;
+        doubleclick = false;
+    }
+
+    /** The UI counts as part of the container, as the recipe book does, wherever it reaches. */
+    @Inject(method = "hasClickedOutside", at = @At(value = "HEAD"), cancellable = true)
+    private void ldlib2$hasClickedOutside(double mx, double my, int xo, int yo, CallbackInfoReturnable<Boolean> cir) {
+        for (var child : children()) {
+            if (child instanceof IModularUIHolder holder) {
+                var mui = holder.getModularUI();
+                if (mui != null && mui.getLastHoveredElement() != null) {
+                    cir.setReturnValue(false);
+                    return;
+                }
+            }
+        }
     }
 
     // cause forge call mouseReleased twice, ContainerEventHandlerMixin will also be called twice.

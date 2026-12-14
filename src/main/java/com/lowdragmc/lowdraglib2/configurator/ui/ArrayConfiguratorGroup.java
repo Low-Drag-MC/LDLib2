@@ -219,6 +219,11 @@ public class ArrayConfiguratorGroup<T> extends ConfiguratorGroup {
     }
 
     public void notifyListUpdate() {
+        updateList();
+        notifyChanges();
+    }
+
+    private void updateList() {
         if (onUpdate != null) {
             var update = onUpdate;
             List<T> list = configurators.stream()
@@ -228,7 +233,6 @@ public class ArrayConfiguratorGroup<T> extends ConfiguratorGroup {
                     .toList();
             write(() -> update.accept(list));
         }
-        notifyChanges();
     }
 
     public void setSelected(@Nullable ItemConfigurator selected) {
@@ -252,6 +256,11 @@ public class ArrayConfiguratorGroup<T> extends ConfiguratorGroup {
     public class ItemConfigurator extends Configurator {
         public T object;
         public Configurator inner;
+        /**
+         * Set when the row's own configurator has just written a new item. The change event it sends after its write
+         * is then reported as the list's change, instead of as a second change next to the list's own.
+         */
+        private boolean itemWritten;
 
         public ItemConfigurator(T object, BiFunction<Supplier<T>, Consumer<T>, Configurator> provider) {
             super("=");
@@ -266,7 +275,16 @@ public class ArrayConfiguratorGroup<T> extends ConfiguratorGroup {
             this.addEventListener(UIEvents.MOUSE_DOWN, this::onItemMouseDown, true);
             this.label.addEventListener(UIEvents.MOUSE_DOWN, this::onLabelMouseDown);
             this.addEventListener(UIEvents.DRAG_SOURCE_UPDATE, this::onDragSourceUpdate);
+            this.addEventListener(CHANGE_EVENT, this::onItemChanged);
             addClass("__array-configurator_item_unselected__");
+        }
+
+        private void onItemChanged(UIEvent event) {
+            if (itemWritten && event.target != this) {
+                itemWritten = false;
+                event.stopPropagation();
+                ArrayConfiguratorGroup.this.notifyChanges();
+            }
         }
 
         private void onDragSourceUpdate(UIEvent event) {
@@ -323,7 +341,8 @@ public class ArrayConfiguratorGroup<T> extends ConfiguratorGroup {
 
         private void setter(T t) {
             object = t;
-            notifyListUpdate();
+            updateList();
+            itemWritten = true;
         }
 
         private T getter() {
