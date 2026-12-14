@@ -104,8 +104,14 @@ public class TestContainerInput implements IMenuTest {
                 .top(0)
                 .width(60)
                 .height(20));
+        var outsidePanel = new UIElement().setId("outside_panel").addClass("panel_bg").layout(layout -> layout
+                .positionType(TaffyPosition.ABSOLUTE)
+                .left(-70)
+                .top(30)
+                .width(60)
+                .height(20));
 
-        root.addChildren(source, target, lockedSlot, bundleSlot, sink, outside);
+        root.addChildren(source, target, lockedSlot, bundleSlot, sink, outside, outsidePanel);
         return new ModularUI(UI.of(root, List.of(StylesheetManager.INSTANCE.getStylesheetSafe(StylesheetManager.MC))), player);
     }
 }

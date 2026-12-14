@@ -190,6 +190,20 @@ public abstract class AbstractContainerScreenMixin<T extends AbstractContainerMe
         }
     }
 
+    /** The UI counts as part of the container, as the recipe book does, wherever it reaches. */
+    @Inject(method = "hasClickedOutside", at = @At(value = "HEAD"), cancellable = true)
+    private void ldlib2$hasClickedOutside(double mx, double my, CallbackInfoReturnable<Boolean> cir) {
+        for (var child : children()) {
+            if (child instanceof IModularUIHolder holder) {
+                var mui = holder.getModularUI();
+                if (mui != null && mui.getLastHoveredElement() != null) {
+                    cir.setReturnValue(false);
+                    return;
+                }
+            }
+        }
+    }
+
     @Inject(method = "keyPressed", at = @At(value = "HEAD"))
     private void ldlib2$keyPressedHead(KeyEvent event, CallbackInfoReturnable<Boolean> cir) {
         ldlib2$uiTookInput = false;

@@ -9,13 +9,15 @@ import com.lowdragmc.lowdraglib2.test.ui.TestContainerInput;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.lowdraglib2.uitest.input.Keys;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.world.item.BundleItem;
 import net.minecraft.world.item.Items;
 
 /**
  * Input a container UI takes stops there: the container screen does not also run its slot clicks, throws or
- * inventory key on it. Input the UI leaves alone still reaches the container.
+ * inventory key on it. Anywhere the UI reaches counts as inside the container, so a click there with nothing taking
+ * it throws nothing either. Input the UI leaves alone still reaches the container.
  */
 @LDLRegisterClient(name = "container_input", group = "ldlib2", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
@@ -45,13 +47,27 @@ public class ContainerInputScenario implements UIScenario {
                 .click("#outside")
                 .waitUntil("the outside button ran", ctx -> client().outsideClicks.get() == 1)
                 .ticks(5)
-                .checkServer("the carried stack was not thrown",
+                .checkServer("clicking a button outside the bounds kept the carried stack",
+                        sc -> sc.player().containerMenu.getCarried().getCount() == 3)
+
+                .click("#outside_panel")
+                .ticks(5)
+                .checkServer("clicking a panel outside the bounds kept the carried stack",
                         sc -> sc.player().containerMenu.getCarried().getCount() == 3)
 
                 .click("#target")
                 .waitUntilServer("the diamonds landed in the second slot",
                         sc -> server().items.getResource(1).is(Items.DIAMOND) && server().items.getAmountAsLong(1) == 3)
                 .checkServer("nothing is carried", sc -> sc.player().containerMenu.getCarried().isEmpty())
+
+                .click("#target")
+                .waitUntilServer("the diamonds are carried again",
+                        sc -> sc.player().containerMenu.getCarried().is(Items.DIAMOND))
+                .clickAt(2, 2, Keys.MOUSE_LEFT)
+                .waitUntilServer("a click outside the UI too threw the carried stack",
+                        sc -> sc.player().containerMenu.getCarried().isEmpty())
+                .checkServer("the slots are empty",
+                        sc -> server().items.getResource(0).isEmpty() && server().items.getResource(1).isEmpty())
 
                 .click("#locked")
                 .ticks(5)
