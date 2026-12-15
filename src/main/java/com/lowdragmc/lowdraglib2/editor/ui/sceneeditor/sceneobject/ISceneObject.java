@@ -130,12 +130,12 @@ public interface ISceneObject {
     }
 
     /**
-     * Execute the consumer for the object and all children.
+     * Execute the consumer for the object and all children, each wrapped in {@code before} / {@code after}.
      */
     default void executeAll(Consumer<ISceneObject> consumer, @Nullable Consumer<ISceneObject> before, @Nullable Consumer<ISceneObject> after) {
         if (before != null) before.accept(this);
         consumer.accept(this);
-        children().forEach(child -> child.executeAll(consumer));
+        children().forEach(child -> child.executeAll(consumer, before, after));
         if (after != null) after.accept(this);
     }
 
