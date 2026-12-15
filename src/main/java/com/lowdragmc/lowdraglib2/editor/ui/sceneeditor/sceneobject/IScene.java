@@ -30,6 +30,12 @@ public interface IScene {
     }
 
     /**
+     * Called when an object of this scene was put under another parent, or none.
+     */
+    default void onSceneObjectParentChanged(ISceneObject sceneObject) {
+    }
+
+    /**
      * Add a scene object to the scene root.
      */
     default void addSceneObject(ISceneObject sceneObject) {

@@ -75,6 +75,8 @@ public class SceneEditor extends UIElement implements IScene {
     protected int tipsDuration = 0;
     @Getter
     protected Map<UUID, ISceneObject> sceneObjects = new LinkedHashMap<>();
+    @Nullable
+    private List<ISceneObject> rootSceneObjects;
     @Getter
     protected final TransformGizmo transformGizmo;
 
@@ -344,14 +346,32 @@ public class SceneEditor extends UIElement implements IScene {
         return sceneObjects.values();
     }
 
+    /**
+     * Walked from every frame and tick, so kept rather than looked for among all the objects each time.
+     */
+    @Override
+    public List<ISceneObject> getRootSceneObjects() {
+        if (rootSceneObjects == null) {
+            rootSceneObjects = List.copyOf(IScene.super.getRootSceneObjects());
+        }
+        return rootSceneObjects;
+    }
+
+    @Override
+    public void onSceneObjectParentChanged(ISceneObject sceneObject) {
+        rootSceneObjects = null;
+    }
+
     @Override
     public void addSceneObjectInternal(ISceneObject sceneObject) {
         sceneObjects.put(sceneObject.id(), sceneObject);
+        rootSceneObjects = null;
     }
 
     @Override
     public void removeSceneObjectInternal(ISceneObject sceneObject) {
         sceneObjects.remove(sceneObject.id(), sceneObject);
+        rootSceneObjects = null;
     }
 
     @Override

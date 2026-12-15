@@ -24,6 +24,12 @@ class SceneWalkTest {
 
     private static final class Scene implements IScene {
         private final Map<UUID, ISceneObject> objects = new LinkedHashMap<>();
+        private final List<ISceneObject> reparented = new ArrayList<>();
+
+        @Override
+        public void onSceneObjectParentChanged(ISceneObject sceneObject) {
+            reparented.add(sceneObject);
+        }
 
         @Override
         public ISceneObject getSceneObject(UUID uuid) {
@@ -101,6 +107,23 @@ class SceneWalkTest {
 
         assertEquals(List.of(first), scene.getRootSceneObjects());
         assertEquals(Map.of("first", 1, "second", 1), visits(scene));
+    }
+
+    /** What lets a scene keep its roots instead of looking for them among all its objects every frame. */
+    @Test
+    @DisplayName("an object put under another, or out from under it, tells its scene")
+    void reparentingTellsTheScene() {
+        var scene = new Scene();
+        var first = new Named("first");
+        var second = new Named("second");
+        scene.addSceneObject(first);
+        scene.addSceneObject(second);
+
+        second.under(first);
+        second.transform().parent(null, false);
+
+        assertEquals(List.of(second, second), scene.reparented);
+        assertEquals(List.of(first, second), scene.getRootSceneObjects());
     }
 
     @Test
