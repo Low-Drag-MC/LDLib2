@@ -41,7 +41,6 @@ public class CommandRoutingScenario implements UIScenario {
     private static final String UNDOS = "undos";
     private static final String REDOS = "redos";
     private static final String SAVES = "saves";
-    private static final String USER_CLIPBOARD = "user_clipboard";
 
     @Override
     public void configure(ScenarioOptions options) {
@@ -54,7 +53,6 @@ public class CommandRoutingScenario implements UIScenario {
                 .awaitScreen(ModularUIScreen.class)
                 .awaitModularUI()
                 .waitUntil("the graph editor has laid out", ctx -> graphEditor(ctx).getSizeHeight() > 0)
-                .step("remember the clipboard", ctx -> ctx.put(USER_CLIPBOARD, clipboard()))
 
                 .group("a focused text field handles the clipboard commands itself", g -> g
                         .step("type into a focused field", ctx -> {
@@ -69,7 +67,7 @@ public class CommandRoutingScenario implements UIScenario {
                                     && Math.max(field.getSelectionStart(), field.getSelectionEnd()) == 5;
                         })
                         .key(GLFW.GLFW_KEY_C, Keys.MOD_CONTROL)
-                        .step("ctrl+c puts it on the system clipboard",
+                        .step("ctrl+c puts it on the clipboard",
                                 ctx -> ctx.check("clipboard", "hello".equals(clipboard()), "hello", clipboard()))
                         .key(GLFW.GLFW_KEY_END)
                         .key(GLFW.GLFW_KEY_V, Keys.MOD_CONTROL)
@@ -129,8 +127,6 @@ public class CommandRoutingScenario implements UIScenario {
                             ctx.check("saves", count(ctx, SAVES) == 2, 2, count(ctx, SAVES));
                         }))
 
-                .step("give the clipboard back", ctx -> Minecraft.getInstance().keyboardHandler
-                        .setClipboard(ctx.<String>get(USER_CLIPBOARD)))
                 .closeScreen();
     }
 

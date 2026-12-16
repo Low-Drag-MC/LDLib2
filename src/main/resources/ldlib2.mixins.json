@@ -38,6 +38,7 @@
     "shader.ProgramTypeMixin",
     "shader.ShaderInstanceMixin",
     "ui.AbstractContainerScreenMixin",
+    "ui.ClipboardManagerMixin",
     "ui.ContainerEventHandlerMixin",
     "ui.GuiGraphicsMixin",
     "ui.KeyboardHandlerMixin",
