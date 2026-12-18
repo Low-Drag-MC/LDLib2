@@ -640,7 +640,14 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
                 // through the tag untouched), so a port whose declaration has NOT changed never enters
                 // this branch and keeps the exact constant object it had before.
                 Constant kept = existingConstant;
+                var loading = pendingConstantTags != null && pendingConstantTags.containsKey(id);
                 if (newConstant != null && !Objects.equals(existingConstant.getTypeHandle(), inputPort.dataTypeHandle)) {
+                    // A fresh constant has none of the builder's settings (codec, default, no-serialization).
+                    // A load applies them in Phase 2 below; in-session nothing else would, so they go on
+                    // before the value is carried over (the callback resets the value to the builder default).
+                    if (!loading && initializationCallback != null) {
+                        initializationCallback.accept(newConstant);
+                    }
                     Object value = existingConstant.getValue();
                     if (value == null || newConstant.trySetValue(value)) {
                         // Phase 1 may already have flagged the saved value as undecodable; the graph
@@ -666,7 +673,7 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
                 // Skipped when there's no pending tag — i.e., this is an in-session defineNode
                 // call rather than the post-deserialize one. In that case the constant already
                 // holds the live value and we'd otherwise clobber it with the builder default.
-                if (pendingConstantTags != null && pendingConstantTags.containsKey(id)) {
+                if (loading) {
                     // Skip Phase 2 entirely when the builder has no state worth applying — Phase 1's
                     // accessor decode (run during deserializeAdditionalNBT) already produced the right
                     // value and set the deserializeFailed flag if anything went wrong.
