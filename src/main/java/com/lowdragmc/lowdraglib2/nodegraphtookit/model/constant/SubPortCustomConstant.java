@@ -51,6 +51,8 @@ public class SubPortCustomConstant extends Constant {
         copy.init(typeHandle);
         held[0] = getValue();
         copy.defaultValue = defaultValue;
+        copy.customCodec = customCodec;
+        copy.serializationEnabled = serializationEnabled;
         return copy;
     }
 }

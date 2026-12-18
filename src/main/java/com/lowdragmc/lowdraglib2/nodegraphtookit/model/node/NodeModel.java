@@ -198,27 +198,6 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
         isCurrentlyDefiningNode = false;
     }
 
-    protected void redefinePort(PortModel port) {
-        // Redefines a single port and its sub ports.
-        var portInfos = getPortInfos(port.getDirection());
-        portInfos.previousPorts = new OrderedPorts(1);
-        recursivelyRemoveSubPorts(portInfos.portsById, portInfos.previousPorts, port);
-
-        portInfos.orderedVisiblePorts.clear();
-
-        onDefineSubPorts(portInfos, port);
-
-        removeObsoleteWiresAndConstants();
-    }
-
-    private void recursivelyRemoveSubPorts(OrderedPorts portsById, OrderedPorts previousPorts, PortModel portModel) {
-        for (PortModel subPort : portModel.getSubPorts()) {
-            portsById.remove(subPort);
-            previousPorts.add(subPort);
-            recursivelyRemoveSubPorts(portsById, previousPorts, subPort);
-        }
-    }
-
     /**
      * Called by {@link #defineNode()} before the port lists are modified.
      */
@@ -506,13 +485,7 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
         }
 
         var port = addSubPort(parent, portId, typeHandle, options);
-        if (port.getComputedConstant() instanceof SubPortCustomConstant spcc) {
-            spcc.setGetter(getter);
-            spcc.setSetter(setter);
-        } else {
-            port.setComputedConstant(new SubPortCustomConstant(port, getter, setter));
-        }
-
+        port.setComputedConstant(new SubPortCustomConstant(port, getter, setter));
         return port;
     }
 
@@ -635,28 +608,35 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
                 // reference). The pin's control is drawn from the constant's handle, not the port's,
                 // so every such pin on a loaded graph showed the old control while a freshly added
                 // node showed the new one, holding the very same value. When the two handles differ
-                // and a constant of the port's handle can hold the value, the constant follows the port.
+                // the constant follows the port; a value the port's type cannot hold is adapted as for
+                // an incompatible type, or dropped.
                 // Handles that came from the same declaration compare equal (the id string round-trips
                 // through the tag untouched), so a port whose declaration has NOT changed never enters
                 // this branch and keeps the exact constant object it had before.
                 Constant kept = existingConstant;
                 var loading = pendingConstantTags != null && pendingConstantTags.containsKey(id);
+                // In-session the builder's settings come from a constant built for this definition (an
+                // option may have changed them); a load applies them in Phase 2 below.
+                if (newConstant != null && !loading && initializationCallback != null) {
+                    initializationCallback.accept(newConstant);
+                }
                 if (newConstant != null && !Objects.equals(existingConstant.getTypeHandle(), inputPort.dataTypeHandle)) {
-                    // A fresh constant has none of the builder's settings (codec, default, no-serialization).
-                    // A load applies them in Phase 2 below; in-session nothing else would, so they go on
-                    // before the value is carried over (the callback resets the value to the builder default).
-                    if (!loading && initializationCallback != null) {
-                        initializationCallback.accept(newConstant);
-                    }
                     Object value = existingConstant.getValue();
-                    if (value == null || newConstant.trySetValue(value)) {
-                        // Phase 1 may already have flagged the saved value as undecodable; the graph
-                        // reads that flag after load to disconnect the port, so it travels with the value.
-                        newConstant.setDeserializeFailed(existingConstant.isDeserializeFailed());
-                        kept = newConstant;
-                        inputConstantsById.put(id, kept);
-                        graphModel.getCurrentGraphChangeDescription().addChangedModel(this, ChangeHint.UNSPECIFIED);
+                    if (value != null && !newConstant.trySetValue(value)) {
+                        var adapted = graphModel.adaptConstantValue(value, inputPort.dataTypeHandle);
+                        if (adapted != null) {
+                            newConstant.trySetValue(adapted);
+                        }
                     }
+                    // Phase 1 may already have flagged the saved value as undecodable; the graph
+                    // reads that flag after load to disconnect the port, so it travels with the value.
+                    newConstant.setDeserializeFailed(existingConstant.isDeserializeFailed());
+                    kept = newConstant;
+                    inputConstantsById.put(id, kept);
+                    graphModel.getCurrentGraphChangeDescription().addChangedModel(this, ChangeHint.UNSPECIFIED);
+                } else if (newConstant != null && !loading) {
+                    kept.setCustomCodec(newConstant.getCustomCodec());
+                    kept.setSerializationEnabled(newConstant.isSerializationEnabled());
                 }
                 kept.setOwner(inputPort);
                 kept.clearListeners();
@@ -956,10 +936,11 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
 
     @Override
     protected void onPortDataTypeChanged(PortModel portModel, TypeHandle previousType, TypeHandle dataTypeHandle) {
+        // Only the node's definition knows a port's constant settings and listeners, so a port retyped
+        // from outside it is redefined with the rest of the node.
         if (!isCurrentlyDefiningNode) {
-            redefinePort(portModel);
+            defineNode();
         }
-        updateConstantForInput(portModel, null, null);
     }
 
     @Override

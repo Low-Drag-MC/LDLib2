@@ -1,29 +1,41 @@
 package com.lowdragmc.lowdraglib2.test.noddegraphtoolkit;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.constant.Constant;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.constant.SubPortCustomConstant;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.constant.TypeConstant;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.CustomNodeModelImpl;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeOption;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.ByteTag;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Vector2f;
 
+import java.lang.reflect.InvocationTargetException;
+import java.util.Arrays;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
- * Port constants built outside a load: one rebuilt because its port was retyped, and a copy of a sub-port's.
+ * Port constants kept in step with the node's definition outside a load: a port whose options retype it or
+ * change its settings, a value its new type cannot hold, and copies of constants.
  */
 @GameTestHolder(LDLib2.MOD_ID)
 public class PortConstantTest {
 
     /**
-     * A port retyped in-session gets a fresh constant under its new handle that keeps the value, and must keep
-     * the port's own settings too — its codec, default and not-saved flag — rather than gaining them only at the
-     * next load. Until then a save would write the value in the type's format.
+     * A port retyped in-session gets a fresh constant under its new handle that keeps the value and the port's
+     * own settings — codec, default, not-saved — rather than gaining them only at the next load.
      */
     @GameTest(template = "empty")
     @PrefixGameTestTemplate(false)
@@ -33,8 +45,7 @@ public class PortConstantTest {
         var node = graph.graphModel.createNodeModel(new RetypedPortTestNode(), new Vector2f(0, 0));
         node.getInputConstantsById().get("coded").setValue("kept");
 
-        node.getInputConstantsById().get(NodeOption.PORT_ID_PREFIX + RetypedPortTestNode.OPTION).setValue(true);
-        node.defineNode();
+        setOption(node, RetypedPortTestNode.OPTION, true);
 
         if (!Objects.equals(RetypedPortTestNode.TAGGED, node.getInputsById().get("coded").getDataTypeHandle())) {
             helper.fail("the option did not retype the port"); return;
@@ -53,50 +64,243 @@ public class PortConstantTest {
         if (notSaved.isSerializationEnabled()) { helper.fail("the not-saved port would be saved"); return; }
 
         CompoundTag saved = graph.graphModel.serializeNBT(provider);
-        if (!(codedValueTag(saved) instanceof CompoundTag own) || !"kept".equals(own.getString("own"))) {
-            helper.fail("saved without the port's codec: " + codedValueTag(saved)); return;
+        if (!(valueTag(saved, RetypedPortTestNode.class, "coded") instanceof CompoundTag own) || !"kept".equals(own.getString("own"))) {
+            helper.fail("saved without the port's codec: " + valueTag(saved, RetypedPortTestNode.class, "coded")); return;
         }
-        var loaded = new TestGraph();
-        loaded.graphModel.deserializeNBT(provider, saved);
-        CustomNodeModelImpl restored = null;
-        for (var n : loaded.graphModel.getNodeModels()) {
-            if (n instanceof CustomNodeModelImpl cn && cn.getUid().equals(node.getUid())) restored = cn;
+        var reloaded = reload(provider, saved, new TestGraph(), node.getUid());
+        if (reloaded == null) { helper.fail("node not found after reload"); return; }
+        if (!expect(helper, "reloaded", "kept", reloaded.getInputConstantsById().get("coded"))) return;
+        helper.succeed();
+    }
+
+    /**
+     * A port whose options change its codec or whether it is saved, its type unchanged, keeps its constant and
+     * value while the settings follow — so what is saved is what the port now reads back.
+     */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void aPortsSettingsFollowItsOptions(GameTestHelper helper) {
+        var provider = helper.getLevel().registryAccess();
+        var graph = new TestGraph();
+        var node = graph.graphModel.createNodeModel(new OptionSettingsTestNode(), new Vector2f(0, 0));
+        var p = node.getInputConstantsById().get("p");
+        p.setValue("abc");
+
+        setOption(node, OptionSettingsTestNode.CODED, true);
+        if (node.getInputConstantsById().get("p") != p) { helper.fail("a settings change replaced the constant"); return; }
+        if (p.getCustomCodec() != TypeCodecTestNode.OWN_CODEC) { helper.fail("the codec the option asks for is missing: " + p.getCustomCodec()); return; }
+        var saved = graph.graphModel.serializeNBT(provider);
+        if (!(valueTag(saved, OptionSettingsTestNode.class, "p") instanceof CompoundTag own) || !"abc".equals(own.getString("own"))) {
+            helper.fail("coded, saved as " + valueTag(saved, OptionSettingsTestNode.class, "p")); return;
         }
-        if (restored == null) { helper.fail("node not found after reload"); return; }
-        var reloaded = restored.getInputConstantsById().get("coded");
-        if (reloaded == null || reloaded.isDeserializeFailed() || !"kept".equals(reloaded.getValue())) {
-            helper.fail("reloaded as " + (reloaded == null ? null : reloaded.getValue())); return;
+        var reloaded = reload(provider, saved, new TestGraph(), node.getUid());
+        if (reloaded == null) { helper.fail("node not found after reload"); return; }
+        if (!expect(helper, "coded, reloaded", "abc", reloaded.getInputConstantsById().get("p"))) return;
+
+        setOption(node, OptionSettingsTestNode.CODED, false);
+        if (p.getCustomCodec() != null) { helper.fail("the codec outlived its option: " + p.getCustomCodec()); return; }
+        if (!Objects.equals(StringTag.valueOf("abc"), valueTag(graph.graphModel.serializeNBT(provider), OptionSettingsTestNode.class, "p"))) {
+            helper.fail("uncoded, saved as " + valueTag(graph.graphModel.serializeNBT(provider), OptionSettingsTestNode.class, "p")); return;
+        }
+
+        setOption(node, OptionSettingsTestNode.NOT_SAVED, true);
+        if (p.isSerializationEnabled()) { helper.fail("the not-saved option left the port saved"); return; }
+        if (!"abc".equals(p.getValue())) { helper.fail("turning saving off changed the live value: " + p.getValue()); return; }
+        var pTag = constantTag(graph.graphModel.serializeNBT(provider), OptionSettingsTestNode.class, "p");
+        if (!pTag.contains("type") || pTag.contains("value")) { helper.fail("a not-saved port wrote " + pTag); return; }
+
+        setOption(node, OptionSettingsTestNode.NOT_SAVED, false);
+        if (!Objects.equals(StringTag.valueOf("abc"), valueTag(graph.graphModel.serializeNBT(provider), OptionSettingsTestNode.class, "p"))) {
+            helper.fail("saved again as " + valueTag(graph.graphModel.serializeNBT(provider), OptionSettingsTestNode.class, "p")); return;
+        }
+        if (node.getInputConstantsById().get("p") != p) { helper.fail("the constant was replaced on the way"); return; }
+        helper.succeed();
+    }
+
+    /**
+     * A port narrowed in-session to a type that cannot hold its value takes the graph's adaptation of it, or the
+     * type's default when there is none — never the old constant under the old type.
+     */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void aValueTheNarrowedPortCannotHoldIsAdaptedInSession(GameTestHelper helper) {
+        if (!narrowInSession(helper, new NarrowingTestGraph(), 1.5f)) return;
+        if (!narrowInSession(helper, new TestGraph(), 0f)) return;
+        helper.succeed();
+    }
+
+    /** The same on load: a graph saved before the port narrowed, by a node whose code has since narrowed it. */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void aValueTheNarrowedPortCannotHoldIsAdaptedOnLoad(GameTestHelper helper) {
+        var provider = helper.getLevel().registryAccess();
+        var graph = new TestGraph();
+        var node = graph.graphModel.createNodeModel(new NarrowingPortTestNode(), new Vector2f(0, 0));
+        node.getInputConstantsById().get("n").setValue(1.5d);
+        var saved = graph.graphModel.serializeNBT(provider);
+        var option = constantTag(saved, NarrowingPortTestNode.class, NodeOption.PORT_ID_PREFIX + NarrowingPortTestNode.NARROW);
+        if (!(option.get("value") instanceof ByteTag)) { helper.fail("unexpected option tag " + option); return; }
+        option.putBoolean("value", true);
+
+        for (var expected : new Object[] {1.5f, 0f}) {
+            var target = expected.equals(1.5f) ? new NarrowingTestGraph() : new TestGraph();
+            var loaded = reload(provider, saved.copy(), target, node.getUid());
+            if (loaded == null) { helper.fail("node not found after load"); return; }
+            if (!narrowed(helper, "loaded into " + target.getClass().getSimpleName(), loaded, expected)) return;
         }
         helper.succeed();
     }
 
-    /** A copy of a sub-port's constant holds its own value: neither copying nor writing the copy touches the original's field. */
+    /**
+     * A port retyped from outside the node's definition is redefined with the node: its constant keeps the port's
+     * settings and the options keep redefining the node.
+     */
     @GameTest(template = "empty")
     @PrefixGameTestTemplate(false)
-    public static void aSubPortConstantCopyLeavesTheOriginalAlone(GameTestHelper helper) {
+    public static void aPortRetypedFromOutsideTheDefinitionIsRedefined(GameTestHelper helper) {
+        var node = new TestGraph().graphModel.createNodeModel(new RetypedPortTestNode(), new Vector2f(0, 0));
+        node.getInputConstantsById().get("coded").setValue("kept");
+        var optionPort = ((NodeOption) node.getNodeOptionById(RetypedPortTestNode.OPTION)).getPortModel();
+        var codedPort = node.getInputsById().get("coded");
+        try {
+            var hook = NodeModel.class.getDeclaredMethod("onPortDataTypeChanged", PortModel.class, TypeHandle.class, TypeHandle.class);
+            hook.setAccessible(true);
+            hook.invoke(node, codedPort, TypeHandles.STRING, TypeHandles.STRING);
+            hook.invoke(node, optionPort, TypeHandles.BOOL, TypeHandles.BOOL);
+        } catch (InvocationTargetException e) {
+            helper.fail("the hook threw " + e.getCause()); return;
+        } catch (ReflectiveOperationException e) {
+            helper.fail("could not reach the hook: " + e); return;
+        }
+        var coded = node.getInputConstantsById().get("coded");
+        if (coded.getCustomCodec() != TypeCodecTestNode.OWN_CODEC || !"kept".equals(coded.getValue())) {
+            helper.fail("the port lost its settings or value: " + coded.getCustomCodec() + ", " + coded.getValue()); return;
+        }
+        setOption(node, RetypedPortTestNode.OPTION, true);
+        if (!Objects.equals(RetypedPortTestNode.TAGGED, node.getInputsById().get("coded").getDataTypeHandle())) {
+            helper.fail("the option no longer redefines the node"); return;
+        }
+        helper.succeed();
+    }
+
+    /** A copy holds its own value and keeps the settings: codec, not-saved, default. */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void aCopyHoldsItsOwnValueAndKeepsTheSettings(GameTestHelper helper) {
+        var typed = new TypeConstant();
+        typed.init(TypeHandles.STRING);
+        typed.setValue("original");
+        typed.setDefaultValue("fallback");
+        typed.setCustomCodec(TypeCodecTestNode.OWN_CODEC);
+        typed.setSerializationEnabled(false);
+        if (!copyKeeps(helper, "type constant", typed)) return;
+
         var node = new TestGraph().graphModel.createNodeModel(new RetypedPortTestNode(), new Vector2f(0, 0));
         Object[] field = {"original"};
-        var constant = new SubPortCustomConstant(node.getInputsById().get("coded"), () -> field[0], v -> field[0] = v);
-        constant.setDefaultValue("fallback");
-
-        var copy = constant.copy();
+        var sub = new SubPortCustomConstant(node.getInputsById().get("coded"), () -> field[0], v -> field[0] = v);
+        sub.setDefaultValue("fallback");
+        sub.setCustomCodec(TypeCodecTestNode.OWN_CODEC);
+        sub.setSerializationEnabled(false);
+        var copy = sub.copy();
         if (!"original".equals(field[0])) { helper.fail("copying overwrote the original with " + field[0]); return; }
-        if (!"original".equals(copy.getValue())) { helper.fail("the copy holds " + copy.getValue()); return; }
-        if (!"fallback".equals(copy.getDefaultValue())) { helper.fail("the copy's default is " + copy.getDefaultValue()); return; }
+        if (!copyKeeps(helper, "sub-port constant", sub)) return;
         copy.setValue("changed");
         if (!"original".equals(field[0])) { helper.fail("writing the copy wrote the original: " + field[0]); return; }
         if (!"changed".equals(copy.getValue())) { helper.fail("the copy did not take its value: " + copy.getValue()); return; }
         helper.succeed();
     }
 
-    private static Tag codedValueTag(CompoundTag graphTag) {
+    /** A listener that replaces the listeners, as an option redefining its node does, leaves the rest of the notify intact. */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void aListenerMayReplaceTheListenersWhileNotified(GameTestHelper helper) {
+        var constant = new TypeConstant();
+        constant.init(TypeHandles.STRING);
+        int[] calls = new int[3];
+        constant.addListener(v -> {
+            calls[0]++;
+            constant.clearListeners();
+            constant.addListener(w -> calls[2]++);
+        });
+        constant.addListener(v -> calls[1]++);
+        try {
+            constant.notifyListeners();
+        } catch (RuntimeException e) {
+            helper.fail("notifying threw " + e); return;
+        }
+        if (calls[0] != 1 || calls[1] != 1 || calls[2] != 0) {
+            helper.fail("calls " + Arrays.toString(calls)); return;
+        }
+        constant.notifyListeners();
+        if (calls[0] != 1 || calls[1] != 1 || calls[2] != 1) {
+            helper.fail("after the replacement, calls " + Arrays.toString(calls)); return;
+        }
+        helper.succeed();
+    }
+
+    private static boolean narrowInSession(GameTestHelper helper, TestGraph graph, Object expected) {
+        var node = graph.graphModel.createNodeModel(new NarrowingPortTestNode(), new Vector2f(0, 0));
+        node.getInputConstantsById().get("n").setValue(1.5d);
+        setOption(node, NarrowingPortTestNode.NARROW, true);
+        return narrowed(helper, "in " + graph.getClass().getSimpleName(), node, expected);
+    }
+
+    private static boolean narrowed(GameTestHelper helper, String where, NodeModel node, Object expected) {
+        var n = node.getInputConstantsById().get("n");
+        if (!Objects.equals(TypeHandles.FLOAT, n.getTypeHandle())) {
+            helper.fail(where + ": the constant kept the old type " + n.getTypeHandle()); return false;
+        }
+        if (n.isDeserializeFailed()) { helper.fail(where + ": flagged deserializeFailed"); return false; }
+        if (!Objects.equals(expected, n.getValue())) {
+            helper.fail(where + ": expected " + expected + ", got " + n.getValue()); return false;
+        }
+        return true;
+    }
+
+    private static boolean copyKeeps(GameTestHelper helper, String what, Constant original) {
+        var copy = original.copy();
+        if (!Objects.equals(original.getValue(), copy.getValue())) { helper.fail(what + " copy holds " + copy.getValue()); return false; }
+        if (!"fallback".equals(copy.getDefaultValue())) { helper.fail(what + " copy's default is " + copy.getDefaultValue()); return false; }
+        if (copy.getCustomCodec() != TypeCodecTestNode.OWN_CODEC) { helper.fail(what + " copy lost the codec"); return false; }
+        if (copy.isSerializationEnabled()) { helper.fail(what + " copy would be saved"); return false; }
+        return true;
+    }
+
+    private static void setOption(NodeModel node, String option, Object value) {
+        var constant = node.getInputConstantsById().get(NodeOption.PORT_ID_PREFIX + option);
+        constant.setValue(value);
+        constant.notifyListeners();
+    }
+
+    private static boolean expect(GameTestHelper helper, String what, Object expected, Constant constant) {
+        if (constant == null) { helper.fail(what + ": constant missing"); return false; }
+        if (constant.isDeserializeFailed()) { helper.fail(what + ": flagged deserializeFailed"); return false; }
+        if (!Objects.equals(expected, constant.getValue())) {
+            helper.fail(what + ": expected " + expected + ", got " + constant.getValue()); return false;
+        }
+        return true;
+    }
+
+    private static CustomNodeModelImpl reload(HolderLookup.Provider provider, CompoundTag saved, TestGraph target, UUID uid) {
+        target.graphModel.deserializeNBT(provider, saved);
+        for (var n : target.graphModel.getNodeModels()) {
+            if (n instanceof CustomNodeModelImpl cn && cn.getUid().equals(uid)) return cn;
+        }
+        return null;
+    }
+
+    private static Tag valueTag(CompoundTag graphTag, Class<?> nodeClass, String portId) {
+        return constantTag(graphTag, nodeClass, portId).get("value");
+    }
+
+    private static CompoundTag constantTag(CompoundTag graphTag, Class<?> nodeClass, String portId) {
         var inner = graphTag.contains("_additional") ? graphTag.getCompound("_additional") : graphTag;
         var nodes = inner.getList("nodes", Tag.TAG_COMPOUND);
         for (int i = 0; i < nodes.size(); i++) {
             var nodeTag = nodes.getCompound(i);
-            if (!RetypedPortTestNode.class.getName().equals(nodeTag.getString("nodeClass"))) continue;
-            return nodeTag.getCompound("_additional").getCompound("inputConstants").getCompound("coded").get("value");
+            if (!nodeClass.getName().equals(nodeTag.getString("nodeClass"))) continue;
+            return nodeTag.getCompound("_additional").getCompound("inputConstants").getCompound(portId);
         }
-        return null;
+        return new CompoundTag();
     }
 }

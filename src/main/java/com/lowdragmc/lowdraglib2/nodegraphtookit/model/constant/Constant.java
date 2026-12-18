@@ -84,7 +84,8 @@ public abstract class Constant {
     }
 
     public void notifyListeners() {
-        for (Consumer<Object> listener : listeners) {
+        // A listener may redefine the node, which replaces this constant's listeners mid-loop
+        for (Consumer<Object> listener : new ArrayList<>(listeners)) {
             listener.accept(getValue());
         }
     }

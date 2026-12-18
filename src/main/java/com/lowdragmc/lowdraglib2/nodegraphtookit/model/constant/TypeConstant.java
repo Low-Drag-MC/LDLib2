@@ -59,6 +59,8 @@ public class TypeConstant extends Constant {
         copy.init(typeHandle);
         copy.value = value;
         copy.defaultValue = defaultValue;
+        copy.customCodec = customCodec;
+        copy.serializationEnabled = serializationEnabled;
         return copy;
     }
 
