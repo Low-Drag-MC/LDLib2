@@ -1,0 +1,189 @@
+package com.lowdragmc.lowdraglib2.test.noddegraphtoolkit;
+
+import com.lowdragmc.lowdraglib2.LDLib2;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandleHelpers;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.variable.VariableKind;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.constant.Constant;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.constant.TypeConstant;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ConstantNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.CustomNodeModelImpl;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarationModel;
+import com.mojang.datafixers.util.Either;
+import com.mojang.serialization.Codec;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.IntTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import org.joml.Vector2f;
+
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * A type's own codec ({@link TypeHandleHelpers#setCustomCodec}) reaches every constant of the type —
+ * including the ones no builder ever touches — while a port's codec still wins, and types without
+ * one keep the accessor path untouched.
+ *
+ * <p>{@link #WIDE} resolves to {@code Integer} (so it has an accessor) but also carries strings, the
+ * shape of a handle that stands for several classes behind one.</p>
+ */
+@GameTestHolder(LDLib2.MOD_ID)
+public class TypeCodecTest {
+    static final Codec<Object> WIDE_CODEC = Codec.either(Codec.INT, Codec.STRING).xmap(
+            e -> e.map(i -> (Object) i, s -> (Object) s),
+            o -> o instanceof Integer i ? Either.left(i) : Either.right(String.valueOf(o)));
+    public static final TypeHandle WIDE = TypeHandleHelpers.customType(Integer.class, "ldlib2_test:wide", "wide");
+
+    static {
+        TypeHandleHelpers.setCustomCodec(WIDE, WIDE_CODEC);
+        TypeHandleHelpers.setCustomDefaultValue(WIDE, () -> 0);
+    }
+
+    /** A variable's initial value is decoded in phase 1 only — the type's codec is the only codec it ever sees. */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void typeCodecKeepsAVariableInitialValue(GameTestHelper helper) {
+        var provider = helper.getLevel().registryAccess();
+        var graph = new TestGraph();
+        var variable = (VariableDeclarationModel) graph.graphModel.createVariable("v", WIDE, "far", VariableKind.LOCAL);
+
+        var loaded = new TestGraph();
+        loaded.graphModel.deserializeNBT(provider, graph.graphModel.serializeNBT(provider));
+        VariableDeclarationModel restored = null;
+        for (var v : loaded.graphModel.getGraphVariableModels()) {
+            if (v != null && v.getUid().equals(variable.getUid())) restored = (VariableDeclarationModel) v;
+        }
+        if (restored == null || restored.getInitializationModel() == null) { helper.fail("variable or its initial value missing"); return; }
+        if (!expect(helper, "variable", "far", restored.getInitializationModel())) return;
+        helper.succeed();
+    }
+
+    /** A constant node is likewise decoded in phase 1 only. */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void typeCodecKeepsAConstantNodeValue(GameTestHelper helper) {
+        var provider = helper.getLevel().registryAccess();
+        var graph = new TestGraph();
+        var node = graph.graphModel.createConstantNode("c", new Vector2f(0, 0), WIDE, "far");
+
+        var loaded = new TestGraph();
+        loaded.graphModel.deserializeNBT(provider, graph.graphModel.serializeNBT(provider));
+        ConstantNodeModel restored = null;
+        for (var n : loaded.graphModel.getNodeModels()) {
+            if (n instanceof ConstantNodeModel cn && cn.getUid().equals(node.getNodeModel().getUid())) restored = cn;
+        }
+        if (restored == null || restored.getConstant() == null) { helper.fail("constant node or its constant missing"); return; }
+        if (!expect(helper, "constant node", "far", restored.getConstant())) return;
+        helper.succeed();
+    }
+
+    /**
+     * Port constants: without builder state (phase 1 is final), with a builder default but no codec
+     * (the builder must not clear the type's codec), and with the port's own codec (which wins).
+     */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void typeCodecReachesPortsAndAPortCodecWins(GameTestHelper helper) {
+        var provider = helper.getLevel().registryAccess();
+        var graph = new TestGraph();
+        var node = graph.graphModel.createNodeModel(new TypeCodecTestNode(), new Vector2f(0, 0));
+        for (var port : new String[]{"plain", "defaulted", "own_codec"}) {
+            var constant = node.getInputConstantsById().get(port);
+            if (constant == null) { helper.fail(port + " constant missing"); return; }
+            constant.setValue("far-" + port);
+        }
+
+        CompoundTag saved = graph.graphModel.serializeNBT(provider);
+        if (!Objects.equals(StringTag.valueOf("far-plain"), portValueTag(saved, "plain"))) {
+            helper.fail("plain port not written by the type codec: " + portValueTag(saved, "plain")); return;
+        }
+        if (!(portValueTag(saved, "own_codec") instanceof CompoundTag own) || !"far-own_codec".equals(own.getString("own"))) {
+            helper.fail("own_codec port not written by the port codec: " + portValueTag(saved, "own_codec")); return;
+        }
+
+        var loaded = new TestGraph();
+        loaded.graphModel.deserializeNBT(provider, saved);
+        CustomNodeModelImpl restored = find(loaded, node.getUid());
+        if (restored == null) { helper.fail("node not found after deserialize"); return; }
+        for (var port : new String[]{"plain", "defaulted", "own_codec"}) {
+            var constant = restored.getInputConstantsById().get(port);
+            if (constant == null) { helper.fail(port + " constant missing after deserialize"); return; }
+            if (!expect(helper, port, "far-" + port, constant)) return;
+        }
+        helper.succeed();
+    }
+
+    /**
+     * A value of the resolved class writes the same tag the accessor did, and a tag the accessor
+     * wrote before the type had a codec still reads — graphs saved earlier keep loading.
+     */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void typeCodecReadsAndWritesWhatTheAccessorDid(GameTestHelper helper) {
+        var provider = helper.getLevel().registryAccess();
+        var viaAccessor = new TypeConstant();
+        viaAccessor.init(TypeHandleHelpers.fromType(Integer.class));
+        viaAccessor.setValue(5);
+        var viaCodec = new TypeConstant();
+        viaCodec.init(WIDE);
+        viaCodec.setValue(5);
+        var accessorTag = TypeConstant.serializeConstant(viaAccessor, provider).get("value");
+        var codecTag = TypeConstant.serializeConstant(viaCodec, provider).get("value");
+        if (!Objects.equals(IntTag.valueOf(5), accessorTag) || !Objects.equals(accessorTag, codecTag)) {
+            helper.fail("accessor wrote " + accessorTag + ", type codec wrote " + codecTag); return;
+        }
+
+        var old = new CompoundTag();
+        old.putString("type", WIDE.getIdentification());
+        old.put("value", IntTag.valueOf(7));
+        var read = TypeConstant.deserializeConstant(old, provider);
+        if (read == null) { helper.fail("old tag did not decode"); return; }
+        if (!expect(helper, "old tag", 7, read)) return;
+        helper.succeed();
+    }
+
+    /** Types without a codec are untouched: no codec on their constants, so the accessor path runs as before. */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void typeWithoutCodecKeepsTheAccessorPath(GameTestHelper helper) {
+        var constant = new TypeConstant();
+        constant.init(TypeHandleHelpers.fromType(Integer.class));
+        if (constant.getCustomCodec() != null) { helper.fail("a type without a codec got one"); return; }
+        var node = new TestGraph().graphModel.createNodeModel(new EvAccessorFloatNode(), new Vector2f(0, 0));
+        var port = node.getInputConstantsById().get("port");
+        if (port == null || port.getCustomCodec() != null) { helper.fail("an accessor port got a codec: " + port); return; }
+        helper.succeed();
+    }
+
+    private static boolean expect(GameTestHelper helper, String what, Object expected, Constant constant) {
+        if (constant.isDeserializeFailed()) { helper.fail(what + " flagged deserializeFailed"); return false; }
+        if (!Objects.equals(expected, constant.getValue())) {
+            helper.fail(what + ": expected " + expected + ", got " + constant.getValue());
+            return false;
+        }
+        return true;
+    }
+
+    private static Tag portValueTag(CompoundTag graphTag, String portId) {
+        var inner = graphTag.contains("_additional") ? graphTag.getCompound("_additional") : graphTag;
+        var nodes = inner.getList("nodes", Tag.TAG_COMPOUND);
+        for (int i = 0; i < nodes.size(); i++) {
+            var nodeTag = nodes.getCompound(i);
+            if (!TypeCodecTestNode.class.getName().equals(nodeTag.getString("nodeClass"))) continue;
+            return nodeTag.getCompound("_additional").getCompound("inputConstants").getCompound(portId).get("value");
+        }
+        return null;
+    }
+
+    private static CustomNodeModelImpl find(TestGraph graph, UUID uid) {
+        for (var n : graph.graphModel.getNodeModels()) {
+            if (n instanceof CustomNodeModelImpl cn && cn.getUid().equals(uid)) return cn;
+        }
+        return null;
+    }
+}

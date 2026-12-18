@@ -140,9 +140,9 @@ public class TypeConstant extends Constant {
             var constant = new TypeConstant();
             constant.init(typeHandle);
 
-            // Freshly-init'd constants have serializationEnabled=true and customCodec=null. The
-            // codec / disabled-serialization scenarios only materialise after the builder's
-            // initializationCallback runs in Phase 2.
+            // Freshly-init'd constants have serializationEnabled=true and only the type's own
+            // codec, if it has one. A port's codec / disabled serialization only materialise after
+            // the builder's initializationCallback runs in Phase 2.
             if (!constant.isSerializationEnabled()) return constant;
             decodeFieldsInto(constant, provider, tag);
             return constant;

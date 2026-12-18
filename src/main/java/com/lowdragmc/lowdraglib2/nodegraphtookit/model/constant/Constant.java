@@ -29,7 +29,8 @@ public abstract class Constant {
     /**
      * Per-instance Mojang {@link Codec} override used by {@code TypeConstant.serializeConstant}
      * when present — takes precedence over the default {@code AccessorRegistries}-based path.
-     * Set by the port/option builder; not persisted (reapplied on every {@code defineNode}).
+     * Starts as the type's own codec ({@link TypeHandle#getCustomCodec()}) and is replaced by the
+     * port/option builder's; not persisted (reapplied on every {@code defineNode}).
      */
     @Getter @Setter @Nullable
     protected Codec<?> customCodec;
@@ -64,6 +65,10 @@ public abstract class Constant {
         // constant — e.g. when the builder re-uses a Constant slot across defineNode passes.
         this.deserializeFailed = false;
         if (typeHandle != null) {
+            var typeCodec = typeHandle.getCustomCodec();
+            if (typeCodec != null) {
+                this.customCodec = typeCodec;
+            }
             setDefaultValue(typeHandle.getDefaultValue());
         }
         setValue(getDefaultValue());
