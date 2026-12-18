@@ -21,6 +21,10 @@ import net.minecraft.nbt.Tag;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.joml.Vector2f;
+import org.joml.Vector3d;
+import org.joml.Vector3f;
+
+import java.util.Objects;
 
 @GameTestHolder(LDLib2.MOD_ID)
 public class GraphSerializationTest {
@@ -1195,6 +1199,89 @@ public class GraphSerializationTest {
 
         assertEq(helper, "wire preserved (parked, not dropped)", 1, countNonNull(graphModel.getWireModels()));
         assertEq(helper, "type-conflict placeholder created on var node", 1, countMissingPorts(varNode));
+        helper.succeed();
+    }
+
+    /** A Vector3d constant far from zero comes back to the last bit. */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void vector3dPortConstantRoundTripsExactly(GameTestHelper helper) {
+        var provider = helper.getLevel().registryAccess();
+        var saveGraph = new TestGraph();
+        var node = saveGraph.graphModel.createNodeModel(new EvVector3dNode(), new Vector2f(0, 0));
+        var constant = node.getInputConstantsById().get("port");
+        if (constant == null) { helper.fail("port constant missing pre-serialize"); return; }
+        var saved = new Vector3d(29_999_999.5, 64.25, -16_777_217.5);
+        constant.setValue(new Vector3d(saved));
+
+        var loadGraph = new TestGraph();
+        loadGraph.graphModel.deserializeNBT(provider, saveGraph.graphModel.serializeNBT(provider));
+        var restored = findRestoredNode(loadGraph, node.getUid());
+        if (restored == null) { helper.fail("node not found after deserialize"); return; }
+        var restoredConst = restored.getInputConstantsById().get("port");
+        if (restoredConst == null || restoredConst.isDeserializeFailed()) { helper.fail("constant missing or failed"); return; }
+        if (!saved.equals(restoredConst.getValue())) {
+            helper.fail("expected " + saved + ", got " + restoredConst.getValue());
+            return;
+        }
+        helper.succeed();
+    }
+
+    /** Vector3f port that became Vector3d: a graph model that can convert the saved value keeps it. */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void evolutionPortTypeChangeKeepsAdaptedConstant(GameTestHelper helper) {
+        var provider = helper.getLevel().registryAccess();
+        var saveGraph = new TestGraph();
+        var node = saveGraph.graphModel.createNodeModel(new EvVector3fNode(), new Vector2f(0, 0));
+        var constant = node.getInputConstantsById().get("port");
+        if (constant == null) { helper.fail("port constant missing pre-serialize"); return; }
+        constant.setValue(new Vector3f(1.5f, -2.25f, 1_234_567f));
+
+        CompoundTag serialized = saveGraph.graphModel.serializeNBT(provider);
+        rewriteNodeClass(serialized, EvVector3fNode.class.getName(), EvVector3dNode.class.getName());
+        var loadGraph = new AdaptingTestGraph();
+        loadGraph.graphModel.deserializeNBT(provider, serialized);
+
+        var restored = findRestoredNode(loadGraph, node.getUid());
+        if (restored == null) { helper.fail("evolved node not found"); return; }
+        var restoredConst = restored.getInputConstantsById().get("port");
+        if (restoredConst == null) { helper.fail("port constant missing post-deserialize"); return; }
+        if (restoredConst.isDeserializeFailed()) { helper.fail("adapted constant flagged deserializeFailed"); return; }
+        if (!new Vector3d(1.5, -2.25, 1_234_567).equals(restoredConst.getValue())) {
+            helper.fail("expected the saved value as a Vector3d, got " + restoredConst.getValue());
+            return;
+        }
+        helper.succeed();
+    }
+
+    /** The same type change on a graph model that converts nothing resets the port, as before. */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void evolutionPortTypeChangeWithoutAdapterResets(GameTestHelper helper) {
+        var provider = helper.getLevel().registryAccess();
+        var saveGraph = new TestGraph();
+        var node = saveGraph.graphModel.createNodeModel(new EvVector3fNode(), new Vector2f(0, 0));
+        var constant = node.getInputConstantsById().get("port");
+        if (constant == null) { helper.fail("port constant missing pre-serialize"); return; }
+        constant.setValue(new Vector3f(1.5f, -2.25f, 1_234_567f));
+
+        CompoundTag serialized = saveGraph.graphModel.serializeNBT(provider);
+        rewriteNodeClass(serialized, EvVector3fNode.class.getName(), EvVector3dNode.class.getName());
+        var loadGraph = new TestGraph();
+        loadGraph.graphModel.deserializeNBT(provider, serialized);
+
+        var restored = findRestoredNode(loadGraph, node.getUid());
+        if (restored == null) { helper.fail("evolved node not found"); return; }
+        var restoredConst = restored.getInputConstantsById().get("port");
+        if (restoredConst == null) { helper.fail("port constant missing post-deserialize"); return; }
+        var fresh = new TestGraph().graphModel.createNodeModel(new EvVector3dNode(), new Vector2f(0, 0))
+                .getInputConstantsById().get("port");
+        if (fresh == null || !Objects.equals(fresh.getValue(), restoredConst.getValue())) {
+            helper.fail("expected what a fresh node holds (" + (fresh == null ? "no constant" : fresh.getValue())
+                    + "), got " + restoredConst.getValue());
+            return;
+        }
         helper.succeed();
     }
 

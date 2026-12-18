@@ -457,6 +457,42 @@ public class AccessorRegistries {
                 ))
                 .copyMark(Vector2i::new)
                 .build());
+        registerAccessor(CustomDirectAccessor.builder(Vector2d.class)
+                .codec(LDLibExtraCodecs.VECTOR2D)
+                .streamCodec(StreamCodec.of(
+                        (byteBuf, vector) -> {
+                            byteBuf.writeDouble(vector.x);
+                            byteBuf.writeDouble(vector.y);
+                        },
+                        byteBuf -> new Vector2d(byteBuf.readDouble(), byteBuf.readDouble())
+                ))
+                .copyMark(Vector2d::new)
+                .build());
+        registerAccessor(CustomDirectAccessor.builder(Vector3d.class)
+                .codec(LDLibExtraCodecs.VECTOR3D)
+                .streamCodec(StreamCodec.of(
+                        (byteBuf, vector) -> {
+                            byteBuf.writeDouble(vector.x);
+                            byteBuf.writeDouble(vector.y);
+                            byteBuf.writeDouble(vector.z);
+                        },
+                        byteBuf -> new Vector3d(byteBuf.readDouble(), byteBuf.readDouble(), byteBuf.readDouble())
+                ))
+                .copyMark(Vector3d::new)
+                .build());
+        registerAccessor(CustomDirectAccessor.builder(Vector4d.class)
+                .codec(LDLibExtraCodecs.VECTOR4D)
+                .streamCodec(StreamCodec.of(
+                        (byteBuf, vector) -> {
+                            byteBuf.writeDouble(vector.x);
+                            byteBuf.writeDouble(vector.y);
+                            byteBuf.writeDouble(vector.z);
+                            byteBuf.writeDouble(vector.w);
+                        },
+                        byteBuf -> new Vector4d(byteBuf.readDouble(), byteBuf.readDouble(), byteBuf.readDouble(), byteBuf.readDouble())
+                ))
+                .copyMark(Vector4d::new)
+                .build());
         registerAccessor(CustomDirectAccessor.builder(Quaternionf.class)
                 .codec(ExtraCodecs.QUATERNIONF)
                 .streamCodec(ByteBufCodecs.QUATERNIONF)

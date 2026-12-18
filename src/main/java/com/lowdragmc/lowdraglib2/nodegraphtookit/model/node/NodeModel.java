@@ -614,6 +614,7 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
         }
 
         Constant newConstant = null;
+        Object carried = null;
         if (inputConstantsById.get(id) instanceof Constant existingConstant) {
             if (graphModel != null) {
                 newConstant = graphModel.createConstantValue(inputPort.dataTypeHandle);
@@ -621,9 +622,10 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
             var portDefinitionType = newConstant != null ? newConstant.getType() : inputPort.dataTypeHandle.resolve();
 
             if (!existingConstant.isAssignableFrom(portDefinitionType)) {
-                // incompatible type, remove constant
+                // incompatible type, remove constant; the new one below keeps its value if the graph can convert it
                 inputConstantsById.remove(id);
                 if (graphModel != null) {
+                    carried = graphModel.adaptConstantValue(existingConstant.getValue(), inputPort.dataTypeHandle);
                     graphModel.getCurrentGraphChangeDescription().addChangedModel(this, ChangeHint.UNSPECIFIED);
                 }
             } else {
@@ -691,6 +693,9 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
                 newConstant.setOwner(inputPort);
                 if (initializationCallback != null) {
                     initializationCallback.accept(newConstant);
+                }
+                if (carried != null) {
+                    newConstant.trySetValue(carried);
                 }
                 newConstant.clearListeners();
                 if (setterAction != null) {

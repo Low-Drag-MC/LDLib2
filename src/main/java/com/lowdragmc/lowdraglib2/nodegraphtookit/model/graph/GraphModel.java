@@ -767,6 +767,17 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
     }
 
     /**
+     * Converts a port's saved constant to the port's current type, when the port's type has changed to one
+     * the value can no longer be assigned to. Return null to drop it (the default), which resets the port to its default.
+     * @param value the saved value
+     * @param dataTypeHandle the port's current type
+     */
+    @Nullable
+    public Object adaptConstantValue(@Nullable Object value, TypeHandle dataTypeHandle) {
+        return null;
+    }
+
+    /**
      * Gets the constant type associated with the given
      * @param typeHandle the handle for which to retrieve the type.
      * @return the type associated with typeHandle
