@@ -51,6 +51,8 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
     // runtime
     @Getter
     protected boolean isCurrentlyDefiningNode = false;
+    /** @deprecated never set: option constants have always been saved under their prefixed port ids. */
+    @Deprecated
     @Getter
     protected boolean nodeOptionConstantsMigrated;
     @Nullable
@@ -58,9 +60,9 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
 
     /**
      * Raw NBT tags captured by {@link #deserializeAdditionalNBT} so that constant values can be
-     * re-decoded after {@link #defineNode()} runs and the builder's {@code initializationCallback}
-     * has installed the per-port {@code customCodec} / {@code serializationEnabled} on each
-     * Constant. Without this second pass, codec-encoded values from disk would never decode
+     * re-decoded in the {@link #defineNode()} that follows, once the builder's
+     * {@code initializationCallback} has installed the per-port {@code customCodec} /
+     * {@code serializationEnabled} on each Constant. Without this second pass, codec-encoded values from disk would never decode
      * (phase 1 has no codec context) and {@code withoutSerialization} ports would retain
      * the typeHandle default instead of the builder default.
      *
@@ -98,7 +100,7 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
             var allKeys = constantsTag.getAllKeys();
             if (allKeys.isEmpty()) return;
             // Phase 1 (legacy, best-effort): produce fresh constants so option values are
-            // available to onDefinePorts. Phase 2 runs after defineNode and re-decodes only the
+            // available to onDefinePorts. Phase 2 runs during defineNode and re-decodes only the
             // constants whose builder has codec / withoutSerialization / explicit default — for
             // stateless ports Phase 1's result is final (see updateConstantForInput).
             pendingConstantTags = new HashMap<>(allKeys.size() * 2);
@@ -591,7 +593,7 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
         }
 
         Constant newConstant = null;
-        Object carried = null;
+        Object previous = null;
         if (inputConstantsById.get(id) instanceof Constant existingConstant) {
             if (graphModel != null) {
                 newConstant = graphModel.createConstantValue(inputPort.dataTypeHandle);
@@ -599,53 +601,47 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
             var portDefinitionType = newConstant != null ? newConstant.getType() : inputPort.dataTypeHandle.resolve();
 
             if (!existingConstant.isAssignableFrom(portDefinitionType)) {
-                // incompatible type, remove constant; the new one below keeps its value if the graph can convert it
+                // incompatible type, remove constant; the new one below takes its value over
                 inputConstantsById.remove(id);
+                previous = existingConstant.getValue();
                 if (graphModel != null) {
-                    carried = graphModel.adaptConstantValue(existingConstant.getValue(), inputPort.dataTypeHandle);
                     graphModel.getCurrentGraphChangeDescription().addChangedModel(this, ChangeHint.UNSPECIFIED);
                 }
             } else {
                 // reuse — under the port's CURRENT type handle. A constant read back from a file
                 // carries the handle it was saved under, while the port's comes from the node's code
                 // and may have moved on since (a plain string pin that became a typed asset
-                // reference). The pin's control is drawn from the constant's handle, not the port's,
-                // so every such pin on a loaded graph showed the old control while a freshly added
-                // node showed the new one, holding the very same value. When the two handles differ
-                // the constant follows the port; a value the port's type cannot hold is adapted as for
-                // an incompatible type, or dropped.
-                // Handles that came from the same declaration compare equal (the id string round-trips
-                // through the tag untouched), so a port whose declaration has NOT changed never enters
-                // this branch and keeps the exact constant object it had before.
+                // reference); the pin's control is drawn from the constant's handle, so a loaded graph
+                // would show the old control. When the handles differ the constant is rebuilt under
+                // the port's and takes the value over. Handles from the same declaration compare equal
+                // (the id round-trips through the tag), so an unchanged port keeps its constant object.
                 Constant kept = existingConstant;
                 var pendingTag = pendingConstantTags == null ? null : pendingConstantTags.remove(id);
                 var retyped = newConstant != null && !Objects.equals(existingConstant.getTypeHandle(), inputPort.dataTypeHandle);
                 // Phase 2 of a load: the builder's settings (codec, serialization, default) are applied
-                // and the saved tag decoded again under them, still under the type it was written with;
-                // a retyped port then takes the value over as it would in-session. Phase 1 had no
-                // builder codec, so without this a codec-encoded value would never decode. Skipped
-                // when the builder adds nothing, as Phase 1's result is then final.
+                // and the saved tag decoded again under them, still under the saved type; Phase 1 had no
+                // builder codec, so a codec-encoded value would never decode otherwise. A value saved
+                // before the port had its codec cannot be read by it and keeps Phase 1's reading.
+                // Skipped when the builder adds nothing, as Phase 1's result is then final.
                 if (pendingTag != null && initializationCallback != null) {
-                    try {
-                        initializationCallback.accept(existingConstant);
-                    } catch (Exception e) {
-                        LDLib2.LOGGER.error("Builder initializationCallback threw for port {} of node {}", id, this.getClass().getSimpleName(), e);
-                    }
+                    var read = existingConstant.getValue();
+                    var readDefault = existingConstant.getDefaultValue();
+                    var readFailed = existingConstant.isDeserializeFailed();
+                    applyBuilderSettings(initializationCallback, existingConstant, id);
                     TypeConstant.deserializeIntoConstant(existingConstant, pendingTag);
+                    if (existingConstant.isDeserializeFailed() && !readFailed) {
+                        existingConstant.setValue(read);
+                        existingConstant.setDefaultValue(readDefault);
+                        existingConstant.setDeserializeFailed(false);
+                    }
                 }
                 // The builder's settings for this definition (an option may have changed them) come
                 // from a constant built for it.
                 if (newConstant != null && initializationCallback != null && (retyped || pendingTag == null)) {
-                    initializationCallback.accept(newConstant);
+                    applyBuilderSettings(initializationCallback, newConstant, id);
                 }
                 if (retyped) {
-                    Object value = existingConstant.getValue();
-                    if (value != null && !newConstant.trySetValue(value)) {
-                        var adapted = graphModel.adaptConstantValue(value, inputPort.dataTypeHandle);
-                        if (adapted != null) {
-                            newConstant.trySetValue(adapted);
-                        }
-                    }
+                    takeValue(newConstant, existingConstant.getValue(), inputPort.dataTypeHandle);
                     // The graph disconnects a port whose saved value could not be read, so the
                     // load's verdict travels with the value.
                     newConstant.setDeserializeFailed(existingConstant.isDeserializeFailed());
@@ -655,6 +651,7 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
                 } else if (newConstant != null && pendingTag == null) {
                     kept.setCustomCodec(newConstant.getCustomCodec());
                     kept.setSerializationEnabled(newConstant.isSerializationEnabled());
+                    kept.setDefaultValue(newConstant.getDefaultValue());
                 }
                 kept.setOwner(inputPort);
                 kept.clearListeners();
@@ -671,11 +668,9 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
             if (newConstant != null) {
                 newConstant.setOwner(inputPort);
                 if (initializationCallback != null) {
-                    initializationCallback.accept(newConstant);
+                    applyBuilderSettings(initializationCallback, newConstant, id);
                 }
-                if (carried != null) {
-                    newConstant.trySetValue(carried);
-                }
+                takeValue(newConstant, previous, inputPort.dataTypeHandle);
                 newConstant.clearListeners();
                 if (setterAction != null) {
                     newConstant.addListener(setterAction);
@@ -683,6 +678,23 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
                 inputConstantsById.put(id, newConstant);
                 graphModel.getCurrentGraphChangeDescription().addChangedModel(this, ChangeHint.UNSPECIFIED);
             }
+        }
+    }
+
+    private void applyBuilderSettings(Consumer<Constant> initializationCallback, Constant constant, String portId) {
+        try {
+            initializationCallback.accept(constant);
+        } catch (Exception e) {
+            LDLib2.LOGGER.error("Builder initializationCallback threw for port {} of node {}", portId, getClass().getSimpleName(), e);
+        }
+    }
+
+    /** The value as it is if the constant can hold it, else the graph's adaptation of it; else the constant keeps its own. */
+    private void takeValue(Constant constant, @Nullable Object value, TypeHandle portType) {
+        if (value == null || constant.trySetValue(value) || graphModel == null) return;
+        var adapted = graphModel.adaptConstantValue(value, portType);
+        if (adapted != null) {
+            constant.trySetValue(adapted);
         }
     }
 

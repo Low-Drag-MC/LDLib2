@@ -16,6 +16,7 @@ import net.minecraft.network.chat.Component;
  * <ul>
  *   <li>{@code coded} — the port's own codec and default.</li>
  *   <li>{@code not_saved} — never saved.</li>
+ *   <li>{@code gains_codec} — the port's own codec, under the new handle only.</li>
  * </ul>
  */
 @NodeAttribute(name = "retyped_port_test", group = "test", graphTypes = {TestGraph.class})
@@ -49,5 +50,9 @@ public class RetypedPortTestNode extends Node {
         var notSaved = context.addInputPort("not_saved", type);
         notSaved.withoutSerialization();
         notSaved.build();
+
+        var gainsCodec = context.addInputPort("gains_codec", type);
+        if (tagged) gainsCodec.withCodec(TypeCodecTestNode.OWN_CODEC);
+        gainsCodec.build();
     }
 }

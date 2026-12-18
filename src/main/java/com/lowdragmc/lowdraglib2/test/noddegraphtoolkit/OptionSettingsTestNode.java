@@ -12,6 +12,7 @@ import net.minecraft.network.chat.Component;
 public class OptionSettingsTestNode extends Node {
     public static final String CODED = "coded";
     public static final String NOT_SAVED = "not_saved";
+    public static final String DEFAULTED = "defaulted";
 
     @Override
     public Component getDisplayName() {
@@ -23,6 +24,7 @@ public class OptionSettingsTestNode extends Node {
         super.onDefineOptions(context);
         context.addOption(CODED, Boolean.class).withDefaultValue(false);
         context.addOption(NOT_SAVED, Boolean.class).withDefaultValue(false);
+        context.addOption(DEFAULTED, Boolean.class).withDefaultValue(false);
     }
 
     @Override
@@ -34,6 +36,9 @@ public class OptionSettingsTestNode extends Node {
         }
         if (on(NOT_SAVED)) {
             p.withoutSerialization();
+        }
+        if (on(DEFAULTED)) {
+            p.withDefaultValue("dflt");
         }
         p.build();
     }
