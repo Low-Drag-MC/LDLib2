@@ -51,10 +51,13 @@ import com.mojang.blaze3d.vertex.VertexSorting;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.FlexWrap;
 import dev.vfyjxf.taffy.style.TaffyPosition;
+import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -137,6 +140,8 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
             ThirdPartyRenderTypes.PROBLEMS.clear();
             ThirdPartyRenderTypes.probes = 0;
         }, UIBatchingEquivalenceScenario::checkDrawVertices);
+        scene(s, "vanilla_text", UIBatchingEquivalenceScenario::vanillaTextScene, ctx -> {},
+                UIBatchingEquivalenceScenario::checkVanillaText);
 
         worldScene(s, "scene_perspective", ctx -> worldScene(ctx, false, false, true));
         worldScene(s, "scene_ortho", ctx -> worldScene(ctx, false, true, false));
@@ -260,6 +265,24 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
                 problems.size() + " " + problems.stream().distinct().limit(3).toList());
         ctx.check("third_party: DrawVertices refuses reads once DrawBounds#compute returned",
                 probes > 0 && ThirdPartyRenderTypes.keptViewRefused());
+    }
+
+    private static void checkVanillaText(TestContext ctx) {
+        var types = new ArrayList<RenderType>();
+        var builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS,
+                DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP);
+        for (var mode : Font.DisplayMode.values()) {
+            Minecraft.getInstance().font.drawInBatch("A生", 0, 0, 0xFFFFFFFF, false, new Matrix4f(), type -> {
+                types.add(type);
+                return builder;
+            }, mode, 0, LightTexture.FULL_BRIGHT);
+        }
+        var mesh = builder.build();
+        if (mesh != null) mesh.close();
+        var refused = types.stream().filter(type -> !UIBatching.isBatchable(type))
+                .map(UIRenderProfiler::renderTypeName).distinct().toList();
+        ctx.check("vanilla_text: every type Minecraft's font draws with is batchable",
+                !types.isEmpty() && refused.isEmpty(), "none refused", types.size() + " draws, refused " + refused);
     }
 
     /**
@@ -730,6 +753,51 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
             if (i % 5 == 4) element.layout(layout -> layout.marginLeft(-18));
             element.style(style -> style.backgroundTexture(texture));
             element.addChild(new Label().setText("tp " + i));
+            root.addChild(element);
+        }
+        return UIRenderBenchScenario.themed(ctx, root);
+    }
+
+    /**
+     * Text drawn with Minecraft's font, which NeoForge gives render types of its own, between fills that cover it
+     * and are covered by it, in every display mode, styled and on a second glyph page, next to LDLib's own labels.
+     */
+    private static ModularUI vanillaTextScene(TestContext ctx) {
+        var root = new UIElement();
+        root.layout(layout -> layout.flexDirection(FlexDirection.ROW).flexWrap(FlexWrap.WRAP).paddingAll(6).gapAll(4));
+        var font = Minecraft.getInstance().font;
+        for (int i = 0; i < 60; i++) {
+            int color = 0xFF000000 | (i * 0x3C6EF3 & 0xFFFFFF);
+            int index = i;
+            IGuiTexture texture = (graphics, mouseX, mouseY, x, y, width, height, partialTicks) -> {
+                int left = (int) x, top = (int) y, right = (int) (x + width), bottom = (int) (y + height);
+                graphics.fill(left, top, right, bottom, 0xC0101010);
+                graphics.fill(left + 1, bottom - 6, left + 1 + (index * 7) % (right - left - 2), bottom - 1, color);
+                switch (index % 4) {
+                    case 0 -> graphics.drawString(font, "HP " + index, left + 2, top + 2, 0xFFFFFFFF);
+                    case 1 -> graphics.drawString(font, Component.literal("生命 " + index)
+                            .withStyle(ChatFormatting.BOLD), left + 2, top + 2, color, false);
+                    case 2 -> {
+                        font.drawInBatch("see " + index, left + 2, top + 2, 0xFFFFFF00, true,
+                                graphics.pose().last().pose(), graphics.bufferSource(), Font.DisplayMode.SEE_THROUGH,
+                                0, LightTexture.FULL_BRIGHT);
+                        graphics.flush();
+                    }
+                    default -> {
+                        font.drawInBatch(Component.literal("off " + index).withStyle(ChatFormatting.ITALIC),
+                                left + 2, top + 2, 0xFF80FFFF, false, graphics.pose().last().pose(),
+                                graphics.bufferSource(), Font.DisplayMode.POLYGON_OFFSET, 0, LightTexture.FULL_BRIGHT);
+                        graphics.flush();
+                    }
+                }
+                graphics.fill(left + 12, top + 4, left + 22, top + 14, 0x80FF4040);
+                graphics.drawString(font, String.valueOf(index % 10), right - 8, bottom - 10, 0xFFFFFFFF);
+            };
+            var element = new UIElement();
+            element.layout(layout -> layout.width(70).height(34));
+            if (i % 5 == 4) element.layout(layout -> layout.marginLeft(-18));
+            element.style(style -> style.backgroundTexture(texture));
+            element.addChild(new Label().setText("sdf " + i));
             root.addChild(element);
         }
         return UIRenderBenchScenario.themed(ctx, root);

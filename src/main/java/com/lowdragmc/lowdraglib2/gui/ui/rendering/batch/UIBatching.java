@@ -90,7 +90,7 @@ public final class UIBatching {
     /**
      * @param type a render type
      * @return {@code true} if draws of {@code type} may be recorded, either because it was marked or because it is
-     * one of vanilla's GUI and text render types
+     * one of vanilla's GUI and text render types or NeoForge's text types
      */
     public static boolean isBatchable(RenderType type) {
         return BatchableRenderTypes.isBatchable(type);
