@@ -593,7 +593,7 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
         }
 
         Constant newConstant = null;
-        Object previous = null;
+        Object carried = null;
         if (inputConstantsById.get(id) instanceof Constant existingConstant) {
             if (graphModel != null) {
                 newConstant = graphModel.createConstantValue(inputPort.dataTypeHandle);
@@ -601,10 +601,13 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
             var portDefinitionType = newConstant != null ? newConstant.getType() : inputPort.dataTypeHandle.resolve();
 
             if (!existingConstant.isAssignableFrom(portDefinitionType)) {
-                // incompatible type, remove constant; the new one below takes its value over
+                // incompatible type, remove constant; the new one below keeps its value if the graph can
+                // convert it. A saved value that could not be read has nothing to convert.
                 inputConstantsById.remove(id);
-                previous = existingConstant.getValue();
                 if (graphModel != null) {
+                    if (!existingConstant.isDeserializeFailed()) {
+                        carried = graphModel.adaptConstantValue(existingConstant.getValue(), inputPort.dataTypeHandle);
+                    }
                     graphModel.getCurrentGraphChangeDescription().addChangedModel(this, ChangeHint.UNSPECIFIED);
                 }
             } else {
@@ -620,20 +623,16 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
                 var retyped = newConstant != null && !Objects.equals(existingConstant.getTypeHandle(), inputPort.dataTypeHandle);
                 // Phase 2 of a load: the builder's settings (codec, serialization, default) are applied
                 // and the saved tag decoded again under them, still under the saved type; Phase 1 had no
-                // builder codec, so a codec-encoded value would never decode otherwise. A value saved
-                // before the port had its codec cannot be read by it and keeps Phase 1's reading.
+                // builder codec, so a codec-encoded value would never decode otherwise. A field the
+                // codec cannot read takes Phase 1's reading, as one saved before the port had the codec.
                 // Skipped when the builder adds nothing, as Phase 1's result is then final.
+                var tookPhase1Reading = false;
                 if (pendingTag != null && initializationCallback != null) {
-                    var read = existingConstant.getValue();
-                    var readDefault = existingConstant.getDefaultValue();
-                    var readFailed = existingConstant.isDeserializeFailed();
+                    var phase1Read = !existingConstant.isDeserializeFailed();
+                    var readValue = phase1Read ? existingConstant.getValue() : null;
+                    var readDefault = phase1Read ? existingConstant.getDefaultValue() : null;
                     applyBuilderSettings(initializationCallback, existingConstant, id);
-                    TypeConstant.deserializeIntoConstant(existingConstant, pendingTag);
-                    if (existingConstant.isDeserializeFailed() && !readFailed) {
-                        existingConstant.setValue(read);
-                        existingConstant.setDefaultValue(readDefault);
-                        existingConstant.setDeserializeFailed(false);
-                    }
+                    tookPhase1Reading = TypeConstant.deserializeIntoConstant(existingConstant, pendingTag, readValue, readDefault);
                 }
                 // The builder's settings for this definition (an option may have changed them) come
                 // from a constant built for it.
@@ -641,7 +640,13 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
                     applyBuilderSettings(initializationCallback, newConstant, id);
                 }
                 if (retyped) {
-                    takeValue(newConstant, existingConstant.getValue(), inputPort.dataTypeHandle);
+                    Object value = existingConstant.getValue();
+                    if (value != null && !newConstant.trySetValue(value)) {
+                        var adapted = graphModel.adaptConstantValue(value, inputPort.dataTypeHandle);
+                        if (adapted != null) {
+                            newConstant.trySetValue(adapted);
+                        }
+                    }
                     // The graph disconnects a port whose saved value could not be read, so the
                     // load's verdict travels with the value.
                     newConstant.setDeserializeFailed(existingConstant.isDeserializeFailed());
@@ -652,6 +657,10 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
                     kept.setCustomCodec(newConstant.getCustomCodec());
                     kept.setSerializationEnabled(newConstant.isSerializationEnabled());
                     kept.setDefaultValue(newConstant.getDefaultValue());
+                }
+                // A reading the port's codec cannot write back was rejected by it, not saved before it
+                if (tookPhase1Reading && !(TypeConstant.canWrite(kept, kept.getValue()) && TypeConstant.canWrite(kept, kept.getDefaultValue()))) {
+                    kept.setDeserializeFailed(true);
                 }
                 kept.setOwner(inputPort);
                 kept.clearListeners();
@@ -670,7 +679,9 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
                 if (initializationCallback != null) {
                     applyBuilderSettings(initializationCallback, newConstant, id);
                 }
-                takeValue(newConstant, previous, inputPort.dataTypeHandle);
+                if (carried != null) {
+                    newConstant.trySetValue(carried);
+                }
                 newConstant.clearListeners();
                 if (setterAction != null) {
                     newConstant.addListener(setterAction);
@@ -686,15 +697,6 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
             initializationCallback.accept(constant);
         } catch (Exception e) {
             LDLib2.LOGGER.error("Builder initializationCallback threw for port {} of node {}", portId, getClass().getSimpleName(), e);
-        }
-    }
-
-    /** The value as it is if the constant can hold it, else the graph's adaptation of it; else the constant keeps its own. */
-    private void takeValue(Constant constant, @Nullable Object value, TypeHandle portType) {
-        if (value == null || constant.trySetValue(value) || graphModel == null) return;
-        var adapted = graphModel.adaptConstantValue(value, portType);
-        if (adapted != null) {
-            constant.trySetValue(adapted);
         }
     }
 

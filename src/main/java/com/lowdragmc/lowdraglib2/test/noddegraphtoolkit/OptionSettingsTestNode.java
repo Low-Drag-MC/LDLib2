@@ -5,6 +5,8 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import net.minecraft.network.chat.Component;
 
 /** A node whose options change the settings of its port {@code p} while its type stays a string. */
@@ -13,6 +15,10 @@ public class OptionSettingsTestNode extends Node {
     public static final String CODED = "coded";
     public static final String NOT_SAVED = "not_saved";
     public static final String DEFAULTED = "defaulted";
+    public static final String LIMITED = "limited";
+    /** Reads and writes a string as a plain string does, but only up to three characters. */
+    public static final Codec<String> LIMITED_CODEC = Codec.STRING.validate(
+            s -> s.length() <= 3 ? DataResult.success(s) : DataResult.error(() -> "longer than 3: " + s));
 
     @Override
     public Component getDisplayName() {
@@ -25,6 +31,7 @@ public class OptionSettingsTestNode extends Node {
         context.addOption(CODED, Boolean.class).withDefaultValue(false);
         context.addOption(NOT_SAVED, Boolean.class).withDefaultValue(false);
         context.addOption(DEFAULTED, Boolean.class).withDefaultValue(false);
+        context.addOption(LIMITED, Boolean.class).withDefaultValue(false);
     }
 
     @Override
@@ -39,6 +46,9 @@ public class OptionSettingsTestNode extends Node {
         }
         if (on(DEFAULTED)) {
             p.withDefaultValue("dflt");
+        }
+        if (on(LIMITED)) {
+            p.withCodec(LIMITED_CODEC);
         }
         p.build();
     }

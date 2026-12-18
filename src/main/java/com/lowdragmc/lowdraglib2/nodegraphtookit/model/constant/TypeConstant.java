@@ -146,7 +146,7 @@ public class TypeConstant extends Constant {
             // codec, if it has one. A port's codec / disabled serialization only materialise after
             // the builder's initializationCallback runs in Phase 2.
             if (!constant.isSerializationEnabled()) return constant;
-            decodeFieldsInto(constant, provider, tag);
+            decodeFieldsInto(constant, provider, tag, null, null);
             return constant;
         } catch (Exception e) {
             LDLib2.LOGGER.error("Unrecoverable error deserializing constant", e);
@@ -168,25 +168,37 @@ public class TypeConstant extends Constant {
      * standard fallback) — there's no reason to cache one passed in from phase 1.</p>
      */
     public static void deserializeIntoConstant(Constant target, CompoundTag tag) {
+        deserializeIntoConstant(target, tag, null, null);
+    }
+
+    /**
+     * As {@link #deserializeIntoConstant(Constant, CompoundTag)}, for a constant Phase 1 has read: a field the
+     * installed codec cannot read takes Phase 1's reading of it ({@code readValue} / {@code readDefault}, null for
+     * none), as a value saved before the port had the codec would need.
+     *
+     * @return whether a field took Phase 1's reading; the caller checks the codec can write what the port ends up
+     * holding, since one it cannot was rejected by it rather than saved before it
+     */
+    public static boolean deserializeIntoConstant(Constant target, CompoundTag tag, @Nullable Object readValue, @Nullable Object readDefault) {
         target.setDeserializeFailed(false);
         // Builder said this port doesn't persist — the saved tag's value (if any) is intentionally
         // ignored. The constant keeps the builder default set by initializationCallback. Not a
         // failure.
-        if (!target.isSerializationEnabled()) return;
+        if (!target.isSerializationEnabled()) return false;
         HolderLookup.Provider provider;
         try {
             provider = Platform.getFrozenRegistry();
         } catch (Exception e) {
             LDLib2.LOGGER.error("Could not obtain registry provider for constant decode", e);
             target.setDeserializeFailed(true);
-            return;
+            return false;
         }
         if (provider == null) {
             LDLib2.LOGGER.error("Null registry provider — cannot decode constant of type {}", safeTypeName(target));
             target.setDeserializeFailed(true);
-            return;
+            return false;
         }
-        decodeFieldsInto(target, provider, tag);
+        return decodeFieldsInto(target, provider, tag, readValue, readDefault);
     }
 
     /**
@@ -194,20 +206,28 @@ public class TypeConstant extends Constant {
      * Constant, honoring whatever codec / accessor the constant currently has installed. Sets
      * {@code deserializeFailed=true} on the constant if any present entry couldn't be decoded.
      * Used by both Phase 1 (fresh constant) and Phase 2 (existing constant with builder state).
+     *
+     * @return whether a field took the reading passed in for it
      */
-    private static void decodeFieldsInto(Constant target, HolderLookup.Provider provider, CompoundTag tag) {
+    private static boolean decodeFieldsInto(Constant target, HolderLookup.Provider provider, CompoundTag tag,
+                                            @Nullable Object readValue, @Nullable Object readDefault) {
         DynamicOps<Tag> ops;
         try {
             ops = provider.createSerializationContext(NbtOps.INSTANCE);
         } catch (Exception e) {
             LDLib2.LOGGER.error("Could not build serialization context for constant decode", e);
             target.setDeserializeFailed(true);
-            return;
+            return false;
         }
 
         boolean failed = false;
+        boolean tookRead = false;
         if (tag.contains("value")) {
-            var decoded = tryDecodeField(target, ops, tag.get("value"), "value");
+            var decoded = tryDecodeField(target, ops, tag.get("value"), "value", readValue != null);
+            if (decoded.isEmpty() && readValue != null) {
+                decoded = Optional.of(readValue);
+                tookRead = true;
+            }
             if (decoded.isPresent()) {
                 try {
                     target.setValue(decoded.get());
@@ -221,7 +241,11 @@ public class TypeConstant extends Constant {
             }
         }
         if (tag.contains("defaultValue") && target instanceof TypeConstant tc) {
-            var decoded = tryDecodeField(target, ops, tag.get("defaultValue"), "defaultValue");
+            var decoded = tryDecodeField(target, ops, tag.get("defaultValue"), "defaultValue", readDefault != null);
+            if (decoded.isEmpty() && readDefault != null) {
+                decoded = Optional.of(readDefault);
+                tookRead = true;
+            }
             if (decoded.isPresent()) {
                 try {
                     tc.setDefaultValue(decoded.get());
@@ -235,6 +259,7 @@ public class TypeConstant extends Constant {
             }
         }
         if (failed) target.setDeserializeFailed(true);
+        return tookRead;
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -264,21 +289,45 @@ public class TypeConstant extends Constant {
     }
 
     /**
-     * Quiet decode — does NOT warn or set failure flags. Used by both phase 1 (best-effort) and
-     * phase 2; phase 2 inspects the empty-Optional to decide whether to mark the constant as
-     * failed and whether to emit the warn-once.
+     * Whether the constant's codec can write {@code value}, so a save keeps it. True without a codec, for null,
+     * and when no registry is at hand to ask with.
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private static Optional<Object> tryDecodeField(Constant constant, DynamicOps<Tag> ops, Tag tag, String fieldName) {
+    public static boolean canWrite(Constant constant, @Nullable Object value) {
+        var codec = constant.getCustomCodec();
+        if (codec == null || value == null) return true;
+        HolderLookup.Provider provider;
+        try {
+            provider = Platform.getFrozenRegistry();
+        } catch (Exception e) {
+            return true;
+        }
+        if (provider == null) return true;
+        try {
+            return ((Codec<Object>) (Codec) codec).encodeStart(provider.createSerializationContext(NbtOps.INSTANCE), value).result().isPresent();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Does not warn or set failure flags; logs a codec's or accessor's own error unless {@code quiet}. Used by both
+     * phase 1 (best-effort) and phase 2; phase 2 inspects the empty-Optional to decide whether to mark the constant
+     * as failed and whether to emit the warn-once.
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static Optional<Object> tryDecodeField(Constant constant, DynamicOps<Tag> ops, Tag tag, String fieldName, boolean quiet) {
         if (tag == null) return Optional.empty();
         var codec = constant.getCustomCodec();
         if (codec != null) {
             try {
                 return ((Codec<Object>) (Codec) codec).parse(ops, tag)
-                        .resultOrPartial(err -> LDLib2.LOGGER.error("Failed to decode constant {} of type {}: {}", fieldName, safeTypeName(constant), err))
+                        .resultOrPartial(err -> {
+                            if (!quiet) LDLib2.LOGGER.error("Failed to decode constant {} of type {}: {}", fieldName, safeTypeName(constant), err);
+                        })
                         .map(v -> (Object) v);
             } catch (Exception e) {
-                LDLib2.LOGGER.error("Failed to decode constant {} of type {}", fieldName, safeTypeName(constant), e);
+                if (!quiet) LDLib2.LOGGER.error("Failed to decode constant {} of type {}", fieldName, safeTypeName(constant), e);
                 return Optional.empty();
             }
         }
@@ -290,7 +339,7 @@ public class TypeConstant extends Constant {
             holder.ref.writePersisted(ops, tag);
             return Optional.ofNullable(holder.getValue());
         } catch (Exception e) {
-            LDLib2.LOGGER.error("Failed to deserialize constant {} of type {}", fieldName, safeTypeName(constant), e);
+            if (!quiet) LDLib2.LOGGER.error("Failed to deserialize constant {} of type {}", fieldName, safeTypeName(constant), e);
             return Optional.empty();
         }
     }
