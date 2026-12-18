@@ -625,11 +625,17 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
                 // and the saved value decoded again under them, still under the saved type; Phase 1 had
                 // no builder codec, so a codec-encoded value would never decode otherwise. A value the
                 // codec cannot read takes Phase 1's reading, as one saved before the port had the codec.
-                // Skipped when the builder adds nothing, as Phase 1's result is then final.
+                // Skipped when the builder adds nothing and Phase 1 read the tag, as its result is then final;
+                // a Phase 1 failure may be the saved default's alone, which a port does not keep, so the value is
+                // read again then, the reading Phase 1's codec makes of it standing in.
                 var tookPhase1Reading = false;
-                if (pendingTag != null && initializationCallback != null) {
-                    var readValue = existingConstant.isDeserializeFailed() ? null : existingConstant.getValue();
-                    applyBuilderSettings(initializationCallback, existingConstant, id);
+                if (pendingTag != null && (initializationCallback != null || existingConstant.isDeserializeFailed())) {
+                    var readValue = existingConstant.isDeserializeFailed()
+                            ? TypeConstant.readValue(existingConstant, pendingTag)
+                            : existingConstant.getValue();
+                    if (initializationCallback != null) {
+                        applyBuilderSettings(initializationCallback, existingConstant, id);
+                    }
                     tookPhase1Reading = TypeConstant.deserializeValueInto(existingConstant, pendingTag, readValue);
                 }
                 // The builder's settings for this definition (an option may have changed them) come

@@ -216,6 +216,17 @@ public class TypeConstant extends Constant {
         return decoded.isEmpty();
     }
 
+    /** The saved value as the constant's current codec or accessor reads it, without logging; null if it cannot. */
+    @Nullable
+    public static Object readValue(Constant constant, CompoundTag tag) {
+        if (!tag.contains("value")) return null;
+        try {
+            return tryDecodeField(constant, Platform.getFrozenRegistry().createSerializationContext(NbtOps.INSTANCE), tag.get("value"), "value", true).orElse(null);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /**
      * Decodes the {@code value} / {@code defaultValue} entries of {@code tag} into the given
      * Constant, honoring whatever codec / accessor the constant currently has installed. Sets

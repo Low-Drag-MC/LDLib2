@@ -219,6 +219,44 @@ public class PortConstantTest {
     }
 
     /**
+     * Nor does a saved default that cannot be read at all, on a port with no builder settings or one that gained a
+     * codec since: the value is read, and the default is the definition's. A stale one that can be read is left behind
+     * as well.
+     */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void aSavedDefaultThatCannotBeReadCostsThePortNothing(GameTestHelper helper) {
+        var provider = helper.getLevel().registryAccess();
+        var unreadable = new CompoundTag();
+        unreadable.putInt("not", 1);
+        for (var coded : new boolean[] {false, true}) {
+            for (var savedDefault : new Tag[] {unreadable, StringTag.valueOf("stale")}) {
+                var what = (coded ? "gained a codec" : "plain") + ", saved default " + savedDefault;
+                var graph = new TestGraph();
+                var node = graph.graphModel.createNodeModel(new OptionSettingsTestNode(), new Vector2f(0, 0));
+                node.getInputConstantsById().get("p").setValue("abc");
+                var saved = graph.graphModel.serializeNBT(provider);
+                var p = constantTag(saved, OptionSettingsTestNode.class, "p");
+                p.put("defaultValue", savedDefault);
+                var phase1 = TypeConstant.deserializeConstant(p, provider);
+                if (phase1 == null || phase1.isDeserializeFailed() != (savedDefault == unreadable)) {
+                    helper.fail(what + ": read on its own as " + (phase1 == null ? null : phase1.isDeserializeFailed())); return;
+                }
+                if (coded && !setSavedOption(helper, saved, OptionSettingsTestNode.class, OptionSettingsTestNode.CODED, true)) return;
+
+                var loaded = reload(provider, saved, new TestGraph(), node.getUid());
+                if (loaded == null) { helper.fail("node not found after load"); return; }
+                var loadedP = loaded.getInputConstantsById().get("p");
+                if (!expect(helper, what, "abc", loadedP)) return;
+                if (!Objects.equals(TypeHandles.STRING.getDefaultValue(), loadedP.getDefaultValue())) {
+                    helper.fail(what + ": the port's default is " + loadedP.getDefaultValue()); return;
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    /**
      * A port retyped to a type its old constant cannot stand in for keeps the value only as the graph converts it,
      * even one the new type could hold as it is: an "any" port would otherwise hold a value it can neither show
      * nor save.
