@@ -161,41 +161,52 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
      */
     public void defineNode() {
         isCurrentlyDefiningNode = true;
-        onPreDefineNode();
+        try {
+            onPreDefineNode();
 
-        inputPortInfos.previousPorts = inputPortInfos.portsById;
-        for (var nodeOption : nodeOptions) {
-            inputPortInfos.previousPorts.add(nodeOption.portModel);
+            inputPortInfos.previousPorts = inputPortInfos.portsById;
+            for (var nodeOption : nodeOptions) {
+                inputPortInfos.previousPorts.add(nodeOption.portModel);
+            }
+
+            outputPortInfos.previousPorts = outputPortInfos.portsById;
+
+            inputPortInfos.orderedVisiblePorts.clear();
+            outputPortInfos.orderedVisiblePorts.clear();
+            nodeOptions.clear();
+            nodeOptionsById.clear();
+
+            inputPortInfos.portsById = new OrderedPorts();
+            outputPortInfos.portsById = new OrderedPorts();
+
+            var nodeDefinitionScope = createNodeDefinitionScope();
+            onDefineNode(nodeDefinitionScope);
+
+            onDefineSubPorts(inputPortInfos, null);
+            onDefineSubPorts(outputPortInfos, null);
+
+            removeObsoleteNodeOptionPorts();
+            removeObsoleteWiresAndConstants();
+            reconcileTypeConflictWires();
+        } finally {
+            retypedPortsThisDefine.clear();
+            // Drop any pending tags that defineNode didn't consume — e.g. saved ports that no longer
+            // exist in the current node definition. Leaving them would cause stale re-decode on the
+            // next in-session defineNode.
+            pendingConstantTags = null;
+            isCurrentlyDefiningNode = false;
         }
+    }
 
-        outputPortInfos.previousPorts = outputPortInfos.portsById;
-
-        inputPortInfos.orderedVisiblePorts.clear();
-        outputPortInfos.orderedVisiblePorts.clear();
-        nodeOptions.clear();
-        nodeOptionsById.clear();
-
-        inputPortInfos.portsById = new OrderedPorts();
-        outputPortInfos.portsById = new OrderedPorts();
-
-        retypedPortsThisDefine.clear();
-        var nodeDefinitionScope = createNodeDefinitionScope();
-        onDefineNode(nodeDefinitionScope);
-
-        onDefineSubPorts(inputPortInfos, null);
-        onDefineSubPorts(outputPortInfos, null);
-
-        removeObsoleteNodeOptionPorts();
-        removeObsoleteWiresAndConstants();
-        reconcileTypeConflictWires();
-        retypedPortsThisDefine.clear();
-
-        // Drop any pending tags that defineNode didn't consume — e.g. saved ports that no longer
-        // exist in the current node definition. Leaving them would cause stale re-decode on the
-        // next in-session defineNode.
-        pendingConstantTags = null;
-
-        isCurrentlyDefiningNode = false;
+    /**
+     * @deprecated redefines the whole node: only the node's definition knows a port's constant settings and
+     * listeners.
+     */
+    @Deprecated
+    protected void redefinePort(PortModel port) {
+        if (!isCurrentlyDefiningNode) {
+            defineNode();
+        }
     }
 
     /**
@@ -544,13 +555,6 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
 
         var portId = PORT_ID_PREFIX + optionId;
 
-        // Now constants for NodeOptions have NodeOption.k_OptionIdPrefix in their id. We need to migrate constants with no prefix to the new id.
-        if (!isNodeOptionConstantsMigrated() && !inputConstantsById.containsKey(portId)) {
-            if (inputConstantsById.remove(optionId) instanceof Constant oldConstant) {
-                inputConstantsById.put(portId, oldConstant);
-            }
-        }
-
         // A node option consists in a no connector port with extra info. We add a prefix to avoid id conflicts with regular ports.
         var noConnectorPort = addNoConnectorInputPort(portId, dataType, PortType.DEFAULT, PortOrientation.Horizontal, PortModelOptions.NODE_OPTION, initializationCallback, setterAction);
         noConnectorPort.setTitle(Component.translatable(optionId));
@@ -614,13 +618,27 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
                 // through the tag untouched), so a port whose declaration has NOT changed never enters
                 // this branch and keeps the exact constant object it had before.
                 Constant kept = existingConstant;
-                var loading = pendingConstantTags != null && pendingConstantTags.containsKey(id);
-                // In-session the builder's settings come from a constant built for this definition (an
-                // option may have changed them); a load applies them in Phase 2 below.
-                if (newConstant != null && !loading && initializationCallback != null) {
+                var pendingTag = pendingConstantTags == null ? null : pendingConstantTags.remove(id);
+                var retyped = newConstant != null && !Objects.equals(existingConstant.getTypeHandle(), inputPort.dataTypeHandle);
+                // Phase 2 of a load: the builder's settings (codec, serialization, default) are applied
+                // and the saved tag decoded again under them, still under the type it was written with;
+                // a retyped port then takes the value over as it would in-session. Phase 1 had no
+                // builder codec, so without this a codec-encoded value would never decode. Skipped
+                // when the builder adds nothing, as Phase 1's result is then final.
+                if (pendingTag != null && initializationCallback != null) {
+                    try {
+                        initializationCallback.accept(existingConstant);
+                    } catch (Exception e) {
+                        LDLib2.LOGGER.error("Builder initializationCallback threw for port {} of node {}", id, this.getClass().getSimpleName(), e);
+                    }
+                    TypeConstant.deserializeIntoConstant(existingConstant, pendingTag);
+                }
+                // The builder's settings for this definition (an option may have changed them) come
+                // from a constant built for it.
+                if (newConstant != null && initializationCallback != null && (retyped || pendingTag == null)) {
                     initializationCallback.accept(newConstant);
                 }
-                if (newConstant != null && !Objects.equals(existingConstant.getTypeHandle(), inputPort.dataTypeHandle)) {
+                if (retyped) {
                     Object value = existingConstant.getValue();
                     if (value != null && !newConstant.trySetValue(value)) {
                         var adapted = graphModel.adaptConstantValue(value, inputPort.dataTypeHandle);
@@ -628,13 +646,13 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
                             newConstant.trySetValue(adapted);
                         }
                     }
-                    // Phase 1 may already have flagged the saved value as undecodable; the graph
-                    // reads that flag after load to disconnect the port, so it travels with the value.
+                    // The graph disconnects a port whose saved value could not be read, so the
+                    // load's verdict travels with the value.
                     newConstant.setDeserializeFailed(existingConstant.isDeserializeFailed());
                     kept = newConstant;
                     inputConstantsById.put(id, kept);
                     graphModel.getCurrentGraphChangeDescription().addChangedModel(this, ChangeHint.UNSPECIFIED);
-                } else if (newConstant != null && !loading) {
+                } else if (newConstant != null && pendingTag == null) {
                     kept.setCustomCodec(newConstant.getCustomCodec());
                     kept.setSerializationEnabled(newConstant.isSerializationEnabled());
                 }
@@ -642,32 +660,6 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
                 kept.clearListeners();
                 if (setterAction != null) {
                     kept.addListener(setterAction);
-                }
-                // Phase 2 of constant deserialize: re-apply the builder's initializationCallback
-                // (installs customCodec, serializationEnabled, defaultValue and resets value to
-                // builder default) then re-decode the saved tag into the existing constant using
-                // the now-installed codec. Without this, codec-encoded values from disk would
-                // never decode (phase 1 has no codec) and withoutSerialization ports would keep
-                // the typeHandle default instead of the builder default.
-                //
-                // Skipped when there's no pending tag — i.e., this is an in-session defineNode
-                // call rather than the post-deserialize one. In that case the constant already
-                // holds the live value and we'd otherwise clobber it with the builder default.
-                if (loading) {
-                    // Skip Phase 2 entirely when the builder has no state worth applying — Phase 1's
-                    // accessor decode (run during deserializeAdditionalNBT) already produced the right
-                    // value and set the deserializeFailed flag if anything went wrong.
-                    if (initializationCallback == null) {
-                        pendingConstantTags.remove(id);
-                    } else {
-                        try {
-                            initializationCallback.accept(kept);
-                        } catch (Exception e) {
-                            LDLib2.LOGGER.error("Builder initializationCallback threw for port {} of node {}", id, this.getClass().getSimpleName(), e);
-                        }
-                        var pendingTag = pendingConstantTags.remove(id);
-                        TypeConstant.deserializeIntoConstant(kept, pendingTag);
-                    }
                 }
                 return;
             }
