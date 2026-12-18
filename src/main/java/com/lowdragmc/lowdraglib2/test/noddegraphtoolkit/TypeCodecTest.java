@@ -8,6 +8,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.constant.Constant;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.constant.TypeConstant;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ConstantNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.CustomNodeModelImpl;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeOption;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarationModel;
 import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.Codec;
@@ -82,9 +83,12 @@ public class TypeCodecTest {
         helper.succeed();
     }
 
+    private static final String[] PORTS = {"plain", "defaulted", "own_codec", NodeOption.PORT_ID_PREFIX + "wide_option"};
+
     /**
      * Port constants: without builder state (phase 1 is final), with a builder default but no codec
-     * (the builder must not clear the type's codec), and with the port's own codec (which wins).
+     * (the builder must not clear the type's codec), and with the port's own codec (which wins). An
+     * option with a builder default goes through the option builder's callback, which must keep it too.
      */
     @GameTest(template = "empty")
     @PrefixGameTestTemplate(false)
@@ -92,7 +96,7 @@ public class TypeCodecTest {
         var provider = helper.getLevel().registryAccess();
         var graph = new TestGraph();
         var node = graph.graphModel.createNodeModel(new TypeCodecTestNode(), new Vector2f(0, 0));
-        for (var port : new String[]{"plain", "defaulted", "own_codec"}) {
+        for (var port : PORTS) {
             var constant = node.getInputConstantsById().get(port);
             if (constant == null) { helper.fail(port + " constant missing"); return; }
             constant.setValue("far-" + port);
@@ -110,7 +114,7 @@ public class TypeCodecTest {
         loaded.graphModel.deserializeNBT(provider, saved);
         CustomNodeModelImpl restored = find(loaded, node.getUid());
         if (restored == null) { helper.fail("node not found after deserialize"); return; }
-        for (var port : new String[]{"plain", "defaulted", "own_codec"}) {
+        for (var port : PORTS) {
             var constant = restored.getInputConstantsById().get(port);
             if (constant == null) { helper.fail(port + " constant missing after deserialize"); return; }
             if (!expect(helper, port, "far-" + port, constant)) return;
@@ -144,6 +148,7 @@ public class TypeCodecTest {
         var read = TypeConstant.deserializeConstant(old, provider);
         if (read == null) { helper.fail("old tag did not decode"); return; }
         if (!expect(helper, "old tag", 7, read)) return;
+        if (viaCodec.copy().getCustomCodec() != WIDE_CODEC) { helper.fail("a copy lost the type's codec"); return; }
         helper.succeed();
     }
 

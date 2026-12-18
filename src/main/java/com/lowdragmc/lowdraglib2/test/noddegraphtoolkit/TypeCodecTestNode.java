@@ -2,6 +2,7 @@ package com.lowdragmc.lowdraglib2.test.noddegraphtoolkit;
 
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.Node;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
 import com.mojang.serialization.Codec;
 import net.minecraft.network.chat.Component;
@@ -23,6 +24,13 @@ public class TypeCodecTestNode extends Node {
     @Override
     public Component getDisplayName() {
         return Component.literal("Type Codec Test");
+    }
+
+    /** An option of the type with a builder default and no codec: its callback must keep the type's codec too. */
+    @Override
+    public void onDefineOptions(IOptionDefinitionContext context) {
+        super.onDefineOptions(context);
+        context.addOption("wide_option", TypeCodecTest.WIDE).withDefaultValue(4);
     }
 
     @Override
