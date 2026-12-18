@@ -166,9 +166,11 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
             g.closeScreen();
         });
 
-        legacy(s, "legacy sdf rect", "sdf", ctx -> sdfScene(ctx, true), UIBatchingEquivalenceScenario::useSdf);
+        // the legacy rect transforms its corners on the GPU, the new one on the CPU to batch them: a rotated corner
+        // landing on a rasterizer snapping boundary may round the other way, one level off along that edge
+        legacy(s, "legacy sdf rect", "sdf", ctx -> sdfScene(ctx, true), UIBatchingEquivalenceScenario::useSdf, 1);
         legacy(s, "legacy tiled sprite", "sprite", ctx -> UIRenderBenchScenario.spriteScene(ctx, true),
-                UIRenderBenchScenario::useSprites);
+                UIRenderBenchScenario::useSprites, 0);
 
         s.teardown("default pipeline, live clock and test textures", ctx -> {
             UIDrawBatcher.setOverride(null);
@@ -202,10 +204,10 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
 
     /**
      * Compares a texture's pre-batching implementation, drawn immediately, with its current one drawn both ways.
-     * {@code use} switches every texture of the scene between the two.
+     * {@code use} switches every texture of the scene between the two; {@code tolerance} is the channel delta allowed.
      */
     private static void legacy(ScenarioBuilder s, String group, String name, Function<TestContext, ModularUI> factory,
-                               BiConsumer<TestContext, Boolean> use) {
+                               BiConsumer<TestContext, Boolean> use, int tolerance) {
         s.group(group, g -> {
             g.openModularUI(name + "_legacy", factory)
                     .awaitScreen(ModularUIScreen.class)
@@ -222,11 +224,13 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
                     .step("immediate, new " + name, ctx -> use.accept(ctx, false))
                     .frames(SETTLE_FRAMES)
                     .step("new " + name + " matches legacy drawn immediately",
-                            ctx -> expectSame(ctx, name + "_legacy_vs_new_immediate", ctx.get("legacy_ref"), grab()))
+                            ctx -> expectSame(ctx, ctx.scenarioName(), name + "_legacy_vs_new_immediate",
+                                    ctx.get("legacy_ref"), grab(), tolerance))
                     .step("batched, new " + name, ctx -> UIDrawBatcher.setOverride(true))
                     .frames(SETTLE_FRAMES)
                     .step("batched " + name + " matches legacy",
-                            ctx -> expectSame(ctx, name + "_legacy_vs_new_batched", ctx.get("legacy_ref"), grab()))
+                            ctx -> expectSame(ctx, ctx.scenarioName(), name + "_legacy_vs_new_batched",
+                                    ctx.get("legacy_ref"), grab(), tolerance))
                     .step("release", ctx -> {
                         ctx.state().remove("legacy_ref");
                         UIDrawBatcher.setOverride(null);
@@ -461,20 +465,31 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
     }
 
     private static void expectSame(TestContext ctx, String label, int[] expected, int[] actual) {
-        expectSame(ctx, ctx.scenarioName(), label, expected, actual);
+        expectSame(ctx, ctx.scenarioName(), label, expected, actual, 0);
     }
 
-    /** Checks two frames are identical and writes both plus a diff, under {@code scenario}, when they are not. */
     static void expectSame(TestContext ctx, String scenario, String label, int[] expected, int[] actual) {
+        expectSame(ctx, scenario, label, expected, actual, 0);
+    }
+
+    /**
+     * Checks no channel of two frames differs by more than {@code tolerance}, and writes both plus a diff, under
+     * {@code scenario}, when one does.
+     */
+    static void expectSame(TestContext ctx, String scenario, String label, int[] expected, int[] actual,
+                           int tolerance) {
         ctx.require(label + ": frames have the same size", expected.length == actual.length);
-        int changed = 0, maxDelta = 0;
+        int changed = 0, beyond = 0, maxDelta = 0;
         int x0 = Integer.MAX_VALUE, y0 = Integer.MAX_VALUE, x1 = -1, y1 = -1;
         for (int i = 0; i < expected.length; i++) {
             if (expected[i] == actual[i]) continue;
             changed++;
+            int delta = 0;
             for (int shift = 0; shift < 32; shift += 8) {
-                maxDelta = Math.max(maxDelta, Math.abs(((expected[i] >>> shift) & 0xFF) - ((actual[i] >>> shift) & 0xFF)));
+                delta = Math.max(delta, Math.abs(((expected[i] >>> shift) & 0xFF) - ((actual[i] >>> shift) & 0xFF)));
             }
+            maxDelta = Math.max(maxDelta, delta);
+            if (delta > tolerance) beyond++;
             int x = i % width, y = i / width;
             x0 = Math.min(x0, x);
             y0 = Math.min(y0, y);
@@ -482,15 +497,18 @@ public class UIBatchingEquivalenceScenario implements UIScenario {
             y1 = Math.max(y1, y);
         }
         if (changed > 0) {
+            ctx.log("%s: %d pixels differ, max channel delta %d, within x=[%d,%d] y=[%d,%d]"
+                    .formatted(label, changed, maxDelta, x0, x1, y0, y1));
+        }
+        if (beyond > 0) {
             var dir = ctx.outDir().resolve("screenshots").resolve(scenario);
             write(dir.resolve(label + "_expected.png"), expected, null);
             write(dir.resolve(label + "_actual.png"), actual, null);
             write(dir.resolve(label + "_diff.png"), expected, actual);
             ctx.attach(label + "_diff", dir.resolve(label + "_diff.png").toString());
-            ctx.log("%s: %d pixels differ, max channel delta %d, within x=[%d,%d] y=[%d,%d]"
-                    .formatted(label, changed, maxDelta, x0, x1, y0, y1));
         }
-        ctx.check(label + ": identical pixels", changed == 0, 0, changed);
+        ctx.check(label + (tolerance == 0 ? ": identical pixels" : ": pixels within " + tolerance), beyond == 0, 0,
+                beyond);
     }
 
     private static void write(Path path, int[] pixels, int[] other) {
