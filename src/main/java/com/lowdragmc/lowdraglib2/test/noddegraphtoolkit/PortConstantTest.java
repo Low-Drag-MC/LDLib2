@@ -2,6 +2,7 @@ package com.lowdragmc.lowdraglib2.test.noddegraphtoolkit;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.constant.SubPortCustomConstant;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.CustomNodeModelImpl;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeOption;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -45,13 +46,26 @@ public class PortConstantTest {
         if (!"kept".equals(coded.getValue())) { helper.fail("the value was not carried over: " + coded.getValue()); return; }
         if (coded.getCustomCodec() != TypeCodecTestNode.OWN_CODEC) { helper.fail("the port's codec was lost: " + coded.getCustomCodec()); return; }
         if (!"d".equals(coded.getDefaultValue())) { helper.fail("the port's default was lost: " + coded.getDefaultValue()); return; }
-        if (node.getInputConstantsById().get("not_saved").isSerializationEnabled()) {
-            helper.fail("the not-saved port would be saved"); return;
+        var notSaved = node.getInputConstantsById().get("not_saved");
+        if (!Objects.equals(RetypedPortTestNode.TAGGED, notSaved.getTypeHandle())) {
+            helper.fail("the not-saved constant was not rebuilt: " + notSaved.getTypeHandle()); return;
         }
+        if (notSaved.isSerializationEnabled()) { helper.fail("the not-saved port would be saved"); return; }
 
         CompoundTag saved = graph.graphModel.serializeNBT(provider);
         if (!(codedValueTag(saved) instanceof CompoundTag own) || !"kept".equals(own.getString("own"))) {
             helper.fail("saved without the port's codec: " + codedValueTag(saved)); return;
+        }
+        var loaded = new TestGraph();
+        loaded.graphModel.deserializeNBT(provider, saved);
+        CustomNodeModelImpl restored = null;
+        for (var n : loaded.graphModel.getNodeModels()) {
+            if (n instanceof CustomNodeModelImpl cn && cn.getUid().equals(node.getUid())) restored = cn;
+        }
+        if (restored == null) { helper.fail("node not found after reload"); return; }
+        var reloaded = restored.getInputConstantsById().get("coded");
+        if (reloaded == null || reloaded.isDeserializeFailed() || !"kept".equals(reloaded.getValue())) {
+            helper.fail("reloaded as " + (reloaded == null ? null : reloaded.getValue())); return;
         }
         helper.succeed();
     }
@@ -63,10 +77,12 @@ public class PortConstantTest {
         var node = new TestGraph().graphModel.createNodeModel(new RetypedPortTestNode(), new Vector2f(0, 0));
         Object[] field = {"original"};
         var constant = new SubPortCustomConstant(node.getInputsById().get("coded"), () -> field[0], v -> field[0] = v);
+        constant.setDefaultValue("fallback");
 
         var copy = constant.copy();
         if (!"original".equals(field[0])) { helper.fail("copying overwrote the original with " + field[0]); return; }
         if (!"original".equals(copy.getValue())) { helper.fail("the copy holds " + copy.getValue()); return; }
+        if (!"fallback".equals(copy.getDefaultValue())) { helper.fail("the copy's default is " + copy.getDefaultValue()); return; }
         copy.setValue("changed");
         if (!"original".equals(field[0])) { helper.fail("writing the copy wrote the original: " + field[0]); return; }
         if (!"changed".equals(copy.getValue())) { helper.fail("the copy did not take its value: " + copy.getValue()); return; }
