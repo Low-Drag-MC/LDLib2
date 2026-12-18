@@ -152,6 +152,7 @@ public class PortConstantTest {
         var p = loadedSettings.getInputConstantsById().get("p");
         if (!expect(helper, "the same type", "abc", p)) return;
         if (p.getCustomCodec() != TypeCodecTestNode.OWN_CODEC) { helper.fail("the port's codec is missing: " + p.getCustomCodec()); return; }
+        if (!"dflt".equals(p.getDefaultValue())) { helper.fail("the port's default is the save's: " + p.getDefaultValue()); return; }
         var gains = loadedRetyped.getInputConstantsById().get("gains_codec");
         if (!expect(helper, "retyped", "x", gains)) return;
         if (!Objects.equals(RetypedPortTestNode.TAGGED, gains.getTypeHandle()) || gains.getCustomCodec() != TypeCodecTestNode.OWN_CODEC) {
@@ -162,20 +163,57 @@ public class PortConstantTest {
             helper.fail("saved again as " + valueTag(resaved, OptionSettingsTestNode.class, "p")); return;
         }
 
-        for (var value : new String[] {"abc", "toolong"}) {
-            var limitedGraph = new TestGraph();
-            var limited = limitedGraph.graphModel.createNodeModel(new OptionSettingsTestNode(), new Vector2f(0, 0));
-            limited.getInputConstantsById().get("p").setValue(value);
-            var limitedSaved = limitedGraph.graphModel.serializeNBT(provider);
-            if (!setSavedOption(helper, limitedSaved, OptionSettingsTestNode.class, OptionSettingsTestNode.LIMITED, true)) return;
-            var loaded = reload(provider, limitedSaved, new TestGraph(), limited.getUid());
-            if (loaded == null) { helper.fail("node not found after load"); return; }
-            var limitedP = loaded.getInputConstantsById().get("p");
-            var rejected = value.length() > 3;
-            if (limitedP.isDeserializeFailed() != rejected) {
-                helper.fail("\"" + value + "\" under a codec that " + (rejected ? "rejects" : "reads") + " it: flagged " + limitedP.isDeserializeFailed()); return;
+        // one codec checks both ways, the other only what it reads
+        for (var option : new String[] {OptionSettingsTestNode.LIMITED, OptionSettingsTestNode.READ_LIMITED}) {
+            for (var value : new String[] {"abc", "toolong"}) {
+                var what = "\"" + value + "\" under " + option;
+                var limitedGraph = new TestGraph();
+                var limited = limitedGraph.graphModel.createNodeModel(new OptionSettingsTestNode(), new Vector2f(0, 0));
+                limited.getInputConstantsById().get("p").setValue(value);
+                var limitedSaved = limitedGraph.graphModel.serializeNBT(provider);
+                if (!setSavedOption(helper, limitedSaved, OptionSettingsTestNode.class, option, true)) return;
+                var loaded = reload(provider, limitedSaved, new TestGraph(), limited.getUid());
+                if (loaded == null) { helper.fail("node not found after load"); return; }
+                var limitedP = loaded.getInputConstantsById().get("p");
+                if (value.length() <= 3) {
+                    if (!expect(helper, what, value, limitedP)) return;
+                    continue;
+                }
+                if (!limitedP.isDeserializeFailed()) { helper.fail(what + " is not flagged"); return; }
+                // as one that could not be read at all: the port's default stands in
+                if (!Objects.equals(limitedP.getDefaultValue(), limitedP.getValue())) { helper.fail(what + " still holds " + limitedP.getValue()); return; }
+                loaded.getInputsById().get("p").setValue("ok");
+                if (!expect(helper, what + ", then set", "ok", limitedP)) return;
             }
-            if (!rejected && !expect(helper, "read by the codec", value, limitedP)) return;
+        }
+        helper.succeed();
+    }
+
+    /**
+     * A port's default is its definition's, never the save's: a saved default its codec now rejects costs the port
+     * nothing.
+     */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void aSavedDefaultTheCodecRejectsIsLeftBehind(GameTestHelper helper) {
+        var provider = helper.getLevel().registryAccess();
+        var graph = new TestGraph();
+        var node = graph.graphModel.createNodeModel(new OptionSettingsTestNode(), new Vector2f(0, 0));
+        setOption(node, OptionSettingsTestNode.DEFAULTED, true);
+        node.getInputConstantsById().get("p").setValue("abc");
+        var saved = graph.graphModel.serializeNBT(provider);
+        if (!"dflt".equals(constantTag(saved, OptionSettingsTestNode.class, "p").getString("defaultValue"))) {
+            helper.fail("the default was not saved: " + constantTag(saved, OptionSettingsTestNode.class, "p")); return;
+        }
+        if (!setSavedOption(helper, saved, OptionSettingsTestNode.class, OptionSettingsTestNode.DEFAULTED, false)) return;
+        if (!setSavedOption(helper, saved, OptionSettingsTestNode.class, OptionSettingsTestNode.LIMITED, true)) return;
+
+        var loaded = reload(provider, saved, new TestGraph(), node.getUid());
+        if (loaded == null) { helper.fail("node not found after load"); return; }
+        var p = loaded.getInputConstantsById().get("p");
+        if (!expect(helper, "the value", "abc", p)) return;
+        if (!Objects.equals(TypeHandles.STRING.getDefaultValue(), p.getDefaultValue())) {
+            helper.fail("the port's default is " + p.getDefaultValue()); return;
         }
         helper.succeed();
     }

@@ -622,21 +622,19 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
                 var pendingTag = pendingConstantTags == null ? null : pendingConstantTags.remove(id);
                 var retyped = newConstant != null && !Objects.equals(existingConstant.getTypeHandle(), inputPort.dataTypeHandle);
                 // Phase 2 of a load: the builder's settings (codec, serialization, default) are applied
-                // and the saved tag decoded again under them, still under the saved type; Phase 1 had no
-                // builder codec, so a codec-encoded value would never decode otherwise. A field the
+                // and the saved value decoded again under them, still under the saved type; Phase 1 had
+                // no builder codec, so a codec-encoded value would never decode otherwise. A value the
                 // codec cannot read takes Phase 1's reading, as one saved before the port had the codec.
                 // Skipped when the builder adds nothing, as Phase 1's result is then final.
                 var tookPhase1Reading = false;
                 if (pendingTag != null && initializationCallback != null) {
-                    var phase1Read = !existingConstant.isDeserializeFailed();
-                    var readValue = phase1Read ? existingConstant.getValue() : null;
-                    var readDefault = phase1Read ? existingConstant.getDefaultValue() : null;
+                    var readValue = existingConstant.isDeserializeFailed() ? null : existingConstant.getValue();
                     applyBuilderSettings(initializationCallback, existingConstant, id);
-                    tookPhase1Reading = TypeConstant.deserializeIntoConstant(existingConstant, pendingTag, readValue, readDefault);
+                    tookPhase1Reading = TypeConstant.deserializeValueInto(existingConstant, pendingTag, readValue);
                 }
                 // The builder's settings for this definition (an option may have changed them) come
-                // from a constant built for it.
-                if (newConstant != null && initializationCallback != null && (retyped || pendingTag == null)) {
+                // from a constant built for it; the default is the definition's, never the save's.
+                if (newConstant != null && initializationCallback != null) {
                     applyBuilderSettings(initializationCallback, newConstant, id);
                 }
                 if (retyped) {
@@ -653,13 +651,16 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
                     kept = newConstant;
                     inputConstantsById.put(id, kept);
                     graphModel.getCurrentGraphChangeDescription().addChangedModel(this, ChangeHint.UNSPECIFIED);
-                } else if (newConstant != null && pendingTag == null) {
+                } else if (newConstant != null) {
                     kept.setCustomCodec(newConstant.getCustomCodec());
                     kept.setSerializationEnabled(newConstant.isSerializationEnabled());
                     kept.setDefaultValue(newConstant.getDefaultValue());
                 }
-                // A reading the port's codec cannot write back was rejected by it, not saved before it
-                if (tookPhase1Reading && !(TypeConstant.canWrite(kept, kept.getValue()) && TypeConstant.canWrite(kept, kept.getDefaultValue()))) {
+                // A reading the port's codec cannot take was rejected by it, not saved before it
+                var rejection = tookPhase1Reading ? TypeConstant.codecRejection(kept, kept.getValue()) : null;
+                if (rejection != null) {
+                    LDLib2.LOGGER.error("Saved value of port '{}' on node {} is one its codec rejects: {}", id, getClass().getSimpleName(), rejection);
+                    kept.setValue(kept.getDefaultValue());
                     kept.setDeserializeFailed(true);
                 }
                 kept.setOwner(inputPort);

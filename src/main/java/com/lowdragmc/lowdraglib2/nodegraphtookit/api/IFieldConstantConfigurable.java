@@ -36,7 +36,11 @@ public interface IFieldConstantConfigurable extends IFieldValueConfigurable {
     @Override
     default void setValue(Object value) {
         var constant = getConfigurableConstant();
-        if (constant != null) constant.setValue(value);
+        if (constant != null) {
+            // a value set here replaces the one the load could not read
+            constant.setDeserializeFailed(false);
+            constant.setValue(value);
+        }
     }
 
     @Override

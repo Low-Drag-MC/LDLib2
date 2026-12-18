@@ -8,6 +8,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ChangeHint;
 import com.lowdragmc.lowdraglib2.syncdata.AccessorRegistries;
 import com.lowdragmc.lowdraglib2.syncdata.SyncValueHolder;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.DynamicOps;
 import lombok.Getter;
 import lombok.Setter;
@@ -146,7 +147,7 @@ public class TypeConstant extends Constant {
             // codec, if it has one. A port's codec / disabled serialization only materialise after
             // the builder's initializationCallback runs in Phase 2.
             if (!constant.isSerializationEnabled()) return constant;
-            decodeFieldsInto(constant, provider, tag, null, null);
+            decodeFieldsInto(constant, provider, tag);
             return constant;
         } catch (Exception e) {
             LDLib2.LOGGER.error("Unrecoverable error deserializing constant", e);
@@ -160,45 +161,59 @@ public class TypeConstant extends Constant {
      * {@code serializationEnabled} flag have already been installed by
      * {@code initializationCallback}.
      *
-     * <p>Only called by the port/option pipeline when the builder actually has state worth
-     * applying (custom codec, {@code withoutSerialization}, or a builder-supplied default). For
-     * stateless ports Phase 1's result is final.</p>
+     * <p>The port/option pipeline decodes with {@link #deserializeValueInto} instead, as a port's
+     * default is its definition's.</p>
      *
      * <p>The provider is looked up via {@link Platform#getFrozenRegistry()} (the project's
      * standard fallback) — there's no reason to cache one passed in from phase 1.</p>
      */
     public static void deserializeIntoConstant(Constant target, CompoundTag tag) {
-        deserializeIntoConstant(target, tag, null, null);
-    }
-
-    /**
-     * As {@link #deserializeIntoConstant(Constant, CompoundTag)}, for a constant Phase 1 has read: a field the
-     * installed codec cannot read takes Phase 1's reading of it ({@code readValue} / {@code readDefault}, null for
-     * none), as a value saved before the port had the codec would need.
-     *
-     * @return whether a field took Phase 1's reading; the caller checks the codec can write what the port ends up
-     * holding, since one it cannot was rejected by it rather than saved before it
-     */
-    public static boolean deserializeIntoConstant(Constant target, CompoundTag tag, @Nullable Object readValue, @Nullable Object readDefault) {
         target.setDeserializeFailed(false);
         // Builder said this port doesn't persist — the saved tag's value (if any) is intentionally
         // ignored. The constant keeps the builder default set by initializationCallback. Not a
         // failure.
-        if (!target.isSerializationEnabled()) return false;
+        if (!target.isSerializationEnabled()) return;
         HolderLookup.Provider provider;
         try {
             provider = Platform.getFrozenRegistry();
         } catch (Exception e) {
             LDLib2.LOGGER.error("Could not obtain registry provider for constant decode", e);
             target.setDeserializeFailed(true);
-            return false;
+            return;
         }
         if (provider == null) {
             LDLib2.LOGGER.error("Null registry provider — cannot decode constant of type {}", safeTypeName(target));
             target.setDeserializeFailed(true);
+            return;
+        }
+        decodeFieldsInto(target, provider, tag);
+    }
+
+    /**
+     * Phase 2 for a port: only the saved value is decoded again, as a port's default is its definition's. A value
+     * the installed codec cannot read takes Phase 1's reading ({@code readValue}, null for none), as one saved
+     * before the port had the codec would need.
+     *
+     * @return whether the value is Phase 1's reading; the caller asks {@link #codecRejection} about it, since one
+     * the codec rejects was not saved before it
+     */
+    public static boolean deserializeValueInto(Constant target, CompoundTag tag, @Nullable Object readValue) {
+        if (readValue == null) {
+            var valueOnly = new CompoundTag();
+            if (tag.contains("value")) valueOnly.put("value", tag.get("value"));
+            deserializeIntoConstant(target, valueOnly);
             return false;
         }
-        return decodeFieldsInto(target, provider, tag, readValue, readDefault);
+        target.setDeserializeFailed(false);
+        if (!target.isSerializationEnabled() || !tag.contains("value")) return false;
+        Optional<Object> decoded;
+        try {
+            decoded = tryDecodeField(target, Platform.getFrozenRegistry().createSerializationContext(NbtOps.INSTANCE), tag.get("value"), "value", true);
+        } catch (Exception e) {
+            decoded = Optional.empty();
+        }
+        target.setValue(decoded.orElse(readValue));
+        return decoded.isEmpty();
     }
 
     /**
@@ -206,28 +221,20 @@ public class TypeConstant extends Constant {
      * Constant, honoring whatever codec / accessor the constant currently has installed. Sets
      * {@code deserializeFailed=true} on the constant if any present entry couldn't be decoded.
      * Used by both Phase 1 (fresh constant) and Phase 2 (existing constant with builder state).
-     *
-     * @return whether a field took the reading passed in for it
      */
-    private static boolean decodeFieldsInto(Constant target, HolderLookup.Provider provider, CompoundTag tag,
-                                            @Nullable Object readValue, @Nullable Object readDefault) {
+    private static void decodeFieldsInto(Constant target, HolderLookup.Provider provider, CompoundTag tag) {
         DynamicOps<Tag> ops;
         try {
             ops = provider.createSerializationContext(NbtOps.INSTANCE);
         } catch (Exception e) {
             LDLib2.LOGGER.error("Could not build serialization context for constant decode", e);
             target.setDeserializeFailed(true);
-            return false;
+            return;
         }
 
         boolean failed = false;
-        boolean tookRead = false;
         if (tag.contains("value")) {
-            var decoded = tryDecodeField(target, ops, tag.get("value"), "value", readValue != null);
-            if (decoded.isEmpty() && readValue != null) {
-                decoded = Optional.of(readValue);
-                tookRead = true;
-            }
+            var decoded = tryDecodeField(target, ops, tag.get("value"), "value", false);
             if (decoded.isPresent()) {
                 try {
                     target.setValue(decoded.get());
@@ -241,11 +248,7 @@ public class TypeConstant extends Constant {
             }
         }
         if (tag.contains("defaultValue") && target instanceof TypeConstant tc) {
-            var decoded = tryDecodeField(target, ops, tag.get("defaultValue"), "defaultValue", readDefault != null);
-            if (decoded.isEmpty() && readDefault != null) {
-                decoded = Optional.of(readDefault);
-                tookRead = true;
-            }
+            var decoded = tryDecodeField(target, ops, tag.get("defaultValue"), "defaultValue", false);
             if (decoded.isPresent()) {
                 try {
                     tc.setDefaultValue(decoded.get());
@@ -259,7 +262,6 @@ public class TypeConstant extends Constant {
             }
         }
         if (failed) target.setDeserializeFailed(true);
-        return tookRead;
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -289,24 +291,25 @@ public class TypeConstant extends Constant {
     }
 
     /**
-     * Whether the constant's codec can write {@code value}, so a save keeps it. True without a codec, for null,
-     * and when no registry is at hand to ask with.
+     * Why the constant's codec will not take {@code value} — written and read back, as a codec may check either
+     * way — or null when it does. Null without a codec, for null, and when no registry is at hand to ask with.
      */
+    @Nullable
     @SuppressWarnings({"unchecked", "rawtypes"})
-    public static boolean canWrite(Constant constant, @Nullable Object value) {
-        var codec = constant.getCustomCodec();
-        if (codec == null || value == null) return true;
-        HolderLookup.Provider provider;
+    public static String codecRejection(Constant constant, @Nullable Object value) {
+        var codec = (Codec<Object>) (Codec) constant.getCustomCodec();
+        if (codec == null || value == null) return null;
+        DynamicOps<Tag> ops;
         try {
-            provider = Platform.getFrozenRegistry();
+            ops = Platform.getFrozenRegistry().createSerializationContext(NbtOps.INSTANCE);
         } catch (Exception e) {
-            return true;
+            return null;
         }
-        if (provider == null) return true;
         try {
-            return ((Codec<Object>) (Codec) codec).encodeStart(provider.createSerializationContext(NbtOps.INSTANCE), value).result().isPresent();
+            return codec.encodeStart(ops, value).flatMap(tag -> codec.parse(ops, tag)).error()
+                    .map(DataResult.Error::message).orElse(null);
         } catch (Exception e) {
-            return false;
+            return String.valueOf(e);
         }
     }
 
