@@ -44,17 +44,13 @@ public final class LayerIndex {
     private int highest;
     private boolean shareable;
 
-    /** Forgets every element. The screen's size only decides how the grid is spread; elements may lie outside it. */
+    /** The screen's size only decides how the grid is spread; elements may lie outside it. */
     public void clear(float screenWidth, float screenHeight) {
         size = 0;
         layerCount = 0;
         gridded = false;
         cellsPerX = GRID / Math.max(1, screenWidth);
         cellsPerY = GRID / Math.max(1, screenHeight);
-    }
-
-    public int size() {
-        return size;
     }
 
     /**

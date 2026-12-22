@@ -34,13 +34,13 @@ final class PiecewiseSpriteRenderer implements GuiTextureRenderer<SpriteTexture>
         if (horizBorderSum > spriteSize.getWidth() && horizBorderSum > 0) {
             float scale = spriteSize.getWidth() / horizBorderSum;
             borderLeft *= scale;
-            borderRight *= scale;
+            borderRight = spriteSize.getWidth() - borderLeft;
         }
         float vertBorderSum = borderTop + borderBottom;
         if (vertBorderSum > spriteSize.getHeight() && vertBorderSum > 0) {
             float scale = spriteSize.getHeight() / vertBorderSum;
             borderTop *= scale;
-            borderBottom *= scale;
+            borderBottom = spriteSize.getHeight() - borderTop;
         }
 
         float centerWidth = width - borderLeft - borderRight;

@@ -56,6 +56,7 @@ public class UIDrawBatchingScenario implements UIScenario {
     /** Draws the larger grid may add: cells that overlap a neighbour can sit a layer higher. */
     private static final int SLACK = 4;
     private static final int GRAPH_DRAWS = 40;
+    private static final String CONFIGURED = "configured_batching";
 
     @Override
     public void configure(ScenarioOptions options) {
@@ -90,14 +91,17 @@ public class UIDrawBatchingScenario implements UIScenario {
                     ctx.log("node graph: %.0f draws".formatted(draws));
                     ctx.check("node graph: draws", draws > 0 && draws <= GRAPH_DRAWS, "<= " + GRAPH_DRAWS, draws);
                 })
-                .step("turn batching off in the config", ctx -> LDLibClientConfig.INSTANCE.uiBatching.set(false))
+                .step("turn batching off in the config", ctx -> {
+                    ctx.put(CONFIGURED, LDLibClientConfig.INSTANCE.uiBatching.get());
+                    LDLibClientConfig.INSTANCE.uiBatching.set(false);
+                })
                 .frames(3)
                 .step("count draws", ctx -> UIRenderProfiler.start())
                 .frames(3)
                 .step("the layers are Minecraft's", ctx -> {
                     double draws = UIRenderProfiler.Result.stats(UIRenderProfiler.stop().guiDraws()).p50();
                     ctx.check("node graph, batching off: draws", draws > GRAPH_DRAWS * 4, "> " + GRAPH_DRAWS * 4, draws);
-                    LDLibClientConfig.INSTANCE.uiBatching.set(true);
+                    restoreConfig(ctx);
                 })
                 .closeScreen());
 
@@ -139,10 +143,16 @@ public class UIDrawBatchingScenario implements UIScenario {
                 })
                 .closeScreen());
         s.teardown("live clock, default sprites and config", ctx -> {
-            LDLibClientConfig.INSTANCE.uiBatching.set(true);
+            UIRenderProfiler.stop();
+            restoreConfig(ctx);
             UIFrameEquivalence.thawClock();
             useSprites(null);
         });
+    }
+
+    private static void restoreConfig(TestContext ctx) {
+        Boolean configured = ctx.get(CONFIGURED);
+        if (configured != null) LDLibClientConfig.INSTANCE.uiBatching.set(configured);
     }
 
     private static void useSprites(@Nullable GuiTextureRenderer<SpriteTexture> renderer) {
@@ -161,6 +171,12 @@ public class UIDrawBatchingScenario implements UIScenario {
                     .setBorder(5).setColor(0xC0FFFFFF).setWrapMode(SpriteTexture.WrapMode.REPEAT)));
             ui.ui.rootElement.addChild(small);
         }
+        // borders that leave nothing to tile between them
+        var allBorder = new UIElement();
+        allBorder.layout(layout -> layout.width(200).height(40));
+        allBorder.style(style -> style.backgroundTexture(SpriteTexture.of(MCSprites.MC).setSprite(0, 0, 16, 16)
+                .setBorder(13, 12, 12, 13).setWrapMode(SpriteTexture.WrapMode.REPEAT)));
+        ui.ui.rootElement.addChild(allBorder);
         return ui;
     }
 

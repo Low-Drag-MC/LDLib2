@@ -92,7 +92,6 @@ class LayerIndexTest {
                 boxes.add(box);
                 layers.add(layer);
             }
-            assertEquals(count, index.size());
         }
     }
 

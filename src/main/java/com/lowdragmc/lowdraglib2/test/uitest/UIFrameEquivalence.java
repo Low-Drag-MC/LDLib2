@@ -127,7 +127,8 @@ final class UIFrameEquivalence {
             ctx.log("%s: %d pixels differ, max channel delta %d, within x=[%d,%d] y=[%d,%d]"
                     .formatted(label, changed, maxDelta, x0, x1, y0, y1));
         }
-        ctx.check(label + ": identical pixels", maxDelta <= tolerance, 0, changed);
+        ctx.check(label + ": the same pixels", maxDelta <= tolerance, "a channel off by at most " + tolerance,
+                changed + " pixels, by up to " + maxDelta);
     }
 
     private static void write(Path path, int[] pixels, int @Nullable [] other) {

@@ -13,6 +13,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Locale;
 
 /**
  * How GUI elements are sorted into the layers Minecraft's GUI renderer draws one after another.
@@ -23,8 +24,6 @@ import java.util.List;
  */
 @ApiStatus.Internal
 public final class UIBatching {
-    public static final String PROPERTY = "ldlib2.ui.batching";
-
     public enum Mode {
         ON,
         /** Minecraft's own search for a layer. */
@@ -32,12 +31,16 @@ public final class UIBatching {
         /** Every element in a layer of its own, on top of the last: the reference the others have to look like. */
         IN_ORDER,
         /** {@link #ON}, checked against every element of the frame; mistakes are logged and counted. */
-        VERIFY
+        VERIFY;
+
+        public boolean searchesLayers() {
+            return this == ON || this == VERIFY;
+        }
     }
 
     private static final int MAX_LOGGED = 20;
     @Nullable
-    private static final Mode PROPERTY_MODE = parse(System.getProperty(PROPERTY));
+    private static final Mode PROPERTY_MODE = parse(System.getProperty("ldlib2.ui.batching"));
     @Nullable
     private static Mode override;
     private static int violations;
@@ -111,7 +114,7 @@ public final class UIBatching {
     @Nullable
     private static Mode parse(@Nullable String value) {
         if (value == null) return null;
-        return switch (value.trim().toLowerCase()) {
+        return switch (value.trim().toLowerCase(Locale.ROOT)) {
             case "off", "false" -> Mode.OFF;
             case "in_order" -> Mode.IN_ORDER;
             case "verify" -> Mode.VERIFY;

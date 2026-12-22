@@ -15,11 +15,11 @@ import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.gui.render.pip.PictureInPictureRenderer;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.state.gui.BlitRenderState;
 import net.minecraft.client.renderer.state.gui.GuiRenderState;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
-import org.joml.Matrix3x2f;
 import org.joml.Vector4f;
 
 import javax.annotation.ParametersAreNonnullByDefault;
@@ -56,7 +56,14 @@ public class VisualLayerPipRenderer extends PictureInPictureRenderer<VisualLayer
     public boolean canBeReusedFor(VisualLayerPipState state, int textureWidth, int textureHeight) {
         if (inUse) return false;
         if (state.dynamicMask()) return false;
-        return super.canBeReusedFor(state, textureWidth, textureHeight);
+        return super.canBeReusedFor(state, state.x1(), state.y1());
+    }
+
+    @Override
+    public void prepare(VisualLayerPipState state, GuiRenderState guiRenderState,
+                        FeatureRenderDispatcher featureRenderDispatcher, int guiScale) {
+        // the state is in pixels already
+        super.prepare(state, guiRenderState, featureRenderDispatcher, 1);
     }
 
     /**
@@ -144,6 +151,7 @@ public class VisualLayerPipRenderer extends PictureInPictureRenderer<VisualLayer
             }
         } finally {
             inUse = false;
+            sub.endFrame();
         }
     }
 
@@ -179,7 +187,7 @@ public class VisualLayerPipRenderer extends PictureInPictureRenderer<VisualLayer
         compositeState.addGuiElement(new BlitRenderState(
                 LDLibRenderPipelines.MASK_ALPHA_MULTIPLY,
                 TextureSetup.singleTexture(maskColorView, RenderSystem.getSamplerCache().getRepeat(FilterMode.NEAREST)),
-                new Matrix3x2f(),
+                state.pose(),
                 0, 0, state.x1(), state.y1(),
                 // GL-flipped V: off-targets store y bottom-up. Same convention as
                 // vanilla PictureInPictureRenderer.blitTexture (v0=1, v1=0).
@@ -215,7 +223,8 @@ public class VisualLayerPipRenderer extends PictureInPictureRenderer<VisualLayer
                 state.x0(), state.y0(), state.x1(), state.y1(),
                 0.0F, 1.0F, 1.0F, 0.0F,
                 tint,
-                state.scissorArea()
+                state.scissorArea(),
+                null
         ));
     }
 
