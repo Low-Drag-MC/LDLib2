@@ -54,7 +54,7 @@ public class CollapsibleNodeTitleElement extends NodeTitleElement {
                         .hoverTexture(IGuiTexture.EMPTY)
                         .markTexture(Icons.RIGHT_ARROW_NO_BAR_S_LIGHT)
                         .unmarkTexture(Icons.DOWN_ARROW_NO_BAR_S_LIGHT));
-        Style.defaultPipeline(collapseToggle.getLayout(), layout -> layout.width(8).height(8));
+        Style.defaultPipeline(collapseToggle.getLayout(), layout -> layout.aspectRatio(1));
 
         titleContainer.addChildren(titleSpacer, collapseToggle);
     }

@@ -69,7 +69,7 @@ public class NodePreviewElement extends GraphElement<NodePreviewModel> {
                         .hoverTexture(IGuiTexture.EMPTY)
                         .markTexture(Icons.DOWN_ARROW_NO_BAR_S_LIGHT)
                         .unmarkTexture(Icons.UP_ARROW_NO_BAR_S_LIGHT));
-        Style.defaultPipeline(collapseToggle.getLayout(), l -> l.width(8).height(8));
+        Style.defaultPipeline(collapseToggle.getLayout(), l -> l.aspectRatio(1));
         header.addChild(collapseToggle);
 
         contentContainer = new UIElement().addClass("__node-preview_content__");
