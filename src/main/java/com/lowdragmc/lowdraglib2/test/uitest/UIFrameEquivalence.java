@@ -16,6 +16,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Toggle;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.capture.FrameCapture;
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.FlexWrap;
@@ -68,14 +69,25 @@ final class UIFrameEquivalence {
 
     /** The world behind a translucent UI keeps moving; an opaque root keeps it out of the captures. */
     static void opaqueBackdrop(TestContext ctx) {
-        var root = ctx.requireUI().ui.rootElement;
+        opaqueBackdrop(ctx.requireUI());
+    }
+
+    static void opaqueBackdrop(ModularUI ui) {
+        var root = ui.ui.rootElement;
         if (root.getStyle().backgroundTexture() == IGuiTexture.EMPTY) {
             root.style(style -> style.backgroundTexture(new ColorRectTexture(OPAQUE)));
         }
     }
 
     static int[] grab() {
-        var image = FrameCapture.grab();
+        return pixels(FrameCapture.grab());
+    }
+
+    static int[] grab(RenderTarget target) {
+        return pixels(FrameCapture.grab(target));
+    }
+
+    private static int[] pixels(NativeImage image) {
         try {
             width = image.getWidth();
             height = image.getHeight();
@@ -85,8 +97,21 @@ final class UIFrameEquivalence {
         }
     }
 
+    static int differing(int[] expected, int[] actual) {
+        int changed = 0;
+        for (int i = 0; i < expected.length; i++) {
+            if (expected[i] != actual[i]) changed++;
+        }
+        return changed;
+    }
+
     /** Checks two frames are identical and writes both plus a diff, under {@code scenario}, when they are not. */
     static void expectSame(TestContext ctx, String scenario, String label, int[] expected, int[] actual) {
+        expectSame(ctx, scenario, label, expected, actual, 0);
+    }
+
+    /** @param tolerance how far apart a channel may be */
+    static void expectSame(TestContext ctx, String scenario, String label, int[] expected, int[] actual, int tolerance) {
         ctx.require(label + ": frames have the same size", expected.length == actual.length);
         int changed = 0, maxDelta = 0;
         int x0 = Integer.MAX_VALUE, y0 = Integer.MAX_VALUE, x1 = -1, y1 = -1;
@@ -111,7 +136,7 @@ final class UIFrameEquivalence {
             ctx.log("%s: %d pixels differ, max channel delta %d, within x=[%d,%d] y=[%d,%d]"
                     .formatted(label, changed, maxDelta, x0, x1, y0, y1));
         }
-        ctx.check(label + ": identical pixels", changed == 0, 0, changed);
+        ctx.check(label + ": identical pixels", maxDelta <= tolerance, 0, changed);
     }
 
     private static void write(Path path, int[] pixels, int @Nullable [] other) {

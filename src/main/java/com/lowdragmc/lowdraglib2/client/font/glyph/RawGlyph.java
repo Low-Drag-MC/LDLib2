@@ -20,25 +20,33 @@ import org.jetbrains.annotations.Nullable;
  * @param advance      pen advance in design space
  * @param boldOffset   how far the glyph is redrawn to fake bold
  * @param shadowOffset how far the drop shadow is offset
+ * @param inkInset     how far inside the quad the outline starts, on every side, in design space: the empty border a
+ *                     distance field needs around it
  */
 public record RawGlyph(@Nullable byte[] data, int width, int height,
                        float left, float top, float right, float bottom,
-                       float advance, float boldOffset, float shadowOffset) {
+                       float advance, float boldOffset, float shadowOffset, float inkInset) {
 
     public static RawGlyph of(byte[] data, int width, int height,
                               float left, float top, float right, float bottom, float advance) {
-        return new RawGlyph(data, width, height, left, top, right, bottom, advance, 1f, 1f);
+        return new RawGlyph(data, width, height, left, top, right, bottom, advance, 1f, 1f, 0f);
     }
 
     /**
      * A glyph with no bitmap, only an advance (used by space providers and by whitespace characters).
      */
     public static RawGlyph space(float advance) {
-        return new RawGlyph(null, 0, 0, 0f, 0f, 0f, 0f, advance, 1f, 1f);
+        return new RawGlyph(null, 0, 0, 0f, 0f, 0f, 0f, advance, 1f, 1f, 0f);
     }
 
     public RawGlyph withOffsets(float boldOffset, float shadowOffset) {
-        return new RawGlyph(data, width, height, left, top, right, bottom, advance, boldOffset, shadowOffset);
+        return new RawGlyph(data, width, height, left, top, right, bottom, advance, boldOffset, shadowOffset,
+                inkInset);
+    }
+
+    public RawGlyph withInkInset(float inkInset) {
+        return new RawGlyph(data, width, height, left, top, right, bottom, advance, boldOffset, shadowOffset,
+                inkInset);
     }
 
     public boolean hasBitmap() {

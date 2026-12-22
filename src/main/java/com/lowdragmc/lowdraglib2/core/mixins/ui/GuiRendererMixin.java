@@ -323,5 +323,6 @@ public abstract class GuiRendererMixin implements IGuiRendererExt {
     @Inject(method = "render", at = @At("HEAD"))
     private void ldlib2$captureFogBuffer(GpuBufferSlice fogBuffer, CallbackInfo ci) {
         IGuiRendererExt.ldlib2$setLastFogBuffer(fogBuffer);
+        if (ldlib2$isGameGuiPass()) UIRenderProfiler.beginGuiDraw();
     }
 }

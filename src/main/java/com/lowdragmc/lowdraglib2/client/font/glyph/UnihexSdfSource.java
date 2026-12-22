@@ -156,7 +156,8 @@ public class UnihexSdfSource implements GlyphSource {
         var top = -designPadding;
         return RawGlyph.of(sdf, width * UPSCALE + padding * 2, GLYPH_HEIGHT * UPSCALE + padding * 2,
                         left, top, width / OVERSAMPLE + designPadding, GLYPH_HEIGHT / OVERSAMPLE + designPadding, advance)
-                .withOffsets(0.5f, 0.5f);
+                .withOffsets(0.5f, 0.5f)
+                .withInkInset(designPadding);
     }
 
     /**

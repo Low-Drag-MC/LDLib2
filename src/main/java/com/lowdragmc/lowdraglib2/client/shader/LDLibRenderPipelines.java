@@ -48,7 +48,7 @@ public class LDLibRenderPipelines {
             .withFragmentShader(LDLib2.id("core/graph_wire"))
             .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
             .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, true))
-            .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.TRIANGLE_STRIP)
+            .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.QUADS)
             .withLocation(LDLib2.id("pipeline/graph_wire"))
             .build();
 
@@ -87,6 +87,16 @@ public class LDLibRenderPipelines {
             .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false))
             .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.QUADS)
             .withLocation(LDLib2.id("pipeline/mask_alpha_multiply"))
+            .build();
+
+    /**
+     * Lines as a quad to a segment. Any number of them share a draw, where {@link #STRIP_LINES} takes one each.
+     */
+    public static final RenderPipeline QUAD_LINES = RenderPipeline.builder(GUI_SNIPPET)
+            .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS)
+            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+            .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, true))
+            .withLocation(LDLib2.id("pipeline/quad_lines"))
             .build();
 
     public static final RenderPipeline STRIP_LINES = RenderPipeline.builder(GUI_SNIPPET)
@@ -220,6 +230,7 @@ public class LDLibRenderPipelines {
         event.registerPipeline(ROUNDED_RECT);
         event.registerPipeline(HSB);
         event.registerPipeline(MASK_ALPHA_MULTIPLY);
+        event.registerPipeline(QUAD_LINES);
         event.registerPipeline(STRIP_LINES);
         event.registerPipeline(SDF_TEXT_GUI);
         event.registerPipeline(SDF_TEXT);

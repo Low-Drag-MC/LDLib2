@@ -53,4 +53,14 @@ public enum MainWindowSurface implements UISurface {
     public int guiScaledHeight() {
         return Minecraft.getInstance().getWindow().getGuiScaledHeight();
     }
+
+    @Override
+    public double pixelsPerUnitX() {
+        return guiScale();
+    }
+
+    @Override
+    public double pixelsPerUnitY() {
+        return guiScale();
+    }
 }

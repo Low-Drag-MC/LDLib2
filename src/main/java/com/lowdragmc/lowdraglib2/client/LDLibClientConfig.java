@@ -9,7 +9,7 @@ import org.apache.commons.lang3.tuple.Pair;
 import java.util.Locale;
 
 /**
- * Client only settings for LDLib2, everything currently under the {@code font} section.
+ * Client only settings for LDLib2: text under {@code font}, how the GUI is drawn under {@code rendering}.
  * <p>
  * This is the only place these are configured. Changes reach
  * {@link com.lowdragmc.lowdraglib2.client.font.LDFontManager} through {@code ModConfigEvent}, so editing the
@@ -75,6 +75,7 @@ public class LDLibClientConfig {
     public final ModConfigSpec.EnumValue<FontRenderMode> fontRenderMode;
     public final ModConfigSpec.IntValue fontRasterMaxSize;
     public final ModConfigSpec.IntValue fontRasterEvictSeconds;
+    public final ModConfigSpec.BooleanValue uiBatching;
 
     private LDLibClientConfig(ModConfigSpec.Builder builder) {
         builder.translation(LANG + "font").push("font");
@@ -119,6 +120,15 @@ public class LDLibClientConfig {
                         "again every frame. Turn off if text ever renders with stale styling.")
                 .translation(LANG + "font.textLayoutCache")
                 .define("textLayoutCache", true);
+        builder.pop();
+
+        builder.translation(LANG + "rendering").push("rendering");
+        uiBatching = builder
+                .comment("Pick the layers GUI elements are drawn in by where they really are and how they are drawn, so",
+                        "that a frame takes as few draw calls as possible. Applies to everything drawn as GUI. Turn off",
+                        "to leave the layers to Minecraft.")
+                .translation(LANG + "rendering.uiBatching")
+                .define("uiBatching", true);
         builder.pop();
     }
 
@@ -173,5 +183,12 @@ public class LDLibClientConfig {
 
     public static int rasterEvictSeconds() {
         return SPEC.isLoaded() ? INSTANCE.fontRasterEvictSeconds.get() : 30;
+    }
+
+    /**
+     * @return true when LDLib picks the layers of GUI elements, see {@code rendering.uiBatching}
+     */
+    public static boolean uiBatching() {
+        return SPEC.isLoaded() ? INSTANCE.uiBatching.get() : true;
     }
 }

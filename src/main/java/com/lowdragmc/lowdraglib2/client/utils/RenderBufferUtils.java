@@ -466,6 +466,77 @@ public class RenderBufferUtils {
         }
     }
 
+    /**
+     * {@link #drawColorLines} for a pipeline that takes quads: the same triangles in the same order, one quad to a
+     * segment.
+     */
+    public static void drawColorLineQuads(Matrix3x2fc pose, VertexConsumer builder, List<Vector2f> points,
+                                          int colorStart, int colorEnd, float halfWidth) {
+        lineQuads(pose, builder, points, colorStart, colorEnd, halfWidth, false);
+    }
+
+    /**
+     * {@link #drawColorTexLines} for a pipeline that takes quads: the same triangles in the same order, with segments
+     * that meet sharing their corners.
+     */
+    public static void drawColorTexLineQuads(Matrix3x2fc pose, VertexConsumer builder, List<Vector2f> points,
+                                             int colorStart, int colorEnd, float halfWidth) {
+        lineQuads(pose, builder, points, colorStart, colorEnd, halfWidth, true);
+    }
+
+    private static void lineQuads(Matrix3x2fc pose, VertexConsumer builder, List<Vector2f> points,
+                                  int colorStart, int colorEnd, float halfWidth, boolean textured) {
+        int segments = points.size() - 1;
+        // the segment waiting for the direction of the next one, which a textured line's shared corners take
+        Vector2f from = null, to = null;
+        float fromX = 0, fromY = 0, u0 = 0, u1 = 0;
+        for (int i = 1; i <= segments; i++) {
+            Vector2f a = points.get(i - 1), b = points.get(i);
+            float dx = b.x - a.x, dy = b.y - a.y, length2 = dx * dx + dy * dy;
+            if (length2 < 1.0e-12f) continue;
+            float scale = (float) (1.0 / Math.sqrt(length2)) * halfWidth;
+            float acrossX = -dy * scale, acrossY = dx * scale;
+            float start = (i - 1f) / segments;
+            if (from != null) {
+                lineQuad(pose, builder, from, fromX, fromY, u0, textured ? a : to,
+                        textured ? acrossX : fromX, textured ? acrossY : fromY, textured ? start : u1,
+                        colorStart, colorEnd, textured);
+            }
+            from = a;
+            to = b;
+            fromX = acrossX;
+            fromY = acrossY;
+            u0 = start;
+            u1 = i / (float) segments;
+        }
+        if (from != null) {
+            lineQuad(pose, builder, from, fromX, fromY, u0, to, fromX, fromY, textured ? 1 : u1,
+                    colorStart, colorEnd, textured);
+        }
+    }
+
+    private static void lineQuad(Matrix3x2fc pose, VertexConsumer builder, Vector2f a, float ax, float ay, float ua,
+                                 Vector2f b, float bx, float by, float ub, int colorStart, int colorEnd,
+                                 boolean textured) {
+        lineVertex(pose, builder, a.x - ax, a.y - ay, ua, 1, colorStart, colorEnd, textured);
+        lineVertex(pose, builder, a.x + ax, a.y + ay, ua, 0, colorStart, colorEnd, textured);
+        lineVertex(pose, builder, b.x + bx, b.y + by, ub, 0, colorStart, colorEnd, textured);
+        lineVertex(pose, builder, b.x - bx, b.y - by, ub, 1, colorStart, colorEnd, textured);
+    }
+
+    private static void lineVertex(Matrix3x2fc pose, VertexConsumer builder, float x, float y, float u, float v,
+                                   int colorStart, int colorEnd, boolean textured) {
+        builder.addVertexWith2DPose(pose, x, y);
+        if (textured) builder.setUv(u, v);
+        builder.setColor(channel(colorStart, colorEnd, 16, u), channel(colorStart, colorEnd, 8, u),
+                channel(colorStart, colorEnd, 0, u), channel(colorStart, colorEnd, 24, u));
+    }
+
+    private static float channel(int start, int end, int shift, float t) {
+        int from = start >>> shift & 0xFF, to = end >>> shift & 0xFF;
+        return (from + (to - from) * t) / 255f;
+    }
+
     public static void drawCircleLine(@Nonnull PoseStack poseStack, VertexConsumer buffer,
                                       Vector3f position,
                                       Vector3f normal, int segments,
