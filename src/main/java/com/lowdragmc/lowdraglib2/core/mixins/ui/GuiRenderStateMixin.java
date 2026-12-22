@@ -49,6 +49,9 @@ public abstract class GuiRenderStateMixin implements IGuiRenderStateExt {
     private UIBatching.@Nullable Mode ldlib2$batching;
     @Unique
     private @Nullable FrameLayers ldlib2$frameLayers;
+    /// Whether the renderer is filling the layers in, with nothing left to be placed.
+    @Unique
+    private boolean ldlib2$placed;
     /// The layers of the stratum elements are being added to, from the bottom.
     @Unique
     private final List<GuiRenderState.Node> ldlib2$layers = new ArrayList<>();
@@ -101,7 +104,7 @@ public abstract class GuiRenderStateMixin implements IGuiRenderStateExt {
     @Unique
     private FrameLayers ldlib2$layersOfTopStratum() {
         var frame = ldlib2$frameLayers;
-        if (frame == null) frame = ldlib2$frameLayers = new FrameLayers();
+        if (frame == null) frame = ldlib2$frameLayers = FrameLayers.acquire();
         var stratum = strata.getLast();
         if (ldlib2$layers.isEmpty() || ldlib2$layers.getFirst() != stratum) {
             var surface = UISurface.current();
@@ -122,33 +125,57 @@ public abstract class GuiRenderStateMixin implements IGuiRenderStateExt {
         return ldlib2$layers.get(layer);
     }
 
-    /// A blit put on the layer of the element before it covers what later ones have to go above, too.
+    @Inject(method = {"forEachItem", "forEachText", "forEachPictureInPicture"}, at = @At("HEAD"))
+    private void ldlib2$endPlacing(Consumer<?> consumer, CallbackInfo ci) {
+        ldlib2$placed = true;
+    }
+
     @Inject(method = "addBlitToCurrentLayer", at = @At("TAIL"))
-    private void ldlib2$indexBlit(BlitRenderState blit, CallbackInfo ci) {
-        var bounds = blit.bounds();
-        if (bounds == null || ldlib2$frameLayers == null) return;
-        int layer = ldlib2$layers.indexOf(current);
-        if (layer >= 0) ldlib2$frameLayers.add(blit, bounds, layer);
+    private void ldlib2$coverBlit(BlitRenderState blit, CallbackInfo ci) {
+        ldlib2$coverOnCurrentLayer(blit.bounds());
+    }
+
+    @Inject(method = "addGlyphToCurrentLayer", at = @At("TAIL"))
+    private void ldlib2$coverGlyph(GuiElementRenderState glyph, CallbackInfo ci) {
+        ldlib2$coverOnCurrentLayer(glyph.bounds());
+    }
+
+    /// What is put on the current layer by hand is placed over nothing, but later elements still have to go above it.
+    /// Without bounds it goes with the element before it.
+    @Unique
+    private void ldlib2$coverOnCurrentLayer(@Nullable ScreenRectangle bounds) {
+        if (ldlib2$placed) return;
+        if (bounds == null) bounds = lastElementBounds;
+        if (ldlib2$batching == null) ldlib2$batching = UIBatching.mode();
+        if (bounds == null || !ldlib2$batching.searchesLayers()) return;
+        var frame = ldlib2$layersOfTopStratum();
+        while (!ldlib2$layers.contains(current)) {
+            var above = ldlib2$layers.getLast().up;
+            if (above == null) return;
+            ldlib2$layers.add(above);
+        }
+        frame.cover(bounds, ldlib2$layers.indexOf(current));
     }
 
     /// Vanilla compares elements with each other; numbered by how they are drawn they only have to be dealt out, and
     /// the end of one layer can be made to run on into the next.
     @Inject(method = "sortElements", at = @At("HEAD"), cancellable = true)
     private void ldlib2$sortLayers(Comparator<GuiElementRenderState> order, CallbackInfo ci) {
-        if (ldlib2$batching != UIBatching.Mode.ON && ldlib2$batching != UIBatching.Mode.VERIFY
-                || ldlib2$frameLayers == null || SharedConstants.DEBUG_SHUFFLE_UI_RENDERING_ORDER) {
-            return;
-        }
+        if (ldlib2$frameLayers == null || SharedConstants.DEBUG_SHUFFLE_UI_RENDERING_ORDER) return;
         traverse(ldlib2$frameLayers::collect, GuiRenderState.TraverseRange.ALL);
         ldlib2$frameLayers.sort(order);
         ci.cancel();
     }
 
     @Inject(method = "reset", at = @At("TAIL"))
-    private void ldlib2$resetFrameCapture(CallbackInfo ci) {
+    private void ldlib2$resetFrame(CallbackInfo ci) {
         ldlib2$frameCaptureStratum = Integer.MAX_VALUE;
         ldlib2$batching = null;
         ldlib2$layers.clear();
-        if (ldlib2$frameLayers != null) ldlib2$frameLayers.reset();
+        ldlib2$placed = false;
+        if (ldlib2$frameLayers != null) {
+            ldlib2$frameLayers.release();
+            ldlib2$frameLayers = null;
+        }
     }
 }

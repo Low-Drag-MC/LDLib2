@@ -1,6 +1,7 @@
 package com.lowdragmc.lowdraglib2.gui.ui.rendering.batch;
 
 import net.minecraft.client.gui.navigation.ScreenRectangle;
+import org.joml.Matrix3x2f;
 import org.junit.jupiter.api.Test;
 
 import java.util.Random;
@@ -14,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Edges are in pixels here; {@code scale} pixels make a gui unit, which is what bounds and clips are in. */
 class ElementAreaTest {
     private static ElementArea area(double x0, double x1, double scale, ScreenRectangle scissor) {
-        return ElementArea.of(x0, 0.25, x1, 7.75, scale, scale, scissor, true);
+        return ElementArea.of(x0, 0.25, x1, 7.75, scale, scale, scissor, UIBatching.Mode.ON);
     }
 
     @Test
@@ -28,9 +29,25 @@ class ElementAreaTest {
     }
 
     @Test
-    void aClipIsKeptWhenItShouldBe() {
+    void clipsAreKeptWithoutBatching() {
         var clip = new ScreenRectangle(10, 0, 20, 10);
-        assertSame(clip, ElementArea.of(50, 1, 60, 2, 4, 4, clip, false).scissor());
+        assertSame(clip, ElementArea.of(50, 1, 60, 2, 4, 4, clip, UIBatching.Mode.OFF).scissor());
+        assertSame(clip, ElementArea.of(50, 1, 60, 2, 4, 4, clip, UIBatching.Mode.IN_ORDER).scissor());
+    }
+
+    @Test
+    void theReferenceLeavesItToTheScissorWhetherAnythingIsLeft() {
+        var clip = new ScreenRectangle(10, 0, 20, 10);
+        assertNotNull(ElementArea.of(0, 1, 8, 2, 4, 4, clip, UIBatching.Mode.IN_ORDER).bounds());
+        assertNull(ElementArea.of(0, 1, 8, 2, 4, 4, new ScreenRectangle(1, 1, 0, 5), UIBatching.Mode.IN_ORDER).bounds());
+    }
+
+    @Test
+    void onlyUnevenScalesStretch() {
+        assertEquals(1, ElementArea.stretch(new Matrix3x2f().rotate(0.7f).scale(3, 3)), 1e-3f);
+        assertEquals(1, ElementArea.stretch(new Matrix3x2f().scale(-2, 2)), 1e-3f);
+        assertEquals(4, ElementArea.stretch(new Matrix3x2f().rotate(1.1f).scale(0.5f, 2)), 1e-3f);
+        assertEquals(1, ElementArea.stretch(new Matrix3x2f().scale(0, 2)));
     }
 
     @Test

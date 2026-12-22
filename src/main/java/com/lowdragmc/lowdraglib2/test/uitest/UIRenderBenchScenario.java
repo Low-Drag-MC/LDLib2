@@ -30,6 +30,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.TreeList;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.codeeditor.CodeEditor;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.codeeditor.language.Languages;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.UIRenderProfiler;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.UIBatching;
 import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.MCSprites;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
@@ -37,7 +38,6 @@ import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphView;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
-import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.UIBatching;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.test.TestEditor;
@@ -216,6 +216,7 @@ public class UIRenderBenchScenario implements UIScenario {
                 })
                 .step("write results", this::writeResults)
                 .teardown("restore the frame rate", ctx -> {
+                    UIRenderProfiler.stop();
                     restorePipeline();
                     var options = ctx.mc().options;
                     options.enableVsync().set(previousVsync[0]);
