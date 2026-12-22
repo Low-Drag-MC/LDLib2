@@ -762,5 +762,9 @@
   "ldlib2.configuration.font.fontRenderMode.vanilla": "Vanilla",
   "ldlib2.configuration.font.fontRenderMode.sdf": "Distance Field",
   "ldlib2.configuration.font.fontRenderMode.raster": "Rasterized",
-  "ldlib2.configuration.font.fontRenderMode.auto": "Automatic"
+  "ldlib2.configuration.font.fontRenderMode.auto": "Automatic",
+  "ldlib2.configuration.rendering": "UI Rendering",
+  "ldlib2.configuration.rendering.tooltip": "How interfaces are drawn. Affects vanilla screens and other mods as well.",
+  "ldlib2.configuration.rendering.uiBatching": "Batch UI Draws",
+  "ldlib2.configuration.rendering.uiBatching.tooltip": "Draw the parts of an interface that are drawn the same way and do not cover each other in as few draw calls as possible. Looks the same either way; turn off only to rule it out when something renders wrong."
 }

@@ -12,7 +12,7 @@ import java.util.Arrays;
  *
  * <p>A "UI frame" is the outermost {@code ModularUI} draw pass of a rendered frame, after style and layout; its CPU
  * time is what is measured. Minecraft's GUI renderer turns the render state into GPU draws later, for the whole GUI at
- * once, so their number is counted per rendered frame rather than per UI.
+ * once, so its own CPU time and the number of draws are collected per rendered frame rather than per UI.
  */
 @ApiStatus.Internal
 public final class UIRenderProfiler {
@@ -20,9 +20,11 @@ public final class UIRenderProfiler {
     private static int depth;
     private static long frameStart;
     private static long lastFrameStart;
+    private static long guiStart;
 
     private static final LongArrayList cpuNanos = new LongArrayList();
     private static final LongArrayList framePeriods = new LongArrayList();
+    private static final LongArrayList guiNanos = new LongArrayList();
     private static final LongArrayList guiDraws = new LongArrayList();
 
     private UIRenderProfiler() {
@@ -38,7 +40,8 @@ public final class UIRenderProfiler {
     public static Result stop() {
         RenderSystem.assertOnRenderThread();
         enabled = false;
-        var result = new Result(cpuNanos.toLongArray(), framePeriods.toLongArray(), guiDraws.toLongArray());
+        var result = new Result(cpuNanos.toLongArray(), framePeriods.toLongArray(), guiNanos.toLongArray(),
+                guiDraws.toLongArray());
         reset();
         return result;
     }
@@ -48,7 +51,9 @@ public final class UIRenderProfiler {
         lastFrameStart = 0;
         cpuNanos.clear();
         framePeriods.clear();
+        guiNanos.clear();
         guiDraws.clear();
+        guiStart = 0;
     }
 
     public static void beginUIFrame() {
@@ -65,15 +70,23 @@ public final class UIRenderProfiler {
         cpuNanos.add(System.nanoTime() - frameStart);
     }
 
+    /** The GUI renderer starts turning the game's GUI into draws. */
+    public static void beginGuiDraw() {
+        if (enabled) guiStart = System.nanoTime();
+    }
+
     /** The GUI renderer drew the game's GUI for this frame, in {@code draws} GPU draws. */
     public static void guiDrawn(int draws) {
-        if (enabled) guiDraws.add(draws);
+        if (!enabled || guiStart == 0) return;
+        guiNanos.add(System.nanoTime() - guiStart);
+        guiDraws.add(draws);
     }
 
     /**
-     * Everything one collection produced: one entry per UI frame, and in {@code guiDraws} one per rendered frame.
+     * Everything one collection produced: one entry per UI frame, and in {@code guiNanos} and {@code guiDraws}
+     * one per rendered frame.
      */
-    public record Result(long[] cpuNanos, long[] framePeriods, long[] guiDraws) {
+    public record Result(long[] cpuNanos, long[] framePeriods, long[] guiNanos, long[] guiDraws) {
 
         public int frames() {
             return cpuNanos.length;

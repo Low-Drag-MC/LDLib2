@@ -1,5 +1,6 @@
 package com.lowdragmc.lowdraglib2.gui.texture.renderstate;
 
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.ElementArea;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
@@ -35,8 +36,9 @@ public record FloatColoredTriangleRenderState(
         int color2,
         @Nullable ScreenRectangle scissorArea
     ) {
-        this(pipeline, textureSetup, pose, position0, position1, position2, color0, color1, color2, scissorArea,
-                getBounds(position0, position1, position2, pose, scissorArea));
+        var area = area(position0, position1, position2, pose, scissorArea);
+        this(pipeline, textureSetup, pose, position0, position1, position2, color0, color1, color2, area.scissor(),
+                area.bounds());
     }
 
     @Override
@@ -51,10 +53,15 @@ public record FloatColoredTriangleRenderState(
                                                       Vector2f position2,
                                                       Matrix3x2fc pose,
                                                       @Nullable ScreenRectangle scissorArea) {
+        return area(position0, position1, position2, pose, scissorArea).bounds();
+    }
+
+    private static ElementArea area(Vector2f position0, Vector2f position1, Vector2f position2, Matrix3x2fc pose,
+                                    @Nullable ScreenRectangle scissorArea) {
         float minX = Math.min(position0.x, Math.min(position1.x, position2.x));
         float minY = Math.min(position0.y, Math.min(position1.y, position2.y));
         float maxX = Math.max(position0.x, Math.max(position1.x, position2.x));
         float maxY = Math.max(position0.y, Math.max(position1.y, position2.y));
-        return FloatBlitRenderState.getBounds(minX, minY, maxX, maxY, pose, scissorArea);
+        return ElementArea.of(minX, minY, maxX, maxY, pose, scissorArea);
     }
 }

@@ -300,4 +300,9 @@ public abstract class GuiRendererMixin implements IGuiRendererExt {
         return renderState == Minecraft.getInstance().gameRenderer.gameRenderState().guiRenderState
                 && IGuiRendererExt.ldlib2$peekTargetOverride() == null;
     }
+
+    @Inject(method = "render", at = @At("HEAD"))
+    private void ldlib2$timeRender(CallbackInfo ci) {
+        if (ldlib2$isGameGuiPass()) UIRenderProfiler.beginGuiDraw();
+    }
 }

@@ -2,6 +2,7 @@ package com.lowdragmc.lowdraglib2.gui.texture.renderstate;
 
 import com.lowdragmc.lowdraglib2.client.shader.LDLibShaders;
 import com.lowdragmc.lowdraglib2.core.mixins.accessor.BufferBuilderAccessor;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.ElementArea;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
@@ -34,9 +35,9 @@ public record FloatHSBRectRenderState(
         float[] hsb00, float[] hsb01, float[] hsb11, float[] hsb10,
         @Nullable ScreenRectangle scissorArea
     ) {
+        var area = ElementArea.of(x0, y0, x1, y1, pose, scissorArea);
         this(pipeline, textureSetup, pose, x0, y0, x1, y1,
-                hsb00, hsb01, hsb11, hsb10,
-                scissorArea, FloatBlitRenderState.getBounds(x0, y0, x1, y1, pose, scissorArea));
+                hsb00, hsb01, hsb11, hsb10, area.scissor(), area.bounds());
     }
 
     @Override
