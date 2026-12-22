@@ -31,7 +31,7 @@ public record FloatRoundedRectRenderState(
     private static final float AA_MARGIN = 1f;
     /**
      * How many pixels past the outline the edge is still visible: {@code rounded_rect.fsh} fades it over 0.75 times the
-     * change of the distance from pixel to pixel, which along both axes adds up to √2 around a sharp corner.
+     * change of the distance from pixel to pixel, which along both axes adds up to sqrt(2) around a sharp corner.
      */
     private static final float FADE = 1.07f;
     private static final float FIXED_POINT = 8;

@@ -54,8 +54,7 @@ public class CollapsibleNodeTitleElement extends NodeTitleElement {
                         .hoverTexture(IGuiTexture.EMPTY)
                         .markTexture(Icons.RIGHT_ARROW_NO_BAR_S_LIGHT)
                         .unmarkTexture(Icons.DOWN_ARROW_NO_BAR_S_LIGHT));
-        // square whatever height a theme gives toggles: a narrower one is cut off by the title's clip
-        Style.defaultPipeline(collapseToggle.getLayout(), layout -> layout.height(8).aspectRatio(1));
+        Style.defaultPipeline(collapseToggle.getLayout(), layout -> layout.aspectRatio(1));
 
         titleContainer.addChildren(titleSpacer, collapseToggle);
     }

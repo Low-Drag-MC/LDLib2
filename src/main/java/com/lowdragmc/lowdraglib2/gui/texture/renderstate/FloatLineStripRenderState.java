@@ -53,8 +53,8 @@ public record FloatLineStripRenderState(
                 colorEnd,
                 halfWidth,
                 textured,
-                area == null ? scissorArea : area.scissor(),
-                area == null ? null : area.bounds()
+                area.scissor(),
+                area.bounds()
         );
     }
 
@@ -85,15 +85,13 @@ public record FloatLineStripRenderState(
         return List.copyOf(copied);
     }
 
-    private static @Nullable ElementArea area(
+    private static ElementArea area(
             List<Vector2f> points,
             float halfWidth,
             Matrix3x2fc pose,
             @Nullable ScreenRectangle scissorArea
     ) {
-        if (points.size() < 2) {
-            return null;
-        }
+        if (points.size() < 2) return ElementArea.NOTHING;
         float minX = Float.POSITIVE_INFINITY;
         float minY = Float.POSITIVE_INFINITY;
         float maxX = Float.NEGATIVE_INFINITY;

@@ -35,12 +35,13 @@ final class UIBatchingComparison {
     }
 
     static void restore() {
+        UIRenderProfiler.stop();
         UIBatching.setOverride(null);
         thawClock();
     }
 
     static void scene(ScenarioBuilder s, String name, Function<TestContext, ModularUI> factory,
-                              Consumer<TestContext> setup) {
+                      Consumer<TestContext> setup) {
         s.group(name, g -> {
             g.openModularUI(name, factory)
                     .awaitScreen(ModularUIScreen.class)
