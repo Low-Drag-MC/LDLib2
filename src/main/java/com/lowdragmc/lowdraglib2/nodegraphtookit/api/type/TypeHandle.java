@@ -2,7 +2,9 @@ package com.lowdragmc.lowdraglib2.nodegraphtookit.api.type;
 
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.utils.TypeUtils;
+import com.mojang.serialization.Codec;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Type;
 import java.util.Objects;
@@ -94,6 +96,17 @@ public final class TypeHandle implements Comparable<TypeHandle> {
             defaultValueCache = TypeHandleHelpers.resolveDefaultValue(this).get();
         }
         return defaultValueCache;
+    }
+
+    /**
+     * The codec every constant of this type persists with, or {@code null} to go through the
+     * resolved class's accessor.
+     *
+     * @see TypeHandleHelpers#setCustomCodec(TypeHandle, Codec)
+     */
+    @Nullable
+    public Codec<?> getCustomCodec() {
+        return TypeHandleHelpers.resolveCodec(this);
     }
 
     public int getTypeColor() {

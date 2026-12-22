@@ -44,6 +44,7 @@ import net.neoforged.neoforge.common.util.ValueIOSerializable;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import org.jetbrains.annotations.NotNull;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
@@ -167,6 +168,9 @@ public final class SyncChangeDetectionGameTest {
         @Persisted
         @DescSynced
         public Vector3f vector = new Vector3f(1, 2, 3);
+        @Persisted
+        @DescSynced
+        public Vector3d vectorD = new Vector3d(29_999_999.5, 64.25, -16_777_217.5);
         @Persisted
         @DescSynced
         public int[] ints = new int[3];
@@ -312,6 +316,7 @@ public final class SyncChangeDetectionGameTest {
             Case.synced("FluidStack grown in place", "fluid", p -> p.fluid.grow(10)),
             Case.synced("mutable BlockPos moved in place", "pos", p -> ((BlockPos.MutableBlockPos) p.pos).move(Direction.UP)),
             Case.synced("Vector3f changed in place", "vector", p -> p.vector.x = 5),
+            Case.synced("Vector3d changed in place by less than a float can tell", "vectorD", p -> p.vectorD.x += 0.25),
             Case.synced("int[] element assigned", "ints", p -> p.ints[1] = 7),
             Case.synced("int[] replaced", "ints", p -> p.ints = new int[]{0, 7, 0}),
             Case.synced("ItemStack[] element assigned", "stacks", p -> p.stacks[1] = new ItemStack(Items.STICK)),
@@ -358,6 +363,7 @@ public final class SyncChangeDetectionGameTest {
             Case.unchanged("ItemStack replaced by an equal copy", "stack", p -> p.stack = p.stack.copy()),
             Case.unchanged("BlockPos replaced by an equal copy", "pos", p -> p.pos = p.pos.immutable()),
             Case.unchanged("Vector3f replaced by an equal copy", "vector", p -> p.vector = new Vector3f(p.vector)),
+            Case.unchanged("Vector3d replaced by an equal copy", "vectorD", p -> p.vectorD = new Vector3d(p.vectorD)),
             Case.unchanged("List<String> element set to an equal copy", "strings", p -> p.strings.set(0, new String(p.strings.get(0)))),
             Case.unchanged("List<Direction> element set to the same value", "directions", p -> p.directions.set(0, Direction.UP)),
             Case.unchanged("container slot set to an equal stack", "items", p -> p.items.setStackInSlot(0, p.items.getStackInSlot(0).copy())),
