@@ -128,7 +128,8 @@ public class BitmapSdfSource implements GlyphSource {
         // the padding widens the quad in design space by the same amount on each side
         var designPadding = PADDING * scale;
         return RawGlyph.of(sdf, cellWidth * UPSCALE + padding * 2, cellHeight * UPSCALE + padding * 2,
-                -designPadding, top - designPadding, right + designPadding, bottom + designPadding, advance);
+                -designPadding, top - designPadding, right + designPadding, bottom + designPadding, advance)
+                .withInkInset(designPadding);
     }
 
     /**

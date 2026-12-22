@@ -12,4 +12,12 @@ import net.minecraft.client.gui.font.TextRenderable;
  */
 public interface LDTextRenderable extends TextRenderable {
     GpuSampler sampler();
+
+    /**
+     * How far inside its quad the glyph's outline starts, on every side: the empty border a distance field is baked
+     * with, in the units of {@link #left()}.
+     */
+    default float inkInset() {
+        return 0;
+    }
 }

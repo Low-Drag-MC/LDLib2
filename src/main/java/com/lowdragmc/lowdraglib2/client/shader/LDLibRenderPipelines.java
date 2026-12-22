@@ -70,7 +70,7 @@ public class LDLibRenderPipelines {
             .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
             .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, true))
             .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
-            .withPrimitiveTopology(PrimitiveTopology.TRIANGLE_STRIP)
+            .withPrimitiveTopology(PrimitiveTopology.QUADS)
             .withLocation(LDLib2.id("pipeline/graph_wire"))
             .build());
 
@@ -115,6 +115,16 @@ public class LDLibRenderPipelines {
             .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
             .withPrimitiveTopology(PrimitiveTopology.QUADS)
             .withLocation(LDLib2.id("pipeline/mask_alpha_multiply"))
+            .build());
+
+    /**
+     * Lines as a quad to a segment. Any number of them share a draw, where {@link #STRIP_LINES} takes one each.
+     */
+    public static final RenderPipeline QUAD_LINES = register(RenderPipeline.builder(GUI_SNIPPET)
+            .withPrimitiveTopology(PrimitiveTopology.QUADS)
+            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+            .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, true))
+            .withLocation(LDLib2.id("pipeline/quad_lines"))
             .build());
 
     public static final RenderPipeline STRIP_LINES = register(RenderPipeline.builder(GUI_SNIPPET)
