@@ -4,6 +4,7 @@ import com.lowdragmc.lowdraglib2.client.shader.LDLibRenderPipelines;
 import com.lowdragmc.lowdraglib2.gui.texture.rendering.GuiTextureClientRenderers;
 import com.lowdragmc.lowdraglib2.gui.texture.rendering.GuiTextureRendererRegistry;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
+import com.lowdragmc.lowdraglib2.gui.texture.SpriteTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.data.Transform2D;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.ColorSelector.ColorSelectorClientTextures;
@@ -14,6 +15,7 @@ import com.lowdragmc.lowdraglib2.gui.texture.renderstate.FloatBlitRenderState;
 import com.lowdragmc.lowdraglib2.gui.texture.renderstate.FloatColoredRectangleRenderState;
 import com.lowdragmc.lowdraglib2.gui.texture.renderstate.FloatColoredTriangleRenderState;
 import com.lowdragmc.lowdraglib2.gui.texture.renderstate.FloatRoundedRectRenderState;
+import com.lowdragmc.lowdraglib2.gui.texture.renderstate.FloatSpriteRenderState;
 import com.lowdragmc.lowdraglib2.gui.texture.renderstate.FloatTiledBlitRenderState;
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
@@ -421,6 +423,28 @@ public class GUIContext implements IGUIContext {
                 u0, u1,
                 v0, v1,
                 color
+        );
+    }
+
+    /** Draws a nine-slice sprite of any texture as one element; see {@link FloatSpriteRenderState}. */
+    public void blitSprite(
+            RenderPipeline renderPipeline, Identifier location,
+            float x, float y, float width, float height,
+            float borderLeft, float borderTop, float borderRight, float borderBottom,
+            float u0, float v0, float u1, float v1,
+            float centerU0, float centerV0, float centerU1, float centerV1,
+            SpriteTexture.WrapMode wrapMode, float tileWidth, float tileHeight, int color
+    ) {
+        var texture = mc.getTextureManager().getTexture(location);
+        addGuiElement(
+                new FloatSpriteRenderState(
+                        renderPipeline,
+                        TextureSetup.singleTexture(texture.getTextureView(), texture.getSampler()),
+                        pose.copyPose(),
+                        x, y, width, height, borderLeft, borderTop, borderRight, borderBottom,
+                        u0, v0, u1, v1, centerU0, centerV0, centerU1, centerV1, wrapMode, tileWidth, tileHeight,
+                        ColorUtils.mulColor(color, elementColor), graphics.peekScissorStack()
+                )
         );
     }
 

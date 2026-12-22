@@ -40,11 +40,19 @@ public class SubPortCustomConstant extends Constant {
         return port.getDataType();
     }
 
+    /**
+     * The copy holds its own value, as {@link TypeConstant#copy()} does. Sharing the getter / setter would make
+     * every write to it, starting with {@code init}'s default, land in the original's field.
+     */
     @Override
     public Constant copy() {
-        var copy = new SubPortCustomConstant(port, getter, setter);
-        copy.defaultValue = defaultValue;
+        var held = new Object[1];
+        var copy = new SubPortCustomConstant(port, () -> held[0], value -> held[0] = value);
         copy.init(typeHandle);
+        held[0] = getValue();
+        copy.defaultValue = defaultValue;
+        copy.customCodec = customCodec;
+        copy.serializationEnabled = serializationEnabled;
         return copy;
     }
 }

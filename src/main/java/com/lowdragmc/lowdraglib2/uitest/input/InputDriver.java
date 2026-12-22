@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.ModularUIClientAccess;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.CursorOverlay;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.CursorState;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.KeyState;
+import com.lowdragmc.lowdraglib2.gui.ui.utils.PrivateClipboard;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.RawInputGate;
 import com.lowdragmc.lowdraglib2.uitest.InputMode;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
@@ -66,15 +67,16 @@ public abstract class InputDriver {
     }
 
     /**
-     * Routes {@link KeyState}, and for every mode but {@link InputMode#REAL} also {@link CursorState}
-     * and {@link RawInputGate}, through this driver. Must be paired with {@link #uninstall()}; a
-     * leaked override makes the real keyboard and mouse stop working.
+     * Routes {@link KeyState} and {@link PrivateClipboard}, and for every mode but {@link InputMode#REAL}
+     * also {@link CursorState} and {@link RawInputGate}, through this driver. Must be paired with
+     * {@link #uninstall()}; a leaked override makes the real keyboard and mouse stop working.
      */
     public void install() {
         if (keyStateSource == null) {
             keyStateSource = heldKeys::contains;
         }
         KeyState.setSource(keyStateSource);
+        PrivateClipboard.take(this);
         if (!usesVirtualCursor()) return;
 
         cursorX = dispatchedX = PARKED;
@@ -108,6 +110,7 @@ public abstract class InputDriver {
         if (cursorSource != null) {
             CursorState.clearSource(cursorSource);
         }
+        PrivateClipboard.release(this);
         RawInputGate.unblock(this);
     }
 

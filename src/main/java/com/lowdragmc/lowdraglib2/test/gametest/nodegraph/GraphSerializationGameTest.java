@@ -12,12 +12,15 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeOption;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.VariableNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarationModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.wire.WireModel;
+import com.lowdragmc.lowdraglib2.test.noddegraphtoolkit.AdaptingTestGraph;
 import com.lowdragmc.lowdraglib2.test.noddegraphtoolkit.CustomCodecTestNode;
 import com.lowdragmc.lowdraglib2.test.noddegraphtoolkit.EvAccessorFloatNode;
 import com.lowdragmc.lowdraglib2.test.noddegraphtoolkit.EvCodecFloatNode;
 import com.lowdragmc.lowdraglib2.test.noddegraphtoolkit.EvCodecValueANode;
 import com.lowdragmc.lowdraglib2.test.noddegraphtoolkit.EvCodecValueBNode;
 import com.lowdragmc.lowdraglib2.test.noddegraphtoolkit.EvNoCodecNode;
+import com.lowdragmc.lowdraglib2.test.noddegraphtoolkit.EvVector3dNode;
+import com.lowdragmc.lowdraglib2.test.noddegraphtoolkit.EvVector3fNode;
 import com.lowdragmc.lowdraglib2.test.noddegraphtoolkit.EvWithoutSerializationNode;
 import com.lowdragmc.lowdraglib2.test.noddegraphtoolkit.SchemaEvolutionTestNodes;
 import com.lowdragmc.lowdraglib2.test.noddegraphtoolkit.TestAddNode;
@@ -34,6 +37,10 @@ import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 import net.neoforged.neoforge.event.RegisterGameTestsEvent;
 import org.joml.Vector2f;
+import org.joml.Vector3d;
+import org.joml.Vector3f;
+
+import java.util.Objects;
 
 public final class GraphSerializationGameTest {
     private static final String ROUND_TRIP_PATH = "graph_serialization_round_trip";
@@ -63,7 +70,9 @@ public final class GraphSerializationGameTest {
     private static final String MISSING_PORT_REPORTED_TO_GRAPH_LOGGER = "graph_serialization_missing_port_reported_to_graph_logger";
     private static final String REMOVING_MISSING_PORT_INVALIDATES_VISIBLE_CACHE = "graph_serialization_removing_missing_port_invalidates_visible_cache";
     private static final String INCOMPATIBLE_RETYPE_PARKS_WIRE_ON_MISSING_PORT = "graph_serialization_incompatible_retype_parks_wire_on_missing_port";
-
+    private static final String VECTOR3D_PORT_CONSTANT_ROUND_TRIPS_EXACTLY = "graph_serialization_vector3d_port_constant_round_trips_exactly";
+    private static final String EVOLUTION_PORT_TYPE_CHANGE_KEEPS_ADAPTED_CONSTANT = "graph_serialization_evolution_port_type_change_keeps_adapted_constant";
+    private static final String EVOLUTION_PORT_TYPE_CHANGE_WITHOUT_ADAPTER_RESETS = "graph_serialization_evolution_port_type_change_without_adapter_resets";
 
     private GraphSerializationGameTest() {
     }
@@ -96,6 +105,9 @@ public final class GraphSerializationGameTest {
         NodeGraphGameTests.registerFunction(MISSING_PORT_REPORTED_TO_GRAPH_LOGGER, GraphSerializationGameTest::missingPortReportedToGraphLogger);
         NodeGraphGameTests.registerFunction(REMOVING_MISSING_PORT_INVALIDATES_VISIBLE_CACHE, GraphSerializationGameTest::removingMissingPortInvalidatesVisibleCache);
         NodeGraphGameTests.registerFunction(INCOMPATIBLE_RETYPE_PARKS_WIRE_ON_MISSING_PORT, GraphSerializationGameTest::incompatibleRetypeParksWireOnMissingPort);
+        NodeGraphGameTests.registerFunction(VECTOR3D_PORT_CONSTANT_ROUND_TRIPS_EXACTLY, GraphSerializationGameTest::vector3dPortConstantRoundTripsExactly);
+        NodeGraphGameTests.registerFunction(EVOLUTION_PORT_TYPE_CHANGE_KEEPS_ADAPTED_CONSTANT, GraphSerializationGameTest::evolutionPortTypeChangeKeepsAdaptedConstant);
+        NodeGraphGameTests.registerFunction(EVOLUTION_PORT_TYPE_CHANGE_WITHOUT_ADAPTER_RESETS, GraphSerializationGameTest::evolutionPortTypeChangeWithoutAdapterResets);
     }
 
     static void register(RegisterGameTestsEvent event, Holder<TestEnvironmentDefinition<?>> environment) {
@@ -127,6 +139,9 @@ public final class GraphSerializationGameTest {
         NodeGraphGameTests.registerFunctionTest(event, MISSING_PORT_REPORTED_TO_GRAPH_LOGGER, NodeGraphGameTests.functionKey(MISSING_PORT_REPORTED_TO_GRAPH_LOGGER), testData);
         NodeGraphGameTests.registerFunctionTest(event, REMOVING_MISSING_PORT_INVALIDATES_VISIBLE_CACHE, NodeGraphGameTests.functionKey(REMOVING_MISSING_PORT_INVALIDATES_VISIBLE_CACHE), testData);
         NodeGraphGameTests.registerFunctionTest(event, INCOMPATIBLE_RETYPE_PARKS_WIRE_ON_MISSING_PORT, NodeGraphGameTests.functionKey(INCOMPATIBLE_RETYPE_PARKS_WIRE_ON_MISSING_PORT), testData);
+        NodeGraphGameTests.registerFunctionTest(event, VECTOR3D_PORT_CONSTANT_ROUND_TRIPS_EXACTLY, NodeGraphGameTests.functionKey(VECTOR3D_PORT_CONSTANT_ROUND_TRIPS_EXACTLY), testData);
+        NodeGraphGameTests.registerFunctionTest(event, EVOLUTION_PORT_TYPE_CHANGE_KEEPS_ADAPTED_CONSTANT, NodeGraphGameTests.functionKey(EVOLUTION_PORT_TYPE_CHANGE_KEEPS_ADAPTED_CONSTANT), testData);
+        NodeGraphGameTests.registerFunctionTest(event, EVOLUTION_PORT_TYPE_CHANGE_WITHOUT_ADAPTER_RESETS, NodeGraphGameTests.functionKey(EVOLUTION_PORT_TYPE_CHANGE_WITHOUT_ADAPTER_RESETS), testData);
     }
 
     private static void graphSerializationRoundTrip(GameTestHelper helper) {
@@ -492,13 +507,13 @@ public final class GraphSerializationGameTest {
 
     // --- Serialization helpers ---
 
-    private static CompoundTag serializeGraph(CustomGraphModelImpl graphModel, net.minecraft.core.HolderLookup.Provider provider) {
+    static CompoundTag serializeGraph(CustomGraphModelImpl graphModel, net.minecraft.core.HolderLookup.Provider provider) {
         var output = TagValueOutput.createWithContext(ProblemReporter.Collector.DISCARDING, provider);
         graphModel.serialize(output);
         return output.buildResult();
     }
 
-    private static void deserializeGraph(CustomGraphModelImpl graphModel, CompoundTag tag, net.minecraft.core.HolderLookup.Provider provider) {
+    static void deserializeGraph(CustomGraphModelImpl graphModel, CompoundTag tag, net.minecraft.core.HolderLookup.Provider provider) {
         graphModel.deserialize(TagValueInput.create(ProblemReporter.Collector.DISCARDING, provider, tag));
     }
 
@@ -1231,6 +1246,83 @@ public final class GraphSerializationGameTest {
 
         assertEq(helper, "wire preserved (parked, not dropped)", 1, countNonNull(graphModel.getWireModels()));
         assertEq(helper, "type-conflict placeholder created on var node", 1, countMissingPorts(varNode));
+        helper.succeed();
+    }
+
+    /** A Vector3d constant far from zero comes back to the last bit. */
+    private static void vector3dPortConstantRoundTripsExactly(GameTestHelper helper) {
+        var provider = helper.getLevel().registryAccess();
+        var saveGraph = new TestGraph();
+        var node = saveGraph.graphModel.createNodeModel(new EvVector3dNode(), new Vector2f(0, 0));
+        var constant = node.getInputConstantsById().get("port");
+        if (constant == null) { helper.fail("port constant missing pre-serialize"); return; }
+        var saved = new Vector3d(29_999_999.5, 64.25, -16_777_217.5);
+        constant.setValue(new Vector3d(saved));
+
+        var loadGraph = new TestGraph();
+        deserializeGraph(loadGraph.graphModel, serializeGraph(saveGraph.graphModel, provider), provider);
+        var restored = findRestoredNode(loadGraph, node.getUid());
+        if (restored == null) { helper.fail("node not found after deserialize"); return; }
+        var restoredConst = restored.getInputConstantsById().get("port");
+        if (restoredConst == null || restoredConst.isDeserializeFailed()) { helper.fail("constant missing or failed"); return; }
+        if (!saved.equals(restoredConst.getValue())) {
+            helper.fail("expected " + saved + ", got " + restoredConst.getValue());
+            return;
+        }
+        helper.succeed();
+    }
+
+    /** Vector3f port that became Vector3d: a graph model that can convert the saved value keeps it. */
+    private static void evolutionPortTypeChangeKeepsAdaptedConstant(GameTestHelper helper) {
+        var provider = helper.getLevel().registryAccess();
+        var saveGraph = new TestGraph();
+        var node = saveGraph.graphModel.createNodeModel(new EvVector3fNode(), new Vector2f(0, 0));
+        var constant = node.getInputConstantsById().get("port");
+        if (constant == null) { helper.fail("port constant missing pre-serialize"); return; }
+        constant.setValue(new Vector3f(1.5f, -2.25f, 1_234_567f));
+
+        CompoundTag serialized = serializeGraph(saveGraph.graphModel, provider);
+        rewriteNodeClass(serialized, EvVector3fNode.class.getName(), EvVector3dNode.class.getName());
+        var loadGraph = new AdaptingTestGraph();
+        deserializeGraph(loadGraph.graphModel, serialized, provider);
+
+        var restored = findRestoredNode(loadGraph, node.getUid());
+        if (restored == null) { helper.fail("evolved node not found"); return; }
+        var restoredConst = restored.getInputConstantsById().get("port");
+        if (restoredConst == null) { helper.fail("port constant missing post-deserialize"); return; }
+        if (restoredConst.isDeserializeFailed()) { helper.fail("adapted constant flagged deserializeFailed"); return; }
+        if (!new Vector3d(1.5, -2.25, 1_234_567).equals(restoredConst.getValue())) {
+            helper.fail("expected the saved value as a Vector3d, got " + restoredConst.getValue());
+            return;
+        }
+        helper.succeed();
+    }
+
+    /** The same type change on a graph model that converts nothing resets the port, as before. */
+    private static void evolutionPortTypeChangeWithoutAdapterResets(GameTestHelper helper) {
+        var provider = helper.getLevel().registryAccess();
+        var saveGraph = new TestGraph();
+        var node = saveGraph.graphModel.createNodeModel(new EvVector3fNode(), new Vector2f(0, 0));
+        var constant = node.getInputConstantsById().get("port");
+        if (constant == null) { helper.fail("port constant missing pre-serialize"); return; }
+        constant.setValue(new Vector3f(1.5f, -2.25f, 1_234_567f));
+
+        CompoundTag serialized = serializeGraph(saveGraph.graphModel, provider);
+        rewriteNodeClass(serialized, EvVector3fNode.class.getName(), EvVector3dNode.class.getName());
+        var loadGraph = new TestGraph();
+        deserializeGraph(loadGraph.graphModel, serialized, provider);
+
+        var restored = findRestoredNode(loadGraph, node.getUid());
+        if (restored == null) { helper.fail("evolved node not found"); return; }
+        var restoredConst = restored.getInputConstantsById().get("port");
+        if (restoredConst == null) { helper.fail("port constant missing post-deserialize"); return; }
+        var fresh = new TestGraph().graphModel.createNodeModel(new EvVector3dNode(), new Vector2f(0, 0))
+                .getInputConstantsById().get("port");
+        if (fresh == null || !Objects.equals(fresh.getValue(), restoredConst.getValue())) {
+            helper.fail("expected what a fresh node holds (" + (fresh == null ? "no constant" : fresh.getValue())
+                    + "), got " + restoredConst.getValue());
+            return;
+        }
         helper.succeed();
     }
 

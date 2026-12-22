@@ -75,9 +75,9 @@ import java.util.function.Function;
  * output directory.
  *
  * <p>Every scene is warmed up and then measured once per pipeline in the same process: with subtrees out of view
- * skipped ({@code culled}) and with every subtree walked ({@code full_walk}, {@link UISubtreeCulling} off). Only the
- * CPU time of extracting the UI into the GUI render state is measured; Minecraft's GUI renderer draws it afterwards
- * the same way for every screen. Timing passes alternate between them in several rounds so drift in clocks or
+ * skipped ({@code culled}) and with every subtree walked ({@code full_walk}, {@link UISubtreeCulling} off). The CPU
+ * time of extracting the UI into the GUI render state is measured, and how many GPU draws Minecraft's GUI renderer then
+ * makes of it. Timing passes alternate between them in several rounds so drift in clocks or
  * background load hits both alike. Last, the UI's tick is timed with every subtree walked and with subtrees in which
  * nothing ticks skipped, again alternating.
  */
@@ -201,7 +201,8 @@ public class UIRenderBenchScenario implements UIScenario {
 
     private static UIRenderProfiler.Result merge(List<UIRenderProfiler.Result> parts) {
         return new UIRenderProfiler.Result(concat(parts, UIRenderProfiler.Result::cpuNanos),
-                concat(parts, UIRenderProfiler.Result::framePeriods));
+                concat(parts, UIRenderProfiler.Result::framePeriods),
+                concat(parts, UIRenderProfiler.Result::guiDraws));
     }
 
     private static long[] concat(List<UIRenderProfiler.Result> parts, Function<UIRenderProfiler.Result, long[]> field) {
@@ -246,6 +247,7 @@ public class UIRenderBenchScenario implements UIScenario {
         o.addProperty("frames", result.frames());
         o.add("cpuMs", statsMs(result.cpuNanos()));
         o.add("frameMs", statsMs(result.framePeriods()));
+        o.addProperty("guiDraws", UIRenderProfiler.Result.stats(result.guiDraws()).p50());
         sceneJson(scene).add(pipeline, o);
     }
 
@@ -288,16 +290,16 @@ public class UIRenderBenchScenario implements UIScenario {
         var text = new StringBuilder();
         text.append("window=%s guiScale=%s rounds=%d\n".formatted(
                 root.get("window").getAsString(), root.get("guiScale").getAsString(), ROUNDS));
-        text.append("%-8s %-9s %9s %9s %9s %9s\n".formatted("scene", "pipeline", "cpu_avg", "cpu_p95", "frame_avg",
-                "fps"));
+        text.append("%-8s %-9s %9s %9s %9s %9s %7s\n".formatted("scene", "pipeline", "cpu_avg", "cpu_p95",
+                "frame_avg", "fps", "draws"));
         results.forEach((name, scene) -> {
             for (var pipeline : PIPELINES) {
                 var timing = scene.getAsJsonObject(pipeline);
                 double frameMs = timing.getAsJsonObject("frameMs").get("mean").getAsDouble();
-                text.append("%-8s %-9s %9.3f %9.3f %9.3f %9.1f\n".formatted(name, pipeline,
+                text.append("%-8s %-9s %9.3f %9.3f %9.3f %9.1f %7.0f\n".formatted(name, pipeline,
                         timing.getAsJsonObject("cpuMs").get("mean").getAsDouble(),
                         timing.getAsJsonObject("cpuMs").get("p95").getAsDouble(),
-                        frameMs, frameMs > 0 ? 1000 / frameMs : 0));
+                        frameMs, frameMs > 0 ? 1000 / frameMs : 0, timing.get("guiDraws").getAsDouble()));
             }
         });
         text.append("\n%-8s %10s %10s %10s %10s\n".formatted("scene", "tick_walk", "walk_p95", "tick_skip",
@@ -540,7 +542,7 @@ public class UIRenderBenchScenario implements UIScenario {
      * Sprites from several images, most of them tiled, some tinted or translucent, a few rotated; every third
      * carries a label.
      */
-    private static ModularUI spriteScene(TestContext ctx) {
+    static ModularUI spriteScene(TestContext ctx) {
         var root = new UIElement();
         root.layout(layout -> layout.flexDirection(FlexDirection.ROW).flexWrap(FlexWrap.WRAP).paddingAll(4).gapAll(3));
         for (var spec : spriteSpecs(240)) {

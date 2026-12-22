@@ -10,9 +10,12 @@ import net.minecraft.util.Util;
 import net.minecraft.nbt.*;
 import net.minecraft.util.ExtraCodecs;
 import net.minecraft.world.item.ItemStack;
+import org.joml.Vector2d;
 import org.joml.Vector2f;
 import org.joml.Vector2i;
+import org.joml.Vector3d;
 import org.joml.Vector3i;
+import org.joml.Vector4d;
 
 import java.util.Arrays;
 import java.util.List;
@@ -98,6 +101,27 @@ public final class LDLibExtraCodecs {
             .comapFlatMap(
                     list -> Util.fixedSize(list, 2).map(l -> new Vector2i(l.get(0), l.get(1))),
                     vec2i -> List.of(vec2i.x, vec2i.y)
+            );
+
+    public static final Codec<Vector2d> VECTOR2D = Codec.DOUBLE
+            .listOf()
+            .comapFlatMap(
+                    list -> Util.fixedSize(list, 2).map(l -> new Vector2d(l.get(0), l.get(1))),
+                    vec2d -> List.of(vec2d.x, vec2d.y)
+            );
+
+    public static final Codec<Vector3d> VECTOR3D = Codec.DOUBLE
+            .listOf()
+            .comapFlatMap(
+                    list -> Util.fixedSize(list, 3).map(l -> new Vector3d(l.get(0), l.get(1), l.get(2))),
+                    vec3d -> List.of(vec3d.x, vec3d.y, vec3d.z)
+            );
+
+    public static final Codec<Vector4d> VECTOR4D = Codec.DOUBLE
+            .listOf()
+            .comapFlatMap(
+                    list -> Util.fixedSize(list, 4).map(l -> new Vector4d(l.get(0), l.get(1), l.get(2), l.get(3))),
+                    vec4d -> List.of(vec4d.x, vec4d.y, vec4d.z, vec4d.w)
             );
 
     public static final Codec<ItemStack> ITEM_STACK = new Codec<>() {

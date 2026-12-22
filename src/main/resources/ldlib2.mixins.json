@@ -19,6 +19,7 @@
     "accessor.GameRendererAccessor",
     "accessor.PictureInPictureRendererAccessor",
     "ui.AbstractContainerScreenMixin",
+    "ui.ClipboardManagerMixin",
     "ui.ContainerEventHandlerMixin",
     "ui.GuiGraphicsMixin",
     "ui.GuiRenderStateMixin",

@@ -3,6 +3,7 @@ package com.lowdragmc.lowdraglib2.nodegraphtookit.api.type;
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
+import com.mojang.serialization.Codec;
 import lombok.experimental.UtilityClass;
 import org.jetbrains.annotations.Nullable;
 
@@ -28,6 +29,8 @@ public final class TypeHandleHelpers {
     private static final Map<String, IGuiTexture> CUSTOM_ID_TO_ICON = new ConcurrentHashMap<>();
     // customId -> Default Value Supplier
     private static final Map<String, Supplier<Object>> CUSTOM_ID_TO_DEFAULT_VALUE = new ConcurrentHashMap<>();
+    // customId -> persisted Codec
+    private static final Map<String, Codec<?>> CUSTOM_ID_TO_CODEC = new ConcurrentHashMap<>();
 
     /**
      * GenerateCustomTypeHandle(uniqueId, friendlyName)
@@ -115,6 +118,25 @@ public final class TypeHandleHelpers {
         var id = typeHandle.getIdentification();
         if (id != null) {
             CUSTOM_ID_TO_DEFAULT_VALUE.put(id, defaultValue);
+        }
+    }
+
+    /**
+     * Gives every constant of this type a codec, for when the accessor of the resolved class cannot
+     * hold all the values the type stands for (a handle that resolves to one class but carries
+     * several).
+     *
+     * <p>A port's own {@code withCodec} wins over it. Without one, constants nothing builds — a
+     * constant node's value, a variable's initial value, a port read back before its builder runs —
+     * would decode through the resolved class's accessor and lose every value outside that class.</p>
+     *
+     * <p>The codec has to read what the accessor wrote before it was set, or graphs saved earlier
+     * stop loading.</p>
+     */
+    public static void setCustomCodec(TypeHandle typeHandle, Codec<?> codec) {
+        var id = typeHandle.getIdentification();
+        if (id != null) {
+            CUSTOM_ID_TO_CODEC.put(id, codec);
         }
     }
 
@@ -253,6 +275,12 @@ public final class TypeHandleHelpers {
     static Supplier<Object> resolveDefaultValue(TypeHandle typeHandle) {
         String id = (typeHandle != null) ? typeHandle.getIdentification() : null;
         return CUSTOM_ID_TO_DEFAULT_VALUE.getOrDefault(id, () -> null);
+    }
+
+    @Nullable
+    static Codec<?> resolveCodec(TypeHandle typeHandle) {
+        String id = (typeHandle != null) ? typeHandle.getIdentification() : null;
+        return id == null ? null : CUSTOM_ID_TO_CODEC.get(id);
     }
 
     static boolean isCustomTypeHandle(TypeHandle typeHandle) {
