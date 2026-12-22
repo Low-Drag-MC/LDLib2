@@ -176,7 +176,7 @@ public class DrawerHelperClient {
     public static void drawLines(@NotNull GUIContext context,
                                  List<Vector2f> points, int startColor, int endColor, float width) {
         context.addGuiElement(new FloatLineStripRenderState(
-                LDLibRenderPipelines.STRIP_LINES,
+                LDLibRenderPipelines.QUAD_LINES,
                 TextureSetup.noTexture(),
                 context.pose.copyPose(),
                 points,

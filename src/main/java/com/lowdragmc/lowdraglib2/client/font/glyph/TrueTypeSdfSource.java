@@ -163,7 +163,8 @@ public class TrueTypeSdfSource implements GlyphSource {
         var width = rendered.width() + PADDING * 2;
         var height = rendered.height() + PADDING * 2;
         return RawGlyph.of(sdf, width, height, left, top,
-                left + width / oversample, top + height / oversample, rendered.advance() / oversample);
+                left + width / oversample, top + height / oversample, rendered.advance() / oversample)
+                .withInkInset(designPadding);
     }
 
     @Nullable

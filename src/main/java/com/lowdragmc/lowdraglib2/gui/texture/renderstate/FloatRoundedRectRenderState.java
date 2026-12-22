@@ -2,12 +2,14 @@ package com.lowdragmc.lowdraglib2.gui.texture.renderstate;
 
 import com.lowdragmc.lowdraglib2.client.shader.LDLibShaders;
 import com.lowdragmc.lowdraglib2.core.mixins.accessor.BufferBuilderAccessor;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.ElementArea;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
 import org.joml.Matrix3x2f;
+import org.joml.Matrix3x2fc;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 
@@ -27,6 +29,12 @@ public record FloatRoundedRectRenderState(
      * the outline, so without it the outer half of that fade has no pixels to land on and the edge comes out hard.
      */
     private static final float AA_MARGIN = 1f;
+    /**
+     * How many pixels past the outline the edge is still visible: {@code rounded_rect.fsh} fades it over 0.75 times the
+     * change of the distance from pixel to pixel, which along both axes adds up to √2 around a sharp corner.
+     */
+    private static final float FADE = 1.07f;
+    private static final float FIXED_POINT = 8;
 
     public FloatRoundedRectRenderState(
         GuiPipeline pipeline,
@@ -38,11 +46,22 @@ public record FloatRoundedRectRenderState(
         float border,
         @Nullable ScreenRectangle scissorArea
     ) {
+        var area = area(x, y, width, height, pose, scissorArea);
         this(pipeline, textureSetup, pose, x, y, width, height,
-                radiusTL, radiusTR, radiusBR, radiusBL, color, border,
-                // the shape's own bounds, not the quad's: bounds only pick the layer, and with the margin in them rects
-                // that merely touch (list rows, tab strips) would overlap and stack a layer each, breaking batching
-                scissorArea, FloatBlitRenderState.getBounds(x, y, x + width, y + height, pose, scissorArea));
+                radiusTL, radiusTR, radiusBR, radiusBL, color, border, area.scissor(), area.bounds());
+    }
+
+    /** What of the quad is visible: the shape and the outer half of its edge's fade, not the whole margin. */
+    private static ElementArea area(float x, float y, float width, float height, Matrix3x2fc pose,
+                                    @Nullable ScreenRectangle scissorArea) {
+        // the shader's shape is a whole number of eighths
+        float overX = Math.max(0, encode(width / 2) / FIXED_POINT - width / 2);
+        float overY = Math.max(0, encode(height / 2) / FIXED_POINT - height / 2);
+        return ElementArea.of(x - overX, y - overY, x + width + overX, y + height + overY, FADE, pose, scissorArea);
+    }
+
+    private static short encode(float value) {
+        return (short) Math.round(value * FIXED_POINT);
     }
 
     @Override
@@ -53,14 +72,8 @@ public record FloatRoundedRectRenderState(
         float qx = halfW + AA_MARGIN, qy = halfH + AA_MARGIN;
         float cx = x + halfW, cy = y + halfH;
 
-        // Encode as fixed-point × 8
-        short hws = (short) Math.round(halfW * 8.0);
-        short hhs = (short) Math.round(halfH * 8.0);
-        short bs  = (short) Math.round(border * 8.0);
-        short rTL = (short) Math.round(radiusTL * 8.0);
-        short rTR = (short) Math.round(radiusTR * 8.0);
-        short rBR = (short) Math.round(radiusBR * 8.0);
-        short rBL = (short) Math.round(radiusBL * 8.0);
+        short hws = encode(halfW), hhs = encode(halfH), bs = encode(border);
+        short rTL = encode(radiusTL), rTR = encode(radiusTR), rBR = encode(radiusBR), rBL = encode(radiusBL);
 
         // Emit 4 vertices: TL, BL, BR, TR (standard quad winding)
         emitVertex(vertexConsumer, cx, cy, -qx, -qy, hws, hhs, bs, rTL, rTR, rBR, rBL);

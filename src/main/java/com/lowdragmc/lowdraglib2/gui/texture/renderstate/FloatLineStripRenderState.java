@@ -1,6 +1,8 @@
 package com.lowdragmc.lowdraglib2.gui.texture.renderstate;
 
 import com.lowdragmc.lowdraglib2.client.utils.RenderBufferUtils;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.ElementArea;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
@@ -14,6 +16,10 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * A line through any number of points, as quads or as one triangle strip, whichever the pipeline takes. Strips cost a
+ * draw each, quads share one.
+ */
 public record FloatLineStripRenderState(
         GuiPipeline pipeline,
         TextureSetup textureSetup,
@@ -37,6 +43,7 @@ public record FloatLineStripRenderState(
             boolean textured,
             @Nullable ScreenRectangle scissorArea
     ) {
+        var area = area(points, halfWidth, pose, scissorArea);
         this(
                 pipeline,
                 textureSetup,
@@ -46,8 +53,8 @@ public record FloatLineStripRenderState(
                 colorEnd,
                 halfWidth,
                 textured,
-                scissorArea,
-                getBounds(points, halfWidth, pose, scissorArea)
+                area == null ? scissorArea : area.scissor(),
+                area == null ? null : area.bounds()
         );
     }
 
@@ -57,7 +64,13 @@ public record FloatLineStripRenderState(
 
     @Override
     public void buildVertices(@NotNull VertexConsumer vertexConsumer) {
-        if (textured) {
+        if (pipeline.pipeline().getPrimitiveTopology() == PrimitiveTopology.QUADS) {
+            if (textured) {
+                RenderBufferUtils.drawColorTexLineQuads(pose, vertexConsumer, points, colorStart, colorEnd, halfWidth);
+            } else {
+                RenderBufferUtils.drawColorLineQuads(pose, vertexConsumer, points, colorStart, colorEnd, halfWidth);
+            }
+        } else if (textured) {
             RenderBufferUtils.drawColorTexLines(pose, vertexConsumer, points, colorStart, colorEnd, halfWidth, true);
         } else {
             RenderBufferUtils.drawColorLines(pose, vertexConsumer, points, colorStart, colorEnd, halfWidth, true);
@@ -72,7 +85,7 @@ public record FloatLineStripRenderState(
         return List.copyOf(copied);
     }
 
-    private static @Nullable ScreenRectangle getBounds(
+    private static @Nullable ElementArea area(
             List<Vector2f> points,
             float halfWidth,
             Matrix3x2fc pose,
@@ -91,14 +104,6 @@ public record FloatLineStripRenderState(
             maxX = Math.max(maxX, point.x);
             maxY = Math.max(maxY, point.y);
         }
-        float padding = Math.max(halfWidth, 1.0f);
-        return FloatBlitRenderState.getBounds(
-                minX - padding,
-                minY - padding,
-                maxX + padding,
-                maxY + padding,
-                pose,
-                scissorArea
-        );
+        return ElementArea.of(minX - halfWidth, minY - halfWidth, maxX + halfWidth, maxY + halfWidth, pose, scissorArea);
     }
 }

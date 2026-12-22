@@ -755,5 +755,9 @@
   "ldlib2.configuration.font.fontRenderMode.vanilla": "原版",
   "ldlib2.configuration.font.fontRenderMode.sdf": "距离场",
   "ldlib2.configuration.font.fontRenderMode.raster": "按尺寸光栅",
-  "ldlib2.configuration.font.fontRenderMode.auto": "自动"
+  "ldlib2.configuration.font.fontRenderMode.auto": "自动",
+  "ldlib2.configuration.rendering": "界面渲染",
+  "ldlib2.configuration.rendering.tooltip": "界面的绘制方式，对原版界面和其他模组同样生效。",
+  "ldlib2.configuration.rendering.uiBatching": "合批绘制界面",
+  "ldlib2.configuration.rendering.uiBatching.tooltip": "把界面中画法相同、互不遮挡的部分合并成尽量少的绘制调用。开关前后画面一致；仅在排查渲染问题时关闭。"
 }

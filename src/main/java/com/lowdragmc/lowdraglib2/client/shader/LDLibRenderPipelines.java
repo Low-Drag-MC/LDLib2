@@ -78,6 +78,18 @@ public final class LDLibRenderPipelines {
             .withLocation(LDLib2.id("pipeline/gui_triangle"))
             .build());
 
+    /**
+     * Lines as a quad to a segment. Any number of them share a draw, where {@link #STRIP_LINES} takes one each.
+     */
+    public static final GuiPipeline QUAD_LINES = gui(RenderPipeline.builder(GUI_SNIPPET)
+            .withVertexShader("core/gui")
+            .withFragmentShader("core/gui")
+            .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR)
+            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+            .withPrimitiveTopology(PrimitiveTopology.QUADS)
+            .withLocation(LDLib2.id("pipeline/quad_lines"))
+            .build());
+
     public static final GuiPipeline STRIP_LINES = gui(RenderPipeline.builder(GUI_SNIPPET)
             .withVertexShader("core/gui")
             .withFragmentShader("core/gui")
@@ -92,7 +104,7 @@ public final class LDLibRenderPipelines {
             .withFragmentShader(LDLib2.id("core/graph_wire"))
             .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
             .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
-            .withPrimitiveTopology(PrimitiveTopology.TRIANGLE_STRIP)
+            .withPrimitiveTopology(PrimitiveTopology.QUADS)
             .withLocation(LDLib2.id("pipeline/graph_wire"))
             .build());
 

@@ -206,7 +206,7 @@ public class LDFontSet implements net.minecraft.client.gui.GlyphSource, AutoClos
             var slot = manager.atlas(bucket).whiteSlot();
             cached = new LDBakedGlyph(SpecialGlyphs.WHITE, slot.page().renderTypes(),
                     slot.page().textureView(), slot.page().sampler(),
-                    slot.u0(), slot.u1(), slot.v0(), slot.v1(), 0f, 1f, 0f, 1f);
+                    slot.u0(), slot.u1(), slot.v0(), slot.v1(), 0f, 1f, 0f, 1f, 0f);
             whiteGlyphs.put(bucket, cached);
         }
         return cached;
@@ -229,7 +229,7 @@ public class LDFontSet implements net.minecraft.client.gui.GlyphSource, AutoClos
                     MISSING_WIDTH * MISSING_UPSCALE + padding * 2, MISSING_HEIGHT * MISSING_UPSCALE + padding * 2,
                     -MISSING_PADDING, -MISSING_PADDING,
                     MISSING_WIDTH + MISSING_PADDING, MISSING_HEIGHT + MISSING_PADDING,
-                    MISSING_WIDTH + 1), GlyphBucket.SDF);
+                    MISSING_WIDTH + 1).withInkInset(MISSING_PADDING), GlyphBucket.SDF);
             // its bitmap is a fixed 44x40, so it only fails to fit if the atlas is unusably small
             missingGlyph = baked == null ? EMPTY : baked;
         }
@@ -281,7 +281,7 @@ public class LDFontSet implements net.minecraft.client.gui.GlyphSource, AutoClos
         }
         return new LDBakedGlyph(info, slot.page().renderTypes(), slot.page().textureView(),
                 slot.page().sampler(), slot.u0(), slot.u1(), slot.v0(), slot.v1(),
-                raw.left(), raw.right(), raw.top(), raw.bottom());
+                raw.left(), raw.right(), raw.top(), raw.bottom(), raw.inkInset());
     }
 
     /**

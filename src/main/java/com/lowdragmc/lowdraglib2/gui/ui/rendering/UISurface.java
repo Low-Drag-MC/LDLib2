@@ -90,6 +90,15 @@ public interface UISurface {
         return Mth.ceil(framebufferHeight() / guiScale());
     }
 
+    /** Physical pixels to a gui unit, as a frame drawn into this surface is projected and clipped. */
+    default double pixelsPerUnitX() {
+        return guiScale();
+    }
+
+    default double pixelsPerUnitY() {
+        return guiScale();
+    }
+
     /**
      * Minecraft's own window and main render target.
      */

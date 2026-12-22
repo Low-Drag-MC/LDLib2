@@ -2,6 +2,7 @@ package com.lowdragmc.lowdraglib2.client.font;
 
 import com.lowdragmc.lowdraglib2.client.LDLibClientConfig;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.ElementArea;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -163,6 +164,7 @@ public final class LDFonts {
         private float top = Float.MAX_VALUE;
         private float right = -Float.MAX_VALUE;
         private float bottom = -Float.MAX_VALUE;
+        private boolean fades;
 
         private Run(GuiPipeline pipeline, GpuTextureView textureView, TextureSetup textureSetup) {
             this.pipeline = pipeline;
@@ -172,10 +174,19 @@ public final class LDFonts {
 
         private void add(TextRenderable renderable) {
             renderables.add(renderable);
-            left = Math.min(left, renderable.left());
-            top = Math.min(top, renderable.top());
-            right = Math.max(right, renderable.right());
-            bottom = Math.max(bottom, renderable.bottom());
+            // the empty border around a distance field reaches over whatever is next to the text
+            float inset = renderable instanceof LDTextRenderable glyph ? glyph.inkInset() : 0;
+            left = Math.min(left, renderable.left() + inset);
+            top = Math.min(top, renderable.top() + inset);
+            right = Math.max(right, renderable.right() - inset);
+            bottom = Math.max(bottom, renderable.bottom() - inset);
+            fades |= inset > 0;
+        }
+
+        /** How many pixels past its outline a glyph is still visible; see {@code sdf_text.fsh}. */
+        private static float fade() {
+            // the distance between two pixels is measured along the axes, so across a corner it can come out short
+            return (0.5f + LDLibClientConfig.weight()) / LDLibClientConfig.sharpness() * Mth.SQRT_OF_TWO;
         }
 
         private void submit(GUIContext context, Matrix3x2f pose, @Nullable ScreenRectangle scissor,
@@ -187,23 +198,13 @@ public final class LDFonts {
                 // the GUI renderer batches by pipeline and texture binding, so a run is a draw call
                 LDFontStats.batch(pipeline, textureView);
             }
-            // The minimal integer rectangle that still contains the run. Not FloatBlitRenderState#getBounds:
-            // that derives the size from the unrounded extent (ceil(x1 - x0)) after flooring the origin, so a
-            // run starting at a fractional position comes out up to a pixel short on the right and bottom.
-            // Bounds decide which layer node the run lands in, and a rectangle that under-reports its overlap
-            // can put it in the same node as something it actually covers, where sorting may reorder the two.
-            var bounds = new ScreenRectangle(Mth.floor(left), Mth.floor(top),
-                    Mth.ceil(right) - Mth.floor(left), Mth.ceil(bottom) - Mth.floor(top))
-                    .transformMaxBounds(pose);
-            if (scissor != null) {
+            var area = ElementArea.of(left, top, right, bottom, fades ? fade() : 0, pose, scissor);
+            if (area.bounds() == null) {
                 // fully clipped text is dropped here rather than meshed and scissored away
-                bounds = scissor.intersection(bounds);
-            }
-            if (bounds == null) {
                 return;
             }
             context.addGuiElement(new LDGlyphRenderState(pipeline, textureView, textureSetup, pose,
-                    renderables, scissor, bounds));
+                    renderables, area.scissor(), area.bounds()));
         }
     }
 }

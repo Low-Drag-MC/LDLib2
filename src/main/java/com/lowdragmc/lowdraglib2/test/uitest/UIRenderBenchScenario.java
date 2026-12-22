@@ -37,6 +37,7 @@ import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphView;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.UIBatching;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.test.TestEditor;
@@ -50,6 +51,8 @@ import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.FlexWrap;
+import jdk.jfr.Configuration;
+import jdk.jfr.Recording;
 import net.minecraft.client.Options;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -61,6 +64,8 @@ import org.joml.Vector2f;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.text.ParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -74,10 +79,11 @@ import java.util.function.Function;
  * ({@code -PldTest=ui_render_bench}), and writes {@code bench/ui_render_bench.{json,txt}} into the run's
  * output directory.
  *
- * <p>Every scene is warmed up and then measured once per pipeline in the same process: with subtrees out of view
- * skipped ({@code culled}) and with every subtree walked ({@code full_walk}, {@link UISubtreeCulling} off). The CPU
- * time of extracting the UI into the GUI render state is measured, and how many GPU draws Minecraft's GUI renderer then
- * makes of it. Timing passes alternate between them in several rounds so drift in clocks or
+ * <p>Every scene is warmed up and then measured once per pipeline in the same process: as it ships ({@code default}),
+ * with every subtree walked ({@code full_walk}, {@link UISubtreeCulling} off) and with elements sorted into Minecraft's
+ * own layers ({@code mc_layers}, {@link UIBatching} off). The CPU time of extracting the UI into the GUI render state is
+ * measured ({@code cpu}), then what Minecraft's GUI renderer takes to turn that into GPU draws ({@code gui}), and how
+ * many of them. Timing passes alternate between them in several rounds so drift in clocks or
  * background load hits both alike. Last, the UI's tick is timed with every subtree walked and with subtrees in which
  * nothing ticks skipped, again alternating.
  */
@@ -88,9 +94,14 @@ public class UIRenderBenchScenario implements UIScenario {
     private static final int WARMUP_FRAMES = Integer.getInteger("ldlib2.bench.warmup", 120);
     private static final int MEASURE_FRAMES = Integer.getInteger("ldlib2.bench.frames", 400);
     private static final int ROUNDS = Integer.getInteger("ldlib2.bench.rounds", 4);
+    /** Names of the scenes to run, separated by commas; all of them when unset. */
+    private static final String SCENES = System.getProperty("ldlib2.bench.scenes", "");
+    /** Where to write a flight recording of the run; none when unset. */
+    private static final String FLIGHT_RECORDING = System.getProperty("ldlib2.bench.jfr", "");
     private static final int SETTLE_FRAMES = 20;
     private static final int TICK_SAMPLES = 500;
-    private static final String[] PIPELINES = {"culled", "full_walk"};
+    private static final String[] PIPELINES = System.getProperty("ldlib2.bench.pipelines",
+            "default,full_walk,mc_layers").split(",");
 
     private record Scene(String name, String description, Function<TestContext, ModularUI> factory,
                          Consumer<TestContext> setup, @Nullable Function<TestContext, float[]> hover) {
@@ -142,6 +153,16 @@ public class UIRenderBenchScenario implements UIScenario {
     public void define(ScenarioBuilder s) {
         var previousVsync = new boolean[1];
         var previousLimit = new int[1];
+        var flight = new Recording[1];
+        s.step("start recording", ctx -> {
+            if (FLIGHT_RECORDING.isEmpty()) return;
+            try {
+                flight[0] = new Recording(Configuration.getConfiguration("profile"));
+                flight[0].start();
+            } catch (IOException | ParseException e) {
+                throw new RuntimeException(e);
+            }
+        });
         s.step("uncap the frame rate", ctx -> {
             var options = ctx.mc().options;
             previousVsync[0] = options.enableVsync().get();
@@ -150,6 +171,7 @@ public class UIRenderBenchScenario implements UIScenario {
             options.framerateLimit().set(Options.UNLIMITED_FRAMERATE_CUTOFF);
         });
         for (var scene : scenes()) {
+            if (!SCENES.isEmpty() && !List.of(SCENES.split(",")).contains(scene.name())) continue;
             s.group(scene.name(), g -> {
                 g.openModularUI(scene.name(), scene.factory())
                         .awaitScreen(ModularUIScreen.class)
@@ -180,13 +202,21 @@ public class UIRenderBenchScenario implements UIScenario {
                     }
                 });
                 g.step("time ticks " + scene.name(), ctx -> recordTicks(scene, ctx.requireUI()));
-                g.step("default pipeline", ctx -> UISubtreeCulling.setOverride(null)).closeScreen();
+                g.step("default pipeline", ctx -> restorePipeline()).closeScreen();
             });
         }
-        s.step("write results", this::writeResults)
+        s.step("write the recording", ctx -> {
+                    if (flight[0] == null) return;
+                    try (var recording = flight[0]) {
+                        recording.dump(Path.of(FLIGHT_RECORDING));
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                })
+                .step("write results", this::writeResults)
                 .teardown("stop timing and restore the frame rate", ctx -> {
                     UIRenderProfiler.stop();
-                    UISubtreeCulling.setOverride(null);
+                    restorePipeline();
                     var options = ctx.mc().options;
                     options.enableVsync().set(previousVsync[0]);
                     options.framerateLimit().set(previousLimit[0]);
@@ -194,14 +224,22 @@ public class UIRenderBenchScenario implements UIScenario {
     }
 
     private static ScenarioBuilder usePipeline(ScenarioBuilder g, String pipeline) {
-        return g.step("pipeline " + pipeline, ctx -> UISubtreeCulling.setOverride(
-                        pipeline.equals("full_walk") ? UISubtreeCulling.Mode.OFF : null))
+        return g.step("pipeline " + pipeline, ctx -> {
+                    UISubtreeCulling.setOverride(pipeline.equals("full_walk") ? UISubtreeCulling.Mode.OFF : null);
+                    UIBatching.setOverride(pipeline.equals("mc_layers") ? UIBatching.Mode.OFF : null);
+                })
                 .frames(SETTLE_FRAMES);
+    }
+
+    private static void restorePipeline() {
+        UISubtreeCulling.setOverride(null);
+        UIBatching.setOverride(null);
     }
 
     private static UIRenderProfiler.Result merge(List<UIRenderProfiler.Result> parts) {
         return new UIRenderProfiler.Result(concat(parts, UIRenderProfiler.Result::cpuNanos),
                 concat(parts, UIRenderProfiler.Result::framePeriods),
+                concat(parts, UIRenderProfiler.Result::guiNanos),
                 concat(parts, UIRenderProfiler.Result::guiDraws));
     }
 
@@ -246,6 +284,7 @@ public class UIRenderBenchScenario implements UIScenario {
         var o = new JsonObject();
         o.addProperty("frames", result.frames());
         o.add("cpuMs", statsMs(result.cpuNanos()));
+        o.add("guiMs", statsMs(result.guiNanos()));
         o.add("frameMs", statsMs(result.framePeriods()));
         o.addProperty("guiDraws", UIRenderProfiler.Result.stats(result.guiDraws()).p50());
         sceneJson(scene).add(pipeline, o);
@@ -277,7 +316,7 @@ public class UIRenderBenchScenario implements UIScenario {
 
     private void writeResults(TestContext ctx) {
         var root = new JsonObject();
-        root.addProperty("format", 3);
+        root.addProperty("format", 4);
         root.addProperty("rounds", ROUNDS);
         root.addProperty("window", ctx.mc().getWindow().getWidth() + "x" + ctx.mc().getWindow().getHeight());
         root.addProperty("guiScale", ctx.mc().getWindow().getGuiScale());
@@ -290,15 +329,16 @@ public class UIRenderBenchScenario implements UIScenario {
         var text = new StringBuilder();
         text.append("window=%s guiScale=%s rounds=%d\n".formatted(
                 root.get("window").getAsString(), root.get("guiScale").getAsString(), ROUNDS));
-        text.append("%-8s %-9s %9s %9s %9s %9s %7s\n".formatted("scene", "pipeline", "cpu_avg", "cpu_p95",
-                "frame_avg", "fps", "draws"));
+        text.append("%-8s %-9s %9s %9s %9s %9s %9s %7s\n".formatted("scene", "pipeline", "cpu_avg", "cpu_p95",
+                "gui_avg", "frame_avg", "fps", "draws"));
         results.forEach((name, scene) -> {
             for (var pipeline : PIPELINES) {
                 var timing = scene.getAsJsonObject(pipeline);
                 double frameMs = timing.getAsJsonObject("frameMs").get("mean").getAsDouble();
-                text.append("%-8s %-9s %9.3f %9.3f %9.3f %9.1f %7.0f\n".formatted(name, pipeline,
+                text.append("%-8s %-9s %9.3f %9.3f %9.3f %9.3f %9.1f %7.0f\n".formatted(name, pipeline,
                         timing.getAsJsonObject("cpuMs").get("mean").getAsDouble(),
                         timing.getAsJsonObject("cpuMs").get("p95").getAsDouble(),
+                        timing.getAsJsonObject("guiMs").get("mean").getAsDouble(),
                         frameMs, frameMs > 0 ? 1000 / frameMs : 0, timing.get("guiDraws").getAsDouble()));
             }
         });
@@ -369,7 +409,7 @@ public class UIRenderBenchScenario implements UIScenario {
         view.focusElement(root.getChildren().isEmpty() ? root : root.getChildren().getFirst());
     }
 
-    private static ModularUI codeScene(TestContext ctx) {
+    static ModularUI codeScene(TestContext ctx) {
         var code = new CodeEditor().setLanguage(Languages.LSS);
         code.setValue(lssSource(ctx), false);
         code.layout(layout -> layout.widthPercent(100).heightPercent(100));
@@ -495,7 +535,7 @@ public class UIRenderBenchScenario implements UIScenario {
                 scroller.getPositionY() + scroller.getSizeHeight() / 2};
     }
 
-    private static ModularUI itemScene(TestContext ctx) {
+    static ModularUI itemScene(TestContext ctx) {
         var root = new UIElement();
         root.layout(layout -> layout.flexDirection(FlexDirection.ROW).flexWrap(FlexWrap.WRAP).paddingAll(2).gapAll(2));
         for (var item : items(192)) {

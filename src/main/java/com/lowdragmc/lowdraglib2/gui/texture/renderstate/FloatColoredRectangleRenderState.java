@@ -1,5 +1,6 @@
 package com.lowdragmc.lowdraglib2.gui.texture.renderstate;
 
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.ElementArea;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
@@ -37,8 +38,8 @@ public record FloatColoredRectangleRenderState(
         int col10,
         @Nullable ScreenRectangle scissorArea
     ) {
-        this(pipeline, textureSetup, pose, x0, y0, x1, y1, col00, col01, co11, col10, scissorArea,
-                FloatBlitRenderState.getBounds(x0, y0, x1, y1, pose, scissorArea));
+        var area = ElementArea.of(x0, y0, x1, y1, pose, scissorArea);
+        this(pipeline, textureSetup, pose, x0, y0, x1, y1, col00, col01, co11, col10, area.scissor(), area.bounds());
     }
 
     @Override

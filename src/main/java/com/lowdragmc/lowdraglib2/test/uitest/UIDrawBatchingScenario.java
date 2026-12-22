@@ -1,14 +1,19 @@
 package com.lowdragmc.lowdraglib2.test.uitest;
 
+import com.lowdragmc.lowdraglib2.LDLib2;
+import com.lowdragmc.lowdraglib2.client.shader.LDLibRenderPipelines;
+import com.lowdragmc.lowdraglib2.client.LDLibClientConfig;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.gui.texture.SDFRectTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.SpriteTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.rendering.GuiTextureRenderer;
 import com.lowdragmc.lowdraglib2.gui.texture.rendering.GuiTextureRendererRegistry;
+import com.lowdragmc.lowdraglib2.gui.texture.renderstate.FloatLineStripRenderState;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElementRenderer;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElementRendererRegistry;
+import com.lowdragmc.lowdraglib2.gui.ui.data.Clip;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
@@ -16,19 +21,27 @@ import com.lowdragmc.lowdraglib2.gui.ui.rendering.IGUIContext;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.UIRenderProfiler;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.MCSprites;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
+import com.lowdragmc.lowdraglib2.gui.util.DrawerHelperClient;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.FlexWrap;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector2f;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
 import java.util.function.IntFunction;
 
 /**
@@ -42,6 +55,7 @@ public class UIDrawBatchingScenario implements UIScenario {
     private static final int FEW = 12, MANY = 96;
     /** Draws the larger grid may add: cells that overlap a neighbour can sit a layer higher. */
     private static final int SLACK = 4;
+    private static final int GRAPH_DRAWS = 40;
 
     @Override
     public void configure(ScenarioOptions options) {
@@ -50,11 +64,59 @@ public class UIDrawBatchingScenario implements UIScenario {
 
     @Override
     public void define(ScenarioBuilder s) {
-        s.step("register the text cell", ctx -> UIElementRendererRegistry.register(TextCell.class, TextCell.RENDERER));
+        s.step("register the renderers", ctx -> {
+            UIElementRendererRegistry.register(TextCell.class, TextCell.RENDERER);
+            UIElementRendererRegistry.register(LineCell.class, LineCell.RENDERER);
+            UIElementRendererRegistry.register(Lines.class, Lines.RENDERER);
+        });
         grid(s, "ldlib_widgets", UIDrawBatchingScenario::widgetCell);
         grid(s, "minecraft_text", index -> new TextCell(index, false));
         grid(s, "minecraft_text_mixed_pages", index -> new TextCell(index, true));
         grid(s, "tiled_sprites", UIDrawBatchingScenario::spriteCell);
+        grid(s, "clipped_cells", UIDrawBatchingScenario::clippedCell);
+        grid(s, "overlapping_fills", UIDrawBatchingScenario::overlappingCell);
+        grid(s, "overlapping_lines", index -> new LineCell(index, false));
+        grid(s, "overlapping_wires", index -> new LineCell(index, true));
+
+        s.group("node graph", g -> g
+                .openModularUI("graph", UIRenderBenchScenario::graphScene)
+                .awaitScreen(ModularUIScreen.class)
+                .awaitModularUI()
+                .frames(20)
+                .step("count draws", ctx -> UIRenderProfiler.start())
+                .frames(5)
+                .step("a hundred nodes and their wires share draws", ctx -> {
+                    double draws = UIRenderProfiler.Result.stats(UIRenderProfiler.stop().guiDraws()).p50();
+                    ctx.log("node graph: %.0f draws".formatted(draws));
+                    ctx.check("node graph: draws", draws > 0 && draws <= GRAPH_DRAWS, "<= " + GRAPH_DRAWS, draws);
+                })
+                .step("turn batching off in the config", ctx -> LDLibClientConfig.INSTANCE.uiBatching.set(false))
+                .frames(3)
+                .step("count draws", ctx -> UIRenderProfiler.start())
+                .frames(3)
+                .step("the layers are Minecraft's", ctx -> {
+                    double draws = UIRenderProfiler.Result.stats(UIRenderProfiler.stop().guiDraws()).p50();
+                    ctx.check("node graph, batching off: draws", draws > GRAPH_DRAWS * 4, "> " + GRAPH_DRAWS * 4, draws);
+                    LDLibClientConfig.INSTANCE.uiBatching.set(true);
+                })
+                .closeScreen());
+
+        s.group("lines drawn as quads", g -> g
+                .openModularUI("lines", ctx -> UIRenderBenchScenario.themed(ctx, new UIElement().addChild(new Lines())))
+                .awaitScreen(ModularUIScreen.class)
+                .awaitModularUI()
+                .step("opaque backdrop, strips", ctx -> {
+                    UIFrameEquivalence.opaqueBackdrop(ctx);
+                    Lines.strips = true;
+                })
+                .frames(5)
+                .step("grab", ctx -> ctx.put("strips", UIFrameEquivalence.grab()))
+                .step("quads", ctx -> Lines.strips = false)
+                .frames(5)
+                .step("the same pixels", ctx -> UIFrameEquivalence.expectSame(ctx, ctx.scenarioName(),
+                        "lines_strips_vs_quads", ctx.get("strips"), UIFrameEquivalence.grab(), 1))
+                .step("release", ctx -> ctx.state().remove("strips"))
+                .closeScreen());
 
         s.group("sprites drawn as one element", g -> g
                 .openModularUI("sprites", UIDrawBatchingScenario::spriteScene)
@@ -76,7 +138,8 @@ public class UIDrawBatchingScenario implements UIScenario {
                     UIFrameEquivalence.thawClock();
                 })
                 .closeScreen());
-        s.teardown("live clock, default sprites", ctx -> {
+        s.teardown("live clock, default sprites and config", ctx -> {
+            LDLibClientConfig.INSTANCE.uiBatching.set(true);
             UIFrameEquivalence.thawClock();
             useSprites(null);
         });
@@ -152,6 +215,111 @@ public class UIDrawBatchingScenario implements UIScenario {
                 : Sprites.BORDER));
         cell.addChildren(new Label().setText("Cell " + index), new Button().setText("生命 " + index));
         return cell;
+    }
+
+    /** Clips what it holds, none of which reaches the clip. */
+    private static UIElement clippedCell(int index) {
+        var clip = new UIElement();
+        clip.layout(layout -> layout.paddingAll(2));
+        clip.style(style -> style.clip(Clip.SCISSOR));
+        var content = new UIElement();
+        content.layout(layout -> layout.paddingAll(1));
+        clip.addChild(content.addChild(widgetCell(index)));
+        return clip;
+    }
+
+    private static UIElement overlappingCell(int index) {
+        var cell = new UIElement();
+        cell.layout(layout -> layout.width(70).height(34));
+        if (index > 0) cell.layout(layout -> layout.marginLeft(-40));
+        cell.style(style -> style.backgroundTexture(SDFRectTexture.of(0x90000000 | index * 0x3C6EF3 & 0xFFFFFF)
+                .setRadius(5)));
+        return cell;
+    }
+
+    /** A line that reaches over the cells beside and below it. */
+    private static final class LineCell extends UIElement {
+        private static final UIElementRenderer<LineCell> RENDERER = new UIElementRenderer<LineCell>() {
+            @Override
+            public void drawContents(LineCell element, IGUIContext context) {
+                UIElementRenderer.super.drawContents(element, context);
+                if (context instanceof GUIContext guiContext) element.draw(guiContext);
+            }
+        };
+        private final int index;
+        private final boolean wire;
+
+        private LineCell(int index, boolean wire) {
+            this.index = index;
+            this.wire = wire;
+            layout(layout -> layout.width(70).height(34));
+        }
+
+        private void draw(GUIContext context) {
+            float x = getPositionX(), y = getPositionY();
+            var points = List.of(new Vector2f(x, y), new Vector2f(x + 60, y + 10), new Vector2f(x + 90, y + 50),
+                    new Vector2f(x + 130, y + 60));
+            int color = 0xA0000000 | index * 0x3C6EF3 & 0xFFFFFF;
+            if (wire) {
+                DrawerHelperClient.drawTexLines(context, LDLibRenderPipelines.GRAPH_WIRE, TextureSetup.noTexture(),
+                        points, color, 0xC0FFFFFF, 5);
+            } else {
+                DrawerHelperClient.drawLines(context, points, color, 0xC0FFFFFF, 2);
+            }
+        }
+    }
+
+    /** Random lines and wires, drawn as triangle strips or the way the UI draws them. */
+    private static final class Lines extends UIElement {
+        private static final GuiPipeline WIRE_STRIP = strip(LDLibRenderPipelines.GRAPH_WIRE, "wire_strip");
+        private static final GuiPipeline LINE_STRIP = strip(LDLibRenderPipelines.STRIP_LINES, "line_strip");
+        private static final UIElementRenderer<Lines> RENDERER = new UIElementRenderer<Lines>() {
+            @Override
+            public void drawContents(Lines element, IGUIContext context) {
+                UIElementRenderer.super.drawContents(element, context);
+                if (context instanceof GUIContext guiContext) element.draw(guiContext);
+            }
+        };
+        private static boolean strips;
+
+        private Lines() {
+            layout(layout -> layout.widthPercent(100).heightPercent(100));
+        }
+
+        private static GuiPipeline strip(GuiPipeline pipeline, String name) {
+            var strip = pipeline.pipeline().toBuilder().withLocation(LDLib2.id("pipeline/test_" + name))
+                    .withPrimitiveTopology(PrimitiveTopology.TRIANGLE_STRIP).build();
+            return GuiPipeline.of(() -> strip);
+        }
+
+        private void draw(GUIContext context) {
+            var random = new Random(5);
+            for (int i = 0; i < 80; i++) {
+                var points = new ArrayList<Vector2f>();
+                float x = random.nextFloat() * getSizeWidth(), y = random.nextFloat() * getSizeHeight();
+                for (int j = 0; j < 2 + i % 12; j++) {
+                    points.add(new Vector2f(x, y));
+                    // a repeated point now and then, and sharp turns
+                    if (random.nextInt(6) > 0) {
+                        x += (random.nextFloat() - 0.4f) * 60;
+                        y += (random.nextFloat() - 0.5f) * 60;
+                    }
+                }
+                boolean wire = i % 2 == 0;
+                int start = 0x80000000 | random.nextInt(0x1000000), end = 0xE0000000 | random.nextInt(0x1000000);
+                float halfWidth = wire ? 1 + random.nextFloat() * 6 : 0.4f + random.nextFloat() * 3;
+                if (strips) {
+                    context.addGuiElement(new FloatLineStripRenderState(wire ? WIRE_STRIP : LINE_STRIP,
+                            TextureSetup.noTexture(), context.pose.copyPose(), points, start, end, halfWidth, wire,
+                            context.peekScissor()));
+                } else if (wire) {
+                    DrawerHelperClient.drawTexLines(context, LDLibRenderPipelines.GRAPH_WIRE, TextureSetup.noTexture(),
+                            points, start, end, halfWidth);
+                } else {
+                    DrawerHelperClient.drawLines(context, points, start, end, halfWidth);
+                }
+            }
+        }
     }
 
     /** Text in Minecraft's own font between fills that lie under it and over it. */

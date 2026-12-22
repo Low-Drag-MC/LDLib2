@@ -1,6 +1,7 @@
 package com.lowdragmc.lowdraglib2.gui.texture.renderstate;
 
 import com.lowdragmc.lowdraglib2.gui.texture.SpriteTexture.WrapMode;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.batch.ElementArea;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
@@ -47,12 +48,12 @@ public record FloatSpriteRenderState(
         int color,
         @Nullable ScreenRectangle scissorArea
     ) {
+        // corners reach past a sprite drawn smaller than its borders
+        var area = ElementArea.of(Math.min(x, x + width - borderRight), Math.min(y, y + height - borderBottom),
+                Math.max(x + width, x + borderLeft), Math.max(y + height, y + borderTop), pose, scissorArea);
         this(pipeline, textureSetup, pose, x, y, width, height, borderLeft, borderTop, borderRight, borderBottom,
                 u0, v0, u1, v1, centerU0, centerV0, centerU1, centerV1, wrapMode, tileWidth, tileHeight, color,
-                // corners reach past a sprite drawn smaller than its borders
-                scissorArea, FloatBlitRenderState.getBounds(
-                        Math.min(x, x + width - borderRight), Math.min(y, y + height - borderBottom),
-                        Math.max(x + width, x + borderLeft), Math.max(y + height, y + borderTop), pose, scissorArea));
+                area.scissor(), area.bounds());
     }
 
     @Override

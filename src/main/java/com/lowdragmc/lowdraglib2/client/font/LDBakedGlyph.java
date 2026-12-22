@@ -41,10 +41,11 @@ public class LDBakedGlyph implements BakedGlyph, EffectGlyph {
     private final float right;
     private final float up;
     private final float down;
+    private final float inkInset;
 
     public LDBakedGlyph(GlyphInfo info, GlyphRenderTypes renderTypes, GpuTextureView textureView,
                         GpuSampler sampler, float u0, float u1, float v0, float v1,
-                        float left, float right, float up, float down) {
+                        float left, float right, float up, float down, float inkInset) {
         this.info = info;
         this.renderTypes = renderTypes;
         this.textureView = textureView;
@@ -57,6 +58,7 @@ public class LDBakedGlyph implements BakedGlyph, EffectGlyph {
         this.right = right;
         this.up = up;
         this.down = down;
+        this.inkInset = inkInset;
     }
 
     @Override
@@ -182,7 +184,7 @@ public class LDBakedGlyph implements BakedGlyph, EffectGlyph {
         return instance.x() + right
                 + (instance.hasShadow() ? instance.shadowOffset() : 0f)
                 + (instance.style().isItalic() ? Math.max(shearTop(), shearBottom()) : 0f)
-                + extraThickness(instance.style().isBold());
+                + (instance.style().isBold() ? instance.boldOffset() + extraThickness(true) : 0f);
     }
 
     private float bottom(GlyphInstance instance) {
@@ -210,6 +212,11 @@ public class LDBakedGlyph implements BakedGlyph, EffectGlyph {
         @Override
         public float bottom() {
             return glyph.bottom(this);
+        }
+
+        @Override
+        public float inkInset() {
+            return glyph.inkInset;
         }
 
         @Override
