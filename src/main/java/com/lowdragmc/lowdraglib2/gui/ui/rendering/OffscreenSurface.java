@@ -10,12 +10,11 @@ import org.jetbrains.annotations.Nullable;
  * A UI destination that is not the game window: a render target of its own, presented somewhere else.
  *
  * <p>Its gui scale follows the game window's unless {@link #setGuiScaleSetting} gives it one of its
- * own. Everything LDLib2 turns from gui units into pixels while drawing into it — the projection and
- * scissor box (through {@link IGuiRendererExt#ldlib2$pushOrthoOverride}), input mapping, LDLib2's own
- * text — reads {@link #guiScale()} here, so changing it never touches the game window. Code that reads
- * the game window's scale directly still gets the game's; notably vanilla's {@code GuiRenderer} sizes
- * picture-in-picture textures (scenes) and the item atlas by it, so those keep the game's resolution
- * and are stretched to this surface's.
+ * own. Everything that turns gui units into pixels while drawing into it reads {@link #guiScale()}
+ * here: vanilla's {@code GuiRenderer} - projection, scissor box, picture-in-picture textures (scenes)
+ * and the item atlas - through {@link IGuiRendererExt#ldlib2$windowOverride}, and LDLib2's own input
+ * mapping and text directly. Changing it never touches the game window. Code that reads the game
+ * window's scale directly still gets the game's.
  */
 public final class OffscreenSurface implements UISurface {
 

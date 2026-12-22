@@ -29,7 +29,8 @@ import org.jspecify.annotations.Nullable;
 public record ElementArea(@Nullable ScreenRectangle scissor, @Nullable ScreenRectangle bounds) {
     /** How close to a pixel's centre, in pixels, an edge may pass and still count as covering it. */
     private static final double ON_CENTRE = 1 / 64d;
-    private static final ElementArea NOTHING = new ElementArea(null, null);
+    /** Of an element that is not to be drawn. */
+    public static final ElementArea NOTHING = new ElementArea(null, null);
 
     /** The area of a shape inside the box between two corners, in the units of {@code pose}. */
     public static ElementArea of(float x0, float y0, float x1, float y1, Matrix3x2fc pose,
@@ -38,7 +39,8 @@ public record ElementArea(@Nullable ScreenRectangle scissor, @Nullable ScreenRec
     }
 
     /**
-     * @param fringe how many pixels past the box the shape is still visible, as an anti-aliased edge is
+     * @param fringe how many pixels past the box the shape is still visible, as an anti-aliased edge is, under a pose
+     *               that does not stretch it
      */
     public static ElementArea of(float x0, float y0, float x1, float y1, float fringe, Matrix3x2fc pose,
                                  @Nullable ScreenRectangle scissor) {
@@ -46,16 +48,17 @@ public record ElementArea(@Nullable ScreenRectangle scissor, @Nullable ScreenRec
         float ay = pose.m01() * x0, by = pose.m01() * x1, cy = pose.m11() * y0, dy = pose.m11() * y1;
         var surface = UISurface.current();
         double scaleX = surface.pixelsPerUnitX(), scaleY = surface.pixelsPerUnitY();
+        if (fringe > 0) fringe *= stretch(pose);
         return of((Math.min(ax, bx) + Math.min(cx, dx) + pose.m20()) * scaleX - fringe,
                 (Math.min(ay, by) + Math.min(cy, dy) + pose.m21()) * scaleY - fringe,
                 (Math.max(ax, bx) + Math.max(cx, dx) + pose.m20()) * scaleX + fringe,
                 (Math.max(ay, by) + Math.max(cy, dy) + pose.m21()) * scaleY + fringe,
-                scaleX, scaleY, scissor, dropsClips());
+                scaleX, scaleY, scissor, UIBatching.mode());
     }
 
     /** From edges in pixels, on a target {@code scaleX} by {@code scaleY} pixels to a gui unit. */
     static ElementArea of(double x0, double y0, double x1, double y1, double scaleX, double scaleY,
-                          @Nullable ScreenRectangle scissor, boolean dropClip) {
+                          @Nullable ScreenRectangle scissor, UIBatching.Mode mode) {
         // a pixel is covered when its centre is; a shape between two centres still gets the one it starts in
         long left = firstCovered(x0), right = Math.max(left + 1, endCovered(x1));
         long top = firstCovered(y0), bottom = Math.max(top + 1, endCovered(y1));
@@ -64,8 +67,14 @@ public record ElementArea(@Nullable ScreenRectangle scissor, @Nullable ScreenRec
             // the pixels PreciseScissor#quantize lets through
             long clipLeft = Math.round(clip.left() * scaleX), clipRight = Math.round(clip.right() * scaleX);
             long clipTop = Math.round(clip.top() * scaleY), clipBottom = Math.round(clip.bottom() * scaleY);
-            if (dropClip && left >= clipLeft && right <= clipRight && top >= clipTop && bottom <= clipBottom) {
+            if (mode.searchesLayers() && left >= clipLeft && right <= clipRight && top >= clipTop && bottom <= clipBottom) {
                 scissor = null;
+            } else if (mode == UIBatching.Mode.IN_ORDER && clipLeft < clipRight && clipTop < clipBottom) {
+                // the reference: whether anything is left inside the clip is up to the scissor
+                left = clipLeft;
+                right = clipRight;
+                top = clipTop;
+                bottom = clipBottom;
             } else {
                 left = Math.max(left, clipLeft);
                 right = Math.min(right, clipRight);
@@ -82,9 +91,12 @@ public record ElementArea(@Nullable ScreenRectangle scissor, @Nullable ScreenRec
         return new ElementArea(scissor, bounds);
     }
 
-    private static boolean dropsClips() {
-        var mode = UIBatching.mode();
-        return mode == UIBatching.Mode.ON || mode == UIBatching.Mode.VERIFY;
+    /** The scale along the longest direction over the one along the shortest; 1 for any zoom or rotation. */
+    static float stretch(Matrix3x2fc pose) {
+        float squares = pose.m00() * pose.m00() + pose.m01() * pose.m01() + pose.m10() * pose.m10() + pose.m11() * pose.m11();
+        float area = 2 * Math.abs(pose.m00() * pose.m11() - pose.m01() * pose.m10());
+        if (!(area > 0)) return 1;
+        return (squares + (float) Math.sqrt(Math.max(0, squares * squares - area * area))) / area;
     }
 
     private static long firstCovered(double edge) {

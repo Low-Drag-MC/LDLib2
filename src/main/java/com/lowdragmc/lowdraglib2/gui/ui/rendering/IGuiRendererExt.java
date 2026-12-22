@@ -97,8 +97,8 @@ public interface IGuiRendererExt {
     /// a surface with a scale of its own would otherwise lay out at one scale and rasterise items at
     /// another.
     ///
-    /// A visual layer needs none of this: its off-target is allocated at the game window's size, so
-    /// vanilla's numbers already are the right ones.
+    /// A visual layer adds nothing of its own: its off-target has the size of the surface it is
+    /// drawn for, so whatever holds for that one holds for the layer.
     ///
     /// Only the three fields above are set. {@code appropriateLineWidth} and {@code isMinimized} are
     /// left at their defaults deliberately: no reader reached through this redirect touches them, and

@@ -14,10 +14,27 @@ import java.util.List;
 /** The layers of one {@link GuiRenderState}: which one an element goes on, and in what order each is drawn. */
 @ApiStatus.Internal
 public final class FrameLayers {
+    private static final List<FrameLayers> FREE = new ArrayList<>();
+
     private final BatchKeys keys = new BatchKeys();
     private final LayerIndex index = new LayerIndex();
     private final LayerSorter<GuiElementRenderState> sorter = new LayerSorter<>(keys::of);
     private final List<List<GuiElementRenderState>> sorting = new ArrayList<>();
+
+    private FrameLayers() {
+    }
+
+    /** Layers to use until {@link #release}. Shared because visual layers and windows start a render state each frame. */
+    public static FrameLayers acquire() {
+        return FREE.isEmpty() ? new FrameLayers() : FREE.removeLast();
+    }
+
+    public void release() {
+        index.clear(1, 1);
+        keys.clear();
+        sorting.clear();
+        FREE.add(this);
+    }
 
     /** Forgets the elements, for a new stratum: nothing on it is ever drawn below the last one's. */
     public void beginStratum(float screenWidth, float screenHeight) {
@@ -30,10 +47,10 @@ public final class FrameLayers {
         return index.place(UIBatching.key(area, keys), box.left(), box.top(), box.right(), box.bottom());
     }
 
-    /** Counts {@code area} as being on {@code layer}, where it was put without asking. */
-    public void add(ScreenArea area, ScreenRectangle bounds, int layer) {
+    /** Keeps whatever is placed over {@code bounds} from now on above {@code layer}, where something was put by hand. */
+    public void cover(ScreenRectangle bounds, int layer) {
         var box = IPreciseScissor.clipOf(bounds);
-        index.add(UIBatching.key(area, keys), box.left(), box.top(), box.right(), box.bottom(), layer);
+        index.add(LayerIndex.ALONE, box.left(), box.top(), box.right(), box.bottom(), layer);
     }
 
     /** Takes the next layer {@link #sort} is about, bottom to top. */
@@ -45,13 +62,6 @@ public final class FrameLayers {
 
     public void sort(Comparator<GuiElementRenderState> order) {
         sorter.sort(sorting, order);
-        sorting.clear();
-    }
-
-    /** Forgets the frame. */
-    public void reset() {
-        index.clear(1, 1);
-        keys.clear();
         sorting.clear();
     }
 }

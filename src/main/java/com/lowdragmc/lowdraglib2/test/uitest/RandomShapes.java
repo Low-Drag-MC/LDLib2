@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.UIElementRenderer;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElementRendererRegistry;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.IGUIContext;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.UISurface;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.MCSprites;
 import com.lowdragmc.lowdraglib2.gui.util.DrawerHelperClient;
 import net.minecraft.client.Minecraft;
@@ -63,7 +64,7 @@ final class RandomShapes extends UIElement {
                 context.pose.pushPose();
                 context.pose.translate(random.nextInt(60), random.nextInt(40));
                 float zoom = 0.4f + random.nextFloat() * 1.4f;
-                context.pose.scale(zoom, zoom);
+                context.pose.scale(zoom, random.nextInt(3) == 0 ? zoom * (0.4f + random.nextFloat() * 2) : zoom);
                 if (random.nextInt(3) == 0) context.pose.rotate((random.nextFloat() - 0.5f) * 0.8f);
             }
             shape(context, random);
@@ -144,7 +145,7 @@ final class RandomShapes extends UIElement {
 
     private void paint(GUIContext context, Random random, float x, float y, float width, float height) {
         int color = 0x90000000 | random.nextInt(0x1000000), other = 0xB0000000 | random.nextInt(0x1000000);
-        switch (random.nextInt(11)) {
+        switch (random.nextInt(12)) {
             case 0, 1 -> DrawerHelperClient.drawSolidRect(context, x, y, width, height, color);
             case 2 -> DrawerHelperClient.drawGradientRect(context, x, y, width, height, color, other, random.nextBoolean());
             case 3 -> context.fillRoundedRect(x, y, width, height, radius(random), color);
@@ -177,6 +178,7 @@ final class RandomShapes extends UIElement {
                 context.graphics.fill((int) x + 4, (int) y + 3, (int) x + 14, (int) y + 9, 0xFF000000 | color);
                 if (!under) sliver(context, random, (int) x + 14, (int) y + 9, other);
             }
+            case 10 -> corners(context, random, x, y, color, other);
             default -> context.addGuiElement(new FloatHSBRectRenderState(LDLibRenderPipelines.HSB,
                     TextureSetup.noTexture(), context.pose.copyPose(), x, y, x + width, y + height,
                     new float[]{random.nextInt(360), 1, 1, 0.6f}, new float[]{random.nextInt(360), 1, 1, 0.6f},
@@ -190,6 +192,27 @@ final class RandomShapes extends UIElement {
         boolean beside = random.nextBoolean();
         context.fillRoundedRect(beside ? right - sliver : right - 10, beside ? bottom - 6 : bottom - sliver, 10, 6,
                 new Vector4f(), 0xFF000000 | color);
+    }
+
+    /** Two shapes whose corners all but meet under a pose that stretches them, which carries a soft edge further. */
+    private static void corners(GUIContext context, Random random, float x, float y, int color, int other) {
+        float scaleX = 1, scaleY = 1;
+        if (random.nextBoolean()) {
+            scaleX += random.nextFloat() * 5;
+        } else {
+            scaleY += random.nextFloat() * 5;
+        }
+        var surface = UISurface.current();
+        float gapX = (float) (random.nextFloat() * 2 / surface.pixelsPerUnitX()) / scaleX;
+        float gapY = (float) (random.nextFloat() * 2 / surface.pixelsPerUnitY()) / scaleY;
+        boolean softFirst = random.nextBoolean();
+        context.pose.pushPose();
+        context.pose.translate(x, y);
+        context.pose.scale(scaleX, scaleY);
+        if (softFirst) context.fillRoundedRect(0, 0, 6, 6, new Vector4f(), 0xFF000000 | color);
+        DrawerHelperClient.drawSolidRect(context, 6 + gapX, 6 + gapY, 5, 5, 0xFF000000 | other);
+        if (!softFirst) context.fillRoundedRect(0, 0, 6, 6, new Vector4f(), 0xFF000000 | color);
+        context.pose.popPose();
     }
 
     private static Vector4f radius(Random random) {
