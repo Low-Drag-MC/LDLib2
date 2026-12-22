@@ -42,6 +42,7 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector3i;
 
@@ -70,6 +71,8 @@ public class TestConfigurators implements IMenuTest, IConfigurable, IPersistedSe
     private Direction enumValue = Direction.NORTH;
     @Configurable
     private Vector3f vector3fValue = new Vector3f(0, 0, 0);
+    @Configurable
+    private Vector3d vector3dValue = new Vector3d(29_999_999.5, 64, -16_777_217.5);
     @Configurable
     private Vector3i vector3iValue = new Vector3i(0, 0, 0);
     @Configurable
