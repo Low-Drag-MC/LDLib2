@@ -124,7 +124,8 @@ public class PortBuilder implements IInputPortBuilder<PortBuilder>, IOutputPortB
                 constant.setDefaultValue(snapshotDefault);
                 constant.setValue(snapshotDefault);
             }
-            constant.setCustomCodec(snapshotCodec);
+            var typeHandle = constant.getTypeHandle();
+            constant.setCustomCodec(snapshotCodec != null || typeHandle == null ? snapshotCodec : typeHandle.getCustomCodec());
             constant.setSerializationEnabled(!snapshotSerializeDisabled);
         };
     }

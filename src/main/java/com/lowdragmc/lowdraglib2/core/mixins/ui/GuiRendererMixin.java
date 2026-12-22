@@ -8,6 +8,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.rendering.IGuiRenderStateExt;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.IGuiRendererExt;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.IPreciseScissor;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.PreciseScissor;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.UIRenderProfiler;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.api.commands.RenderPass;
@@ -269,6 +270,13 @@ public abstract class GuiRendererMixin implements IGuiRendererExt {
         if (!ldlib2$frameCaptured && ldlib2$isGameGuiPass()) {
             ldlib2$frameCaptured = true;
             GameFrameCapture.copyAtEnd(Minecraft.getInstance().gameRenderer.mainRenderTarget());
+        }
+    }
+
+    @Inject(method = "draw", at = @At("TAIL"))
+    private void ldlib2$countDraws(CallbackInfo ci) {
+        if (ldlib2$isGameGuiPass()) {
+            UIRenderProfiler.guiDrawn(draws.size());
         }
     }
 

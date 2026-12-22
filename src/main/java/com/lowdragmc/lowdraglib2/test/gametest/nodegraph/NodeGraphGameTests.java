@@ -42,6 +42,8 @@ public final class NodeGraphGameTests {
         GraphNodePreviewTest.registerFunctions();
         GraphWireReroutePointTest.registerFunctions();
         GraphVariableDescriptionGameTest.registerFunctions();
+        PortConstantGameTest.registerFunctions();
+        TypeCodecGameTest.registerFunctions();
         TEST_FUNCTIONS.register(eventBus);
         eventBus.addListener(NodeGraphGameTests::registerGameTests);
     }
@@ -76,6 +78,8 @@ public final class NodeGraphGameTests {
         GraphNodePreviewTest.register(event, environment);
         GraphWireReroutePointTest.register(event, environment);
         GraphVariableDescriptionGameTest.register(event, environment);
+        PortConstantGameTest.register(event, environment);
+        TypeCodecGameTest.register(event, environment);
     }
 
     static void registerFunctionTest(

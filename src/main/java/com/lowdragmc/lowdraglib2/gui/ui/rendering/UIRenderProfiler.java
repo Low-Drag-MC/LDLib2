@@ -10,8 +10,9 @@ import java.util.Arrays;
  * Measures what extracting {@code ModularUI}s into the GUI render state costs, frame by frame. Off unless a benchmark
  * turns it on; every hook is a single static boolean check while it is off.
  *
- * <p>A "UI frame" is the outermost {@code ModularUI} draw pass of a rendered frame, after style and layout. Only CPU
- * time is measured: the GPU work happens later, in Minecraft's GUI renderer, the same way for every screen.
+ * <p>A "UI frame" is the outermost {@code ModularUI} draw pass of a rendered frame, after style and layout; its CPU
+ * time is what is measured. Minecraft's GUI renderer turns the render state into GPU draws later, for the whole GUI at
+ * once, so their number is counted per rendered frame rather than per UI.
  */
 @ApiStatus.Internal
 public final class UIRenderProfiler {
@@ -22,6 +23,7 @@ public final class UIRenderProfiler {
 
     private static final LongArrayList cpuNanos = new LongArrayList();
     private static final LongArrayList framePeriods = new LongArrayList();
+    private static final LongArrayList guiDraws = new LongArrayList();
 
     private UIRenderProfiler() {
     }
@@ -36,7 +38,7 @@ public final class UIRenderProfiler {
     public static Result stop() {
         RenderSystem.assertOnRenderThread();
         enabled = false;
-        var result = new Result(cpuNanos.toLongArray(), framePeriods.toLongArray());
+        var result = new Result(cpuNanos.toLongArray(), framePeriods.toLongArray(), guiDraws.toLongArray());
         reset();
         return result;
     }
@@ -46,6 +48,7 @@ public final class UIRenderProfiler {
         lastFrameStart = 0;
         cpuNanos.clear();
         framePeriods.clear();
+        guiDraws.clear();
     }
 
     public static void beginUIFrame() {
@@ -62,8 +65,15 @@ public final class UIRenderProfiler {
         cpuNanos.add(System.nanoTime() - frameStart);
     }
 
-    /** Everything one collection produced, one entry per UI frame. */
-    public record Result(long[] cpuNanos, long[] framePeriods) {
+    /** The GUI renderer drew the game's GUI for this frame, in {@code draws} GPU draws. */
+    public static void guiDrawn(int draws) {
+        if (enabled) guiDraws.add(draws);
+    }
+
+    /**
+     * Everything one collection produced: one entry per UI frame, and in {@code guiDraws} one per rendered frame.
+     */
+    public record Result(long[] cpuNanos, long[] framePeriods, long[] guiDraws) {
 
         public int frames() {
             return cpuNanos.length;

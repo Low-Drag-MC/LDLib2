@@ -72,6 +72,8 @@ public class SceneEditor extends UIElement implements IScene {
     protected int tipsDuration = 0;
     @Getter
     protected Map<UUID, ISceneObject> sceneObjects = new LinkedHashMap<>();
+    @Nullable
+    private List<ISceneObject> rootSceneObjects;
     @Getter
     protected final TransformGizmo transformGizmo;
 
@@ -372,14 +374,32 @@ public class SceneEditor extends UIElement implements IScene {
         return sceneObjects.values();
     }
 
+    /**
+     * Walked from every frame and tick, so kept rather than looked for among all the objects each time.
+     */
+    @Override
+    public List<ISceneObject> getRootSceneObjects() {
+        if (rootSceneObjects == null) {
+            rootSceneObjects = List.copyOf(IScene.super.getRootSceneObjects());
+        }
+        return rootSceneObjects;
+    }
+
+    @Override
+    public void onSceneObjectParentChanged(ISceneObject sceneObject) {
+        rootSceneObjects = null;
+    }
+
     @Override
     public void addSceneObjectInternal(ISceneObject sceneObject) {
         sceneObjects.put(sceneObject.id(), sceneObject);
+        rootSceneObjects = null;
     }
 
     @Override
     public void removeSceneObjectInternal(ISceneObject sceneObject) {
         sceneObjects.remove(sceneObject.id(), sceneObject);
+        rootSceneObjects = null;
     }
 
     @Override
@@ -391,7 +411,7 @@ public class SceneEditor extends UIElement implements IScene {
                 screenTips.setText("");
             }
         }
-        for (ISceneObject sceneObject : sceneObjects.values()) {
+        for (ISceneObject sceneObject : getRootSceneObjects()) {
             sceneObject.executeAll(ISceneObject::updateTick);
         }
         if (transformGizmo.isActive()) {
@@ -414,7 +434,7 @@ public class SceneEditor extends UIElement implements IScene {
                 }
                 // and the rest nearest-first, stopping at the first that consumes — which is what
                 // ISceneInteractable#onMouseClick has always said its return value means
-                return ScenePicking.click(sceneObjects.values(), ray);
+                return ScenePicking.click(getRootSceneObjects(), ray);
             }).orElse(false)) {
                 // block scene event
                 startDrag(SCENE_OBJECT_DRAGGING, null);
@@ -430,7 +450,7 @@ public class SceneEditor extends UIElement implements IScene {
     protected void onMouseUp(UIEvent event) {
         if (event.button == 0 && event.target == scene) {
             getMouseRay().ifPresent(ray -> {
-                for (ISceneObject sceneObject : sceneObjects.values()) {
+                for (ISceneObject sceneObject : getRootSceneObjects()) {
                     sceneObject.executeAll(so -> {
                         if (so instanceof ISceneInteractable sceneInteractable) {
                             sceneInteractable.onMouseRelease(ray);
@@ -451,7 +471,7 @@ public class SceneEditor extends UIElement implements IScene {
             if (event.dragHandler.getDraggingObject() == SCENE_OBJECT_DRAGGING) {
                 if (event.relatedTarget != scene) {
                     getMouseRay().ifPresent(ray -> {
-                        for (ISceneObject sceneObject : sceneObjects.values()) {
+                        for (ISceneObject sceneObject : getRootSceneObjects()) {
                             sceneObject.executeAll(so -> {
                                 if (so instanceof ISceneInteractable sceneInteractable) {
                                     sceneInteractable.onMouseRelease(ray);
@@ -473,7 +493,7 @@ public class SceneEditor extends UIElement implements IScene {
         if (event.target == this) {
             if (event.dragHandler.getDraggingObject() == SCENE_OBJECT_DRAGGING) {
                 getMouseRay().ifPresent(ray -> {
-                    for (ISceneObject sceneObject : sceneObjects.values()) {
+                    for (ISceneObject sceneObject : getRootSceneObjects()) {
                         sceneObject.executeAll(so -> {
                             if (so instanceof ISceneInteractable sceneInteractable) {
                                 sceneInteractable.onMouseDrag(ray);
@@ -531,7 +551,7 @@ public class SceneEditor extends UIElement implements IScene {
 
     protected void renderAfterWorld(SceneRenderContext ctx) {
         var partialTicks = ctx.partialTicks();
-        for (ISceneObject sceneObject : sceneObjects.values()) {
+        for (ISceneObject sceneObject : getRootSceneObjects()) {
             sceneObject.executeAll(so -> so.updateFrame(partialTicks));
             sceneObject.executeAll(so -> {
                 if (so instanceof ISceneRendering sceneRendering) {

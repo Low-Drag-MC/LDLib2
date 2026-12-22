@@ -164,6 +164,11 @@ public final class Transform implements ITransform, IPersistedSerializable, ICon
         if (parent != null) {
             parent.addChildInternal(this);
         }
+        // before the callbacks below, which may already walk the scene from its roots
+        var scene = this.sceneObject.getScene();
+        if (scene != null) {
+            scene.onSceneObjectParentChanged(this.sceneObject);
+        }
         if (keepWorldTransform) {
             onTransformChanged();
             position(lastPosition);
