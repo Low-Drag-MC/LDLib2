@@ -260,13 +260,14 @@ public class SpriteTexture extends TransformTexture {
             if (horizBorderSum > spriteSize.getWidth() && horizBorderSum > 0) {
                 float scale = spriteSize.getWidth() / horizBorderSum;
                 borderLeft *= scale;
-                borderRight *= scale;
+                // not scaled as well: rounding could leave a sliver of a centre to tile without end
+                borderRight = spriteSize.getWidth() - borderLeft;
             }
             float vertBorderSum = borderTop + borderBottom;
             if (vertBorderSum > spriteSize.getHeight() && vertBorderSum > 0) {
                 float scale = spriteSize.getHeight() / vertBorderSum;
                 borderTop *= scale;
-                borderBottom *= scale;
+                borderBottom = spriteSize.getHeight() - borderTop;
             }
 
             float uCenterStart = uStart + borderLeft / imageSize.getWidth();
