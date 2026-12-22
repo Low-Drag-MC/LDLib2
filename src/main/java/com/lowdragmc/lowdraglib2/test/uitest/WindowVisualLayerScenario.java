@@ -18,6 +18,9 @@ import com.lowdragmc.lowdraglib2.uitest.capture.FrameCapture;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 
+import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
+
 /**
  * An element drawn through a visual layer (opacity below 1, or a mask) in a UI hosted by its own OS window has to
  * land where it would without the layer.
@@ -49,10 +52,12 @@ public class WindowVisualLayerScenario implements UIScenario {
     @Override
     public void define(ScenarioBuilder s) {
         s.group("a window laid out larger than the game, at a gui scale of 1",
-                        g -> windowCase(g, "01_larger", 1500, 700, 1,
+                        g -> windowCase(g, "01_larger",
+                                ctx -> ctx.mc().getWindow().getGuiScaledWidth() + 400, 700, 1,
                                 ctx -> surface(ctx).guiScaledWidth() > ctx.mc().getWindow().getGuiScaledWidth()))
                 .group("a window laid out smaller than the game, at the game's scale",
-                        g -> windowCase(g, "02_smaller", 640, 360, OffscreenSurface.FOLLOW_GAME,
+                        g -> windowCase(g, "02_smaller",
+                                ctx -> ctx.mc().getWindow().getScreenWidth() / 2, 360, OffscreenSurface.FOLLOW_GAME,
                                 ctx -> surface(ctx).guiScaledWidth() < ctx.mc().getWindow().getGuiScaledWidth()))
                 .check("no window host ever threw while being driven",
                         ctx -> OsWindowManager.totalFailures() == 0)
@@ -63,13 +68,13 @@ public class WindowVisualLayerScenario implements UIScenario {
                 });
     }
 
-    private static ScenarioBuilder windowCase(ScenarioBuilder g, String label, int width, int height, int guiScale,
-                                              java.util.function.Predicate<TestContext> sizedAsMeant) {
+    private static ScenarioBuilder windowCase(ScenarioBuilder g, String label, ToIntFunction<TestContext> width,
+                                              int height, int guiScale, Predicate<TestContext> sizedAsMeant) {
         return g.step("open the window", ctx -> {
                     var window = new ModularUIWindow(new ModularUI(UI.of(root(ctx))), "Visual layers");
                     window.setGuiScale(guiScale);
                     ctx.require("the window opened",
-                            window.open(Integer.MIN_VALUE, Integer.MIN_VALUE, width, height, false));
+                            window.open(Integer.MIN_VALUE, Integer.MIN_VALUE, width.applyAsInt(ctx), height, false));
                     ctx.put(WINDOW, window);
                 })
                 .frames(30)
