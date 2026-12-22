@@ -53,7 +53,7 @@ public abstract class GuiRendererMixin implements IGuiRendererExt {
     @Shadow @Final private MultiBufferSource.BufferSource bufferSource;
     @Shadow @Final private SubmitNodeCollector submitNodeCollector;
     @Shadow @Final private FeatureRenderDispatcher featureRenderDispatcher;
-    @Shadow @Final @Mutable private Map<Class<? extends PictureInPictureRenderState>, PictureInPictureRendererPool<?>> pictureInPictureRendererPools;
+    @Shadow @Final private Map<Class<? extends PictureInPictureRenderState>, PictureInPictureRendererPool<?>> pictureInPictureRendererPools;
     @Shadow @Final private List<?> meshesToDraw;
     @Shadow private int firstDrawIndexAfterBlur;
 
@@ -86,12 +86,6 @@ public abstract class GuiRendererMixin implements IGuiRendererExt {
     @Override
     public Map<Class<? extends PictureInPictureRenderState>, PictureInPictureRendererPool<?>> ldlib2$getPictureInPictureRendererPools() {
         return this.pictureInPictureRendererPools;
-    }
-
-    @Override
-    public void ldlib2$setPictureInPictureRendererPools(
-            Map<Class<? extends PictureInPictureRenderState>, PictureInPictureRendererPool<?>> pools) {
-        this.pictureInPictureRendererPools = pools;
     }
 
     @Redirect(

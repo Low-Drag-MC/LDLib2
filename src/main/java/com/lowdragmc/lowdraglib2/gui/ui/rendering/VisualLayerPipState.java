@@ -14,6 +14,7 @@ import org.joml.Matrix3x2f;
 /// {@code GUIContext}.
 public record VisualLayerPipState(
         GuiRenderState subState,
+        /// In pixels, unlike the rest: {@code pose} takes them to gui units.
         int x0,
         int y0,
         int x1,
@@ -43,14 +44,6 @@ public record VisualLayerPipState(
                                boolean dynamicMask, Matrix3x2f pose, Matrix3x2f maskPose,
                                @Nullable ScreenRectangle scissorArea) {
         this(subState, x0, y0, x1, y1, opacity, mask, maskX, maskY, maskW, maskH, dynamicMask, pose, maskPose, scissorArea,
-                FloatBlitRenderState.getBounds(x0, y0, x1, y1, pose, scissorArea));
-    }
-
-    public VisualLayerPipState(GuiRenderState subState, int x0, int y0, int x1, int y1,
-                               float opacity, @Nullable IGuiTexture mask,
-                               float maskX, float maskY, float maskW, float maskH,
-                               Matrix3x2f pose, @Nullable ScreenRectangle scissorArea) {
-        this(subState, x0, y0, x1, y1, opacity, mask, maskX, maskY, maskW, maskH, false, pose, new Matrix3x2f(), scissorArea,
                 FloatBlitRenderState.getBounds(x0, y0, x1, y1, pose, scissorArea));
     }
 

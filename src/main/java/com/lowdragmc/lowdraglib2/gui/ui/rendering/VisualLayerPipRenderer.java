@@ -1,7 +1,6 @@
 package com.lowdragmc.lowdraglib2.gui.ui.rendering;
 
 import com.lowdragmc.lowdraglib2.client.shader.LDLibRenderPipelines;
-import com.lowdragmc.lowdraglib2.core.mixins.accessor.GameRendererAccessor;
 import com.lowdragmc.lowdraglib2.core.mixins.accessor.PictureInPictureRendererAccessor;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
@@ -21,11 +20,8 @@ import net.minecraft.client.renderer.state.gui.BlitRenderState;
 import net.minecraft.client.renderer.state.gui.GuiRenderState;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
-import net.neoforged.neoforge.client.gui.PictureInPictureRendererRegistration;
-import org.joml.Matrix3x2f;
 
 import javax.annotation.ParametersAreNonnullByDefault;
-import java.util.List;
 
 @ParametersAreNonnullByDefault
 @MethodsReturnNonnullByDefault
@@ -58,21 +54,18 @@ public class VisualLayerPipRenderer extends PictureInPictureRenderer<VisualLayer
     public boolean canBeReusedFor(VisualLayerPipState state, int textureWidth, int textureHeight) {
         if (inUse) return false;
         if (state.dynamicMask()) return false;
-        return super.canBeReusedFor(state, textureWidth, textureHeight);
+        return super.canBeReusedFor(state, state.x1(), state.y1());
+    }
+
+    @Override
+    public void prepare(VisualLayerPipState state, GuiRenderState guiRenderState, int guiScale) {
+        // the state is in pixels already
+        super.prepare(state, guiRenderState, 1);
     }
 
     private GuiRenderer ensureSubRenderer() {
         if (subRenderer == null) {
-            var mainRenderer = ((GameRendererAccessor)(Object) Minecraft.getInstance().gameRenderer).ldlib2$getGuiRenderer();
-            var mainExt = (IGuiRendererExt)(Object) mainRenderer;
-            subRenderer = new GuiRenderer(
-                    new GuiRenderState(),
-                    mainExt.ldlib2$getBufferSource(),
-                    mainExt.ldlib2$getSubmitNodeCollector(),
-                    mainExt.ldlib2$getFeatureRenderDispatcher(),
-                    List.of(new PictureInPictureRendererRegistration<>(
-                            VisualLayerPipState.class, VisualLayerPipRenderer::new))
-            );
+            subRenderer = IGuiRendererExt.ldlib2$createSubRenderer(new GuiRenderState());
         }
         return subRenderer;
     }
@@ -143,6 +136,7 @@ public class VisualLayerPipRenderer extends PictureInPictureRenderer<VisualLayer
             }
         } finally {
             inUse = false;
+            sub.endFrame();
         }
     }
 
@@ -182,7 +176,7 @@ public class VisualLayerPipRenderer extends PictureInPictureRenderer<VisualLayer
         compositeState.addGuiElement(new BlitRenderState(
                 LDLibRenderPipelines.MASK_ALPHA_MULTIPLY,
                 TextureSetup.singleTexture(maskColorView, RenderSystem.getSamplerCache().getRepeat(FilterMode.NEAREST)),
-                new Matrix3x2f(),
+                state.pose(),
                 0, 0, state.x1(), state.y1(),
                 // GL-flipped V: off-targets store y bottom-up. Same convention as
                 // vanilla PictureInPictureRenderer.blitTexture (v0=1, v1=0).
@@ -222,7 +216,8 @@ public class VisualLayerPipRenderer extends PictureInPictureRenderer<VisualLayer
                 state.x0(), state.y0(), state.x1(), state.y1(),
                 0.0F, 1.0F, 1.0F, 0.0F,
                 tint,
-                state.scissorArea()
+                state.scissorArea(),
+                null
         ));
     }
 

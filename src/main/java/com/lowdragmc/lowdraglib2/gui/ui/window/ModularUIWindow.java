@@ -5,8 +5,6 @@ import com.lowdragmc.lowdraglib2.client.window.OsWindowEvent;
 import com.lowdragmc.lowdraglib2.client.window.OsWindowHost;
 import com.lowdragmc.lowdraglib2.client.window.OsWindowManager;
 import com.lowdragmc.lowdraglib2.client.RenderTargetScope;
-import com.lowdragmc.lowdraglib2.core.mixins.accessor.GameRendererAccessor;
-import com.lowdragmc.lowdraglib2.core.mixins.accessor.PictureInPictureRendererPoolAccessor;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUIClientAccess;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
@@ -26,16 +24,11 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.state.gui.GuiRenderState;
-import net.minecraft.client.renderer.state.gui.pip.PictureInPictureRenderState;
-import net.neoforged.neoforge.client.gui.PictureInPictureRendererPool;
-import net.neoforged.neoforge.client.gui.PictureInPictureRendererRegistration;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 
 /**
@@ -811,45 +804,13 @@ public class ModularUIWindow implements OsWindowHost {
     /**
      * The renderer that flushes this window's frames, built on the game renderer's shared plumbing.
      *
-     * <p>The buffer source, submit collector and feature dispatcher are borrowed rather than
-     * duplicated: they are per-frame scratch, and every pass here runs to completion inside one
-     * frame on the render thread, so nothing is in flight to clash with.
+     * @see IGuiRendererExt#ldlib2$createSubRenderer
      */
     private GuiRenderer ensureRenderer() {
         if (renderer == null) {
-            var main = ((GameRendererAccessor) (Object) Minecraft.getInstance().gameRenderer).ldlib2$getGuiRenderer();
-            var mainExt = (IGuiRendererExt) (Object) main;
-            var created = new GuiRenderer(
-                    new GuiRenderState(),
-                    mainExt.ldlib2$getBufferSource(),
-                    mainExt.ldlib2$getSubmitNodeCollector(),
-                    mainExt.ldlib2$getFeatureRenderDispatcher(),
-                    List.of());
-            // Take the game renderer's set of picture-in-picture renderers, but as pools of our
-            // own. Two things go wrong otherwise:
-            //
-            //  - declaring a hand-written list here means anything drawn through a kind we forgot —
-            //    an entity, a sign, and in this library a world scene — has no renderer at all and
-            //    silently does not appear;
-            //  - sharing the game's pool objects means sharing their bookkeeping, which keys reuse
-            //    on "the renderers used this frame" and assumes one gui renderer per frame. With two,
-            //    this window's scene can be handed the renderer the game window just rendered its own
-            //    scene into, and the blit then samples a texture drawn for somewhere else.
-            var pools = new HashMap<Class<? extends PictureInPictureRenderState>, PictureInPictureRendererPool<?>>();
-            mainExt.ldlib2$getPictureInPictureRendererPools().forEach((stateClass, pool) -> {
-                var factory = ((PictureInPictureRendererPoolAccessor) pool).ldlib2$getFactory();
-                pools.put(stateClass, newPool(factory, mainExt.ldlib2$getBufferSource()));
-            });
-            ((IGuiRendererExt) (Object) created).ldlib2$setPictureInPictureRendererPools(pools);
-            renderer = created;
+            renderer = IGuiRendererExt.ldlib2$createSubRenderer(new GuiRenderState());
         }
         return renderer;
-    }
-
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static PictureInPictureRendererPool<?> newPool(PictureInPictureRendererRegistration<?> factory,
-                                                           MultiBufferSource.BufferSource buffers) {
-        return new PictureInPictureRendererPool(factory, buffers);
     }
 
     /**
