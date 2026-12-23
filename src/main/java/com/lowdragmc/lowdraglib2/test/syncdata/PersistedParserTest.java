@@ -21,6 +21,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.connection.ConnectionType;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -82,7 +83,7 @@ public class PersistedParserTest {
 
         var loaded = new Derived();
         PersistedParser.deserializeNBT(tag, loaded, access);
-        check(helper, PersistedParser.serializeNBT(loaded, access).equals(expected), "loaded " + tag);
+        check(helper, PersistedParser.serializeNBT(loaded, access).equals(expected), "loaded another thing than " + tag);
         check(helper, loaded.shown == 0 && loaded.shownAndPersisted == 0 && loaded.plain == 0, "loaded what is not saved");
 
         var base = new Base();
@@ -426,32 +427,82 @@ public class PersistedParserTest {
         helper.succeed();
     }
 
-    public static class Unknown {}
+    /** A type the other side has not got, as a dedicated server has no client classes. */
+    public static class Elsewhere {}
 
-    /** {@link #unknown} has no accessor, which is found out when it is saved or read, not when its class is looked at. */
-    public static class PartlySaved {
+    public static class HoldsElsewhere {
         @Persisted
-        public int value;
+        public int value = 1;
         @Persisted
-        public List<Unknown> unknown = List.of();
+        public List<Elsewhere> elsewhere = List.of();
 
-        @SkipPersistedValue(field = "unknown")
-        private boolean skipUnknown(List<Unknown> unknown) {
-            return unknown.isEmpty();
+        @SkipPersistedValue(field = "elsewhere")
+        public boolean skipElsewhere(List<?> elsewhere) {
+            return true;
         }
+    }
+
+    public static class TakesElsewhere {
+        @Persisted
+        public int value = 1;
+
+        public void draw(Elsewhere with) {}
+    }
+
+    /** {@code type} as it is where there is no {@link Elsewhere}. */
+    private static Object withoutElsewhere(Class<?> type) throws Exception {
+        var loader = new ClassLoader(type.getClassLoader()) {
+            @Override
+            protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+                if (name.equals(Elsewhere.class.getName())) throw new ClassNotFoundException(name);
+                return name.equals(type.getName()) ? type() : super.loadClass(name, resolve);
+            }
+
+            private synchronized Class<?> type() throws ClassNotFoundException {
+                var loaded = findLoadedClass(type.getName());
+                if (loaded != null) return loaded;
+                try (var in = type.getResourceAsStream("/" + type.getName().replace('.', '/') + ".class")) {
+                    var bytes = in.readAllBytes();
+                    return defineClass(type.getName(), bytes, 0, bytes.length);
+                } catch (IOException e) {
+                    throw new ClassNotFoundException(type.getName(), e);
+                }
+            }
+        };
+        return loader.loadClass(type.getName()).getConstructor().newInstance();
     }
 
     @GameTest(template = "empty")
     @PrefixGameTestTemplate(false)
-    public static void aFieldThatCannotBeSavedOnlyMattersOnceItIs(GameTestHelper helper) {
+    public static void aFieldNeverSavedNeedsNotHaveItsTypeHere(GameTestHelper helper) throws Exception {
         var access = helper.getLevel().registryAccess();
-        var saved = new PartlySaved();
-        saved.value = 1;
+        var saved = withoutElsewhere(HoldsElsewhere.class);
+        try {
+            saved.getClass().getField("elsewhere").getGenericType();
+            helper.fail("its type is here");
+        } catch (TypeNotPresentException expected) {}
         var tag = PersistedParser.serializeNBT(saved, access);
         check(helper, tag.equals(TagBuilder.compound().add("value", 1).build()), "saved " + tag);
-        var loaded = new PartlySaved();
-        PersistedParser.deserializeNBT(tag, loaded, access);
-        check(helper, loaded.value == 1, "loaded " + loaded.value);
+        tag.putInt("value", 2);
+        PersistedParser.deserializeNBT(tag, saved, access);
+        check(helper, saved.getClass().getField("value").getInt(saved) == 2, "not loaded");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void writingToAStreamNeedsNotHaveTheTypesOfTheMethodsHere(GameTestHelper helper) throws Exception {
+        var written = withoutElsewhere(TakesElsewhere.class);
+        try {
+            written.getClass().getDeclaredMethods();
+            helper.fail("its type is here");
+        } catch (NoClassDefFoundError expected) {}
+        var buf = buffer(helper);
+        PersistedParser.writeBuff(buf, written);
+        var received = new TakesElsewhere();
+        received.value = 0;
+        PersistedParser.readBuff(buf, received);
+        check(helper, received.value == 1 && !buf.isReadable(), "received " + received.value);
         helper.succeed();
     }
 

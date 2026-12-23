@@ -47,11 +47,9 @@ public final class PersistedParser {
     @RequiredArgsConstructor
     private static final class PersistedField {
         private final Field field;
-        /** {@link #persistedKey(Field)}. */
         private final String key;
         /** Whether its value is saved field by field, or by itself when it is {@link INBTSerializable}. */
         private final boolean sub;
-        /** {@link #isPersistedFlat(Field)}. */
         private final boolean flat;
         @Nullable
         private volatile ManagedKey managedKey;
@@ -71,8 +69,8 @@ public final class PersistedParser {
 
     /**
      * What each class saves, its superclass's fields before its own. A class is looked through once: looking its
-     * annotations up again for every object is a good part of what reading one costs. One entry per class, however many
-     * objects are read. A field hot swapped into a class is saved after a restart.
+     * annotations up again for every object is a good part of what reading one costs. An annotation changed by a plain
+     * hot swap is seen after a restart.
      */
     private static final ClassValue<List<PersistedField>> FIELDS = new ClassValue<>() {
         @Override

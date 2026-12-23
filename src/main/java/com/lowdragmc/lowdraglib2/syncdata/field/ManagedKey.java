@@ -111,10 +111,11 @@ public final class ManagedKey {
      * @throws IllegalArgumentException if no accessor is registered for the type
      */
     public IAccessor<?> getFieldAccessor() {
-        if (fieldAccessor == null) {
-            fieldAccessor = AccessorRegistries.findByType(contentType);
+        var accessor = fieldAccessor;
+        if (accessor == null) {
+            fieldAccessor = accessor = AccessorRegistries.findByType(contentType);
         }
-        return fieldAccessor;
+        return accessor;
     }
 
     /**
