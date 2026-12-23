@@ -9,10 +9,11 @@ import com.lowdragmc.lowdraglib2.syncdata.IPersistedSerializable;
 import com.lowdragmc.lowdraglib2.syncdata.ManagedFieldUtils;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.SkipPersistedValue;
-import com.mojang.datafixers.util.Either;
+import com.lowdragmc.lowdraglib2.syncdata.field.ManagedKey;
 import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.*;
 import io.netty.buffer.ByteBuf;
+import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.*;
@@ -22,13 +23,18 @@ import net.minecraft.resources.RegistryOps;
 import net.neoforged.neoforge.common.CommonHooks;
 import net.neoforged.neoforge.common.util.INBTSerializable;
 import net.neoforged.neoforge.network.connection.ConnectionType;
+import org.jetbrains.annotations.Nullable;
 
+import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -36,6 +42,88 @@ import java.util.function.Supplier;
  */
 @UtilityClass
 public final class PersistedParser {
+
+    /** A field its class saves. */
+    @RequiredArgsConstructor
+    private static final class PersistedField {
+        private final Field field;
+        /** {@link #persistedKey(Field)}. */
+        private final String key;
+        /** Whether its value is saved field by field, or by itself when it is {@link INBTSerializable}. */
+        private final boolean sub;
+        /** {@link #isPersistedFlat(Field)}. */
+        private final boolean flat;
+        @Nullable
+        private volatile ManagedKey managedKey;
+
+        /**
+         * What a value that is not {@link #sub} is saved through. Made when first needed: it resolves the field's
+         * generic type, which one side may not have for a field it never saves.
+         */
+        private ManagedKey managedKey() {
+            var key = managedKey;
+            if (key == null) {
+                managedKey = key = ManagedFieldUtils.createKey(field);
+            }
+            return key;
+        }
+    }
+
+    /**
+     * What each class saves, its superclass's fields before its own. A class is looked through once: looking its
+     * annotations up again for every object is a good part of what reading one costs. One entry per class, however many
+     * objects are read. A field hot swapped into a class is saved after a restart.
+     */
+    private static final ClassValue<List<PersistedField>> FIELDS = new ClassValue<>() {
+        @Override
+        protected List<PersistedField> computeValue(Class<?> type) {
+            var superclass = type.getSuperclass();
+            var inherited = superclass == null ? List.<PersistedField>of() : get(superclass);
+            var fields = new ArrayList<>(inherited);
+            for (Field field : type.getDeclaredFields()) {
+                if (Modifier.isStatic(field.getModifiers())) {
+                    continue;
+                }
+                var key = persistedKey(field);
+                if (key == null) {
+                    continue;
+                }
+                field.setAccessible(true);
+                fields.add(new PersistedField(field, key, isPersistedSub(field), isPersistedFlat(field)));
+            }
+            return fields.size() == inherited.size() ? inherited : List.copyOf(fields);
+        }
+    };
+
+    private static final ClassValue<Map<String, Method>> SETTERS = methodsByField(ConfigSetter.class, ConfigSetter::field);
+    private static final ClassValue<Map<String, Method>> SKIPS = methodsByField(SkipPersistedValue.class, SkipPersistedValue::field);
+
+    /**
+     * Each class's methods with the annotation, by the name of the field it gives; the most derived one of each. Apart
+     * from {@link #FIELDS}: looking through the methods loads the types they name, which a server that only writes the
+     * fields may not have.
+     */
+    private static <A extends Annotation> ClassValue<Map<String, Method>> methodsByField(Class<A> annotation, Function<A, String> field) {
+        return new ClassValue<>() {
+            @Override
+            protected Map<String, Method> computeValue(Class<?> type) {
+                var superclass = type.getSuperclass();
+                var inherited = superclass == null ? Map.<String, Method>of() : get(superclass);
+                var methods = new HashMap<String, Method>();
+                for (Method method : type.getDeclaredMethods()) {
+                    if (method.isAnnotationPresent(annotation)) {
+                        method.setAccessible(true);
+                        methods.putIfAbsent(field.apply(method.getAnnotation(annotation)), method);
+                    }
+                }
+                if (methods.isEmpty()) {
+                    return inherited;
+                }
+                inherited.forEach(methods::putIfAbsent);
+                return Map.copyOf(methods);
+            }
+        };
+    }
 
     /**
      * The key {@code field} is saved under, or null when it is not saved at all — the rule the
@@ -47,7 +135,7 @@ public final class PersistedParser {
      * row whose value differs from a template's, with the row's field in hand
      * ({@link com.lowdragmc.lowdraglib2.configurator.ui.Configurator#getSourceField()}).
      */
-    @org.jetbrains.annotations.Nullable
+    @Nullable
     public static String persistedKey(Field field) {
         if (field.isAnnotationPresent(Configurable.class)) {
             Configurable configurable = field.getAnnotation(Configurable.class);
@@ -61,6 +149,13 @@ public final class PersistedParser {
             return Strings.isNullOrEmpty(persisted.key()) ? field.getName() : persisted.key();
         }
         return null;
+    }
+
+    private static boolean isPersistedSub(Field field) {
+        if (field.isAnnotationPresent(Configurable.class)) {
+            return field.getAnnotation(Configurable.class).subConfigurable();
+        }
+        return field.isAnnotationPresent(Persisted.class) && field.getAnnotation(Persisted.class).subPersisted();
     }
 
     /**
@@ -193,7 +288,7 @@ public final class PersistedParser {
      */
     public static <T> DataResult<T> serialize(DynamicOps<T> op, Object object, HolderLookup.Provider provider) {
         var builder = op.mapBuilder();
-        serializeInternal(true, builder, op, new HashMap<>(), object.getClass(), object, provider);
+        serializeInternal(builder, op, object.getClass(), object, provider);
         return builder.build(op.empty());
     }
 
@@ -207,14 +302,14 @@ public final class PersistedParser {
                 registryBuf.registryAccess() : Platform.getFrozenRegistry();
         var registryBuf = buf instanceof RegistryFriendlyByteBuf rb ?
                 rb : new RegistryFriendlyByteBuf(buf, provider, ConnectionType.NEOFORGE);
-        writeStreamBuffInternal(true, registryBuf, object.getClass(), object, provider);
+        writeStreamBuffInternal(registryBuf, object.getClass(), object, provider);
     }
 
     /**
      * This method is used to deserialize the specific type data to the object fields with {@link Persisted} or {@link Configurable} annotation.
      */
     public static <T> void deserialize(DynamicOps<T> op, T data, Object object, HolderLookup.Provider provider) {
-        op.getMap(data).ifSuccess(map -> deserializeInternal(true, map, op, new HashMap<>(), object.getClass(), object, provider));
+        op.getMap(data).ifSuccess(map -> deserializeInternal(map, op, object.getClass(), object, provider));
     }
 
     /**
@@ -229,60 +324,24 @@ public final class PersistedParser {
                 registryBuf.registryAccess() : Platform.getFrozenRegistry();
         var registryBuf = buf instanceof RegistryFriendlyByteBuf rb ?
                 rb : new RegistryFriendlyByteBuf(buf, provider, ConnectionType.NEOFORGE);
-        readStreamBuffInternal(true, registryBuf, new HashMap<>(), object.getClass(), object, provider);
+        readStreamBuffInternal(registryBuf, object.getClass(), object, provider);
     }
 
     /**
      * This method is used to serialize the object fields with {@link Persisted} or {@link Configurable} annotation to the op data.
      */
-    private static <T> void serializeInternal(boolean root, RecordBuilder<T> recordBuilder, DynamicOps<T> op, Map<String, Method> skipValues, Class<?> clazz, Object object, HolderLookup.Provider provider) {
+    private static <T> void serializeInternal(RecordBuilder<T> recordBuilder, DynamicOps<T> op, @Nullable Class<?> clazz, Object object, HolderLookup.Provider provider) {
         if (clazz == Object.class || clazz == null) return;
 
-        if (root && object instanceof IPersistedSerializable serializable) {
+        if (object instanceof IPersistedSerializable serializable) {
             serializable.beforeSerialize();
         }
 
-        for (Method method : clazz.getDeclaredMethods()) {
-            if (method.isAnnotationPresent(SkipPersistedValue.class)) {
-                SkipPersistedValue skipPersistedValue = method.getAnnotation(SkipPersistedValue.class);
-                String name = skipPersistedValue.field();
-                if (!skipValues.containsKey(name)) {
-                    skipValues.put(name, method);
-                }
-            }
-        }
-
-        serializeInternal(false, recordBuilder, op, skipValues, clazz.getSuperclass(), object, provider);
-
-        for (Field field : clazz.getDeclaredFields()) {
-            if (Modifier.isStatic(field.getModifiers())) {
-                continue;
-            }
-
-            String key = field.getName();
-            Either<Configurable, Persisted> persistent;
-            if (field.isAnnotationPresent(Configurable.class)) {
-                Configurable configurable = field.getAnnotation(Configurable.class);
-                if (!configurable.persisted()) {
-                    continue;
-                } else if (!Strings.isNullOrEmpty(configurable.key())) {
-                    key = configurable.key();
-                }
-                persistent = Either.left(configurable);
-            } else if (field.isAnnotationPresent(Persisted.class)) {
-                Persisted persisted = field.getAnnotation(Persisted.class);
-                if (!Strings.isNullOrEmpty(persisted.key())) {
-                    key = persisted.key();
-                }
-                persistent = Either.right(persisted);
-            } else {
-                continue;
-            }
-
-            var skipMethod = skipValues.get(field.getName());
+        var skips = SKIPS.get(clazz);
+        for (var persisted : FIELDS.get(clazz)) {
+            var field = persisted.field;
+            var skipMethod = skips.get(field.getName());
             if (skipMethod != null) {
-                skipMethod.setAccessible(true);
-                field.setAccessible(true);
                 try {
                     if (skipMethod.invoke(object, field.get(object)) instanceof Boolean skip && skip) {
                         continue;
@@ -293,18 +352,16 @@ public final class PersistedParser {
             }
 
             T data = null;
-            if (persistent.map(Configurable::subConfigurable, Persisted::subPersisted)) {
-                var subFlatten = persistent.map(Configurable::subFlattenPersisted, Persisted::subFlattenPersisted);
+            if (persisted.sub) {
                 // sub configurable
                 try {
-                    field.setAccessible(true);
                     var value = field.get(object);
                     if (value != null) {
                         if (value instanceof INBTSerializable<?> serializable) {
                             var subData = (op == NbtOps.INSTANCE || op instanceof DelegatingOpsAccessor<?> accessor && accessor.getDelegate() == NbtOps.INSTANCE) ?
                                     (T) serializable.serializeNBT(provider) : 
                                     NbtOps.INSTANCE.convertTo(op, serializable.serializeNBT(provider));
-                            if (subFlatten) {
+                            if (persisted.flat) {
                                 var mapResult = op.getMap(subData);
                                 if (mapResult.isSuccess()) {
                                     mapResult.getOrThrow().entries().forEachOrdered(entry ->
@@ -317,24 +374,24 @@ public final class PersistedParser {
                                 data = subData;
                             }
                         } else {
-                            var builder = subFlatten ? recordBuilder : op.mapBuilder();
-                            serializeInternal(true, builder, op, new HashMap<>(), ReflectionUtils.getRawType(field.getGenericType()), value, provider);
-                            if (!subFlatten) {
+                            var builder = persisted.flat ? recordBuilder : op.mapBuilder();
+                            serializeInternal(builder, op, ReflectionUtils.getRawType(field.getGenericType()), value, provider);
+                            if (!persisted.flat) {
                                 data = builder.build(op.empty()).getOrThrow();
                             }
                         }
                     }
                 } catch (IllegalAccessException ignored) {}
             } else {
-                data = ManagedFieldUtils.createKey(field).createRef(object).readPersisted(op);
+                data = persisted.managedKey().createRef(object).readPersisted(op);
             }
             if (data != null) {
-                recordBuilder.add(key, data);
+                recordBuilder.add(persisted.key, data);
             }
         }
 
         // additional data
-        if (root && object instanceof IPersistedSerializable serializable) {
+        if (object instanceof IPersistedSerializable serializable) {
             var additional = serializable.serializeAdditionalNBT(provider);
             if (additional != null && additional != EndTag.INSTANCE) {
                 var data = NbtOps.INSTANCE.convertTo(op, additional);
@@ -347,57 +404,20 @@ public final class PersistedParser {
     /**
      * This method is used to deserialize the op data to the object fields with {@link Persisted} or {@link Configurable} annotation.
      */
-    private static <T> void deserializeInternal(boolean root, MapLike<T> map, DynamicOps<T> op, Map<String, Method> setters, Class<?> clazz, Object object, HolderLookup.Provider provider) {
+    private static <T> void deserializeInternal(MapLike<T> map, DynamicOps<T> op, @Nullable Class<?> clazz, Object object, HolderLookup.Provider provider) {
         if (clazz == Object.class || clazz == null) return;
 
-        if (root && object instanceof IPersistedSerializable serializable) {
+        if (object instanceof IPersistedSerializable serializable) {
             serializable.beforeDeserialize();
         }
 
-        for (Method method : clazz.getDeclaredMethods()) {
-            if (method.isAnnotationPresent(ConfigSetter.class)) {
-                ConfigSetter configSetter = method.getAnnotation(ConfigSetter.class);
-                String name = configSetter.field();
-                if (!setters.containsKey(name)) {
-                    setters.put(name, method);
-                }
-            }
-        }
-
-        deserializeInternal(false, map, op, setters, clazz.getSuperclass(), object, provider);
-
-        for (Field field : clazz.getDeclaredFields()) {
-            if (Modifier.isStatic(field.getModifiers())) {
-                continue;
-            }
-
-            String key = field.getName();
-
-            Either<Configurable, Persisted> persistent;
-            if (field.isAnnotationPresent(Configurable.class)) {
-                Configurable configurable = field.getAnnotation(Configurable.class);
-                if (!configurable.persisted()) {
-                    continue;
-                } else if (!Strings.isNullOrEmpty(configurable.key())) {
-                    key = configurable.key();
-                }
-                persistent = Either.left(configurable);
-            } else if (field.isAnnotationPresent(Persisted.class)) {
-                Persisted persisted = field.getAnnotation(Persisted.class);
-                if (!Strings.isNullOrEmpty(persisted.key())) {
-                    key = persisted.key();
-                }
-                persistent = Either.right(persisted);
-            } else {
-                continue;
-            }
-
-            T data = map.get(key);
-            if (persistent.map(Configurable::subConfigurable, Persisted::subPersisted)) {
-                var subFlatten = persistent.map(Configurable::subFlattenPersisted, Persisted::subFlattenPersisted);
+        var setters = SETTERS.get(clazz);
+        for (var persisted : FIELDS.get(clazz)) {
+            var field = persisted.field;
+            T data = map.get(persisted.key);
+            if (persisted.sub) {
                 // sub configurable
                 try {
-                    field.setAccessible(true);
                     var value = field.get(object);
                     if (value != null) {
                         if (data != null) {
@@ -408,10 +428,10 @@ public final class PersistedParser {
                                     serializable.deserializeNBT(provider, op.convertTo(NbtOps.INSTANCE, data));
                                 }
                             } else {
-                                op.getMap(data).ifSuccess(mapData -> deserializeInternal(true, mapData, op,
-                                        new HashMap<>(), ReflectionUtils.getRawType(field.getGenericType()), value, provider));
+                                op.getMap(data).ifSuccess(mapData -> deserializeInternal(mapData, op,
+                                        ReflectionUtils.getRawType(field.getGenericType()), value, provider));
                             }
-                        } else if (subFlatten) {
+                        } else if (persisted.flat) {
                             if (value instanceof INBTSerializable serializable) {
                                 if (op == NbtOps.INSTANCE || op instanceof DelegatingOpsAccessor<?> accessor && accessor.getDelegate() == NbtOps.INSTANCE) {
                                     serializable.deserializeNBT(provider, (Tag) op.createMap(map.entries()));
@@ -419,30 +439,20 @@ public final class PersistedParser {
                                     serializable.deserializeNBT(provider, op.convertTo(NbtOps.INSTANCE, op.createMap(map.entries())));
                                 }
                             } else {
-                                deserializeInternal(true, map, op,
-                                        new HashMap<>(), ReflectionUtils.getRawType(field.getGenericType()), value, provider);
+                                deserializeInternal(map, op,
+                                        ReflectionUtils.getRawType(field.getGenericType()), value, provider);
                             }
                         }
                     }
                 } catch (IllegalAccessException ignored) {}
             } else if (data != null) {
-                ManagedFieldUtils.createKey(field).createRef(object).writePersisted(op, data);
-                Method setter = setters.get(field.getName());
-
-                if (setter != null) {
-                    setter.setAccessible(true);
-                    field.setAccessible(true);
-                    try {
-                        setter.invoke(object, field.get(object));
-                    } catch (IllegalAccessException | InvocationTargetException e) {
-                        throw new RuntimeException(e);
-                    }
-                }
+                persisted.managedKey().createRef(object).writePersisted(op, data);
+                callSetter(setters.get(field.getName()), field, object);
             }
         }
 
         // additional data
-        if (root && object instanceof IPersistedSerializable serializable) {
+        if (object instanceof IPersistedSerializable serializable) {
             var additional = map.get("_additional");
             if (additional != null) {
                 serializable.deserializeAdditionalNBT(op.convertTo(NbtOps.INSTANCE, additional), provider);
@@ -457,51 +467,35 @@ public final class PersistedParser {
      * This internal method performs recursive serialization, traversing the class hierarchy and handling special cases
      * for serializable interfaces and additional data handling.
      */
-    private static void writeStreamBuffInternal(boolean root, RegistryFriendlyByteBuf buf, Class<?> clazz, Object object, HolderLookup.Provider provider) {
+    private static void writeStreamBuffInternal(RegistryFriendlyByteBuf buf, @Nullable Class<?> clazz, Object object, HolderLookup.Provider provider) {
         if (clazz == Object.class || clazz == null) return;
 
-        if (root && object instanceof IPersistedSerializable serializable) {
+        if (object instanceof IPersistedSerializable serializable) {
             serializable.beforeSerialize();
         }
 
-        writeStreamBuffInternal(false, buf, clazz.getSuperclass(), object, provider);
-
-        for (Field field : clazz.getDeclaredFields()) {
-            if (Modifier.isStatic(field.getModifiers())) continue;
-
-            Either<Configurable, Persisted> persistent;
-            if (field.isAnnotationPresent(Configurable.class)) {
-                Configurable configurable = field.getAnnotation(Configurable.class);
-                if (!configurable.persisted()) continue;
-                persistent = Either.left(configurable);
-            } else if (field.isAnnotationPresent(Persisted.class)) {
-                persistent = Either.right(field.getAnnotation(Persisted.class));
-            } else {
-                continue;
-            }
-
-            if (persistent.map(Configurable::subConfigurable, Persisted::subPersisted)) {
+        for (var persisted : FIELDS.get(clazz)) {
+            if (persisted.sub) {
                 try {
-                    field.setAccessible(true);
-                    var value = field.get(object);
+                    var value = persisted.field.get(object);
                     if (value != null) {
                         buf.writeBoolean(true);
                         if (value instanceof INBTSerializable<?> serializable) {
                             var tag = serializable.serializeNBT(provider);
                             buf.writeNbt(tag);
                         } else {
-                            writeStreamBuffInternal(true, buf, ReflectionUtils.getRawType(field.getGenericType()), value, provider);
+                            writeStreamBuffInternal(buf, ReflectionUtils.getRawType(persisted.field.getGenericType()), value, provider);
                         }
                     } else {
                         buf.writeBoolean(false);
                     }
                 } catch (IllegalAccessException ignored) {}
             } else {
-                ManagedFieldUtils.createKey(field).createRef(object).readSyncToStream(buf);
+                persisted.managedKey().createRef(object).readSyncToStream(buf);
             }
         }
 
-        if (root && object instanceof IPersistedSerializable serializable) {
+        if (object instanceof IPersistedSerializable serializable) {
             var additional = serializable.serializeAdditionalNBT(provider);
             if (additional != null && additional != EndTag.INSTANCE) {
                 buf.writeBoolean(true);
@@ -520,64 +514,34 @@ public final class PersistedParser {
      * pre- and post-deserialization hooks for objects implementing {@link IPersistedSerializable}.
      * Additionally supports fields capable of serialization using {@link INBTSerializable}.
      */
-    private static void readStreamBuffInternal(boolean root, RegistryFriendlyByteBuf buf, Map<String, Method> setters, Class<?> clazz, Object object, HolderLookup.Provider provider) {
+    private static void readStreamBuffInternal(RegistryFriendlyByteBuf buf, @Nullable Class<?> clazz, Object object, HolderLookup.Provider provider) {
         if (clazz == Object.class || clazz == null) return;
 
-        if (root && object instanceof IPersistedSerializable serializable) {
+        if (object instanceof IPersistedSerializable serializable) {
             serializable.beforeDeserialize();
         }
 
-        for (Method method : clazz.getDeclaredMethods()) {
-            if (method.isAnnotationPresent(ConfigSetter.class)) {
-                ConfigSetter configSetter = method.getAnnotation(ConfigSetter.class);
-                setters.putIfAbsent(configSetter.field(), method);
-            }
-        }
-
-        readStreamBuffInternal(false, buf, setters, clazz.getSuperclass(), object, provider);
-
-        for (Field field : clazz.getDeclaredFields()) {
-            if (Modifier.isStatic(field.getModifiers())) continue;
-
-            Either<Configurable, Persisted> persistent;
-            if (field.isAnnotationPresent(Configurable.class)) {
-                Configurable configurable = field.getAnnotation(Configurable.class);
-                if (!configurable.persisted()) continue;
-                persistent = Either.left(configurable);
-            } else if (field.isAnnotationPresent(Persisted.class)) {
-                persistent = Either.right(field.getAnnotation(Persisted.class));
-            } else {
-                continue;
-            }
-
-            if (persistent.map(Configurable::subConfigurable, Persisted::subPersisted)) {
+        var setters = SETTERS.get(clazz);
+        for (var persisted : FIELDS.get(clazz)) {
+            var field = persisted.field;
+            if (persisted.sub) {
                 try {
-                    field.setAccessible(true);
                     var value = field.get(object);
                     if (buf.readBoolean() && value != null) {
                         if (value instanceof INBTSerializable serializable) {
                             serializable.deserializeNBT(provider, buf.readNbt(NbtAccounter.unlimitedHeap()));
                         } else {
-                            readStreamBuffInternal(true, buf, new HashMap<>(), ReflectionUtils.getRawType(field.getGenericType()), value, provider);
+                            readStreamBuffInternal(buf, ReflectionUtils.getRawType(field.getGenericType()), value, provider);
                         }
                     }
                 } catch (IllegalAccessException ignored) {}
             } else {
-                ManagedFieldUtils.createKey(field).createRef(object).writeSyncFromStream(buf);
-                Method setter = setters.get(field.getName());
-                if (setter != null) {
-                    setter.setAccessible(true);
-                    field.setAccessible(true);
-                    try {
-                        setter.invoke(object, field.get(object));
-                    } catch (Exception e) {
-                        throw new RuntimeException(e);
-                    }
-                }
+                persisted.managedKey().createRef(object).writeSyncFromStream(buf);
+                callSetter(setters.get(field.getName()), field, object);
             }
         }
 
-        if (root && object instanceof IPersistedSerializable serializable) {
+        if (object instanceof IPersistedSerializable serializable) {
             if (buf.readBoolean()) {
                 var tag = buf.readNbt(NbtAccounter.unlimitedHeap());
                 if (tag == null) return;
@@ -587,4 +551,12 @@ public final class PersistedParser {
         }
     }
 
+    private static void callSetter(@Nullable Method setter, Field field, Object object) {
+        if (setter == null) return;
+        try {
+            setter.invoke(object, field.get(object));
+        } catch (IllegalAccessException | InvocationTargetException e) {
+            throw new RuntimeException(e);
+        }
+    }
 }
