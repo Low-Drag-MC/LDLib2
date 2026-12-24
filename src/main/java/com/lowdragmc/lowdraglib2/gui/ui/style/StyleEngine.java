@@ -75,12 +75,19 @@ public final class StyleEngine {
     public void addStylesheet(Stylesheet stylesheet) {
         globalSheets.add(stylesheet);
         for (UIElement element : modularUI.getAllElements()) {
-            var rules = stylesheet.calculateValues(element);
-            if (!rules.isEmpty()) {
-                elementStyleRules.computeIfAbsent(element, e -> new ConcurrentHashMap<>()).put(stylesheet, rules);
-                element.addStyleRules(rules, stylesheet.getOrigin());
-            }
+            applyStylesheet(element, stylesheet);
         }
+    }
+
+    private void applyStylesheet(UIElement element, Stylesheet stylesheet) {
+        var rules = stylesheet.calculateValues(element);
+        if (rules.isEmpty()) return;
+        var previous = elementStyleRules.computeIfAbsent(element, e -> new ConcurrentHashMap<>()).put(stylesheet, rules);
+        // the sheet was in use already, and the element may have changed since those rules were matched
+        if (previous != null) {
+            element.removeStyleRules(previous, stylesheet.getOrigin());
+        }
+        element.addStyleRules(rules, stylesheet.getOrigin());
     }
 
     public void removeStylesheet(Stylesheet sheet) {
@@ -148,11 +155,7 @@ public final class StyleEngine {
         }
         // Apply global stylesheets
         for (var stylesheet : globalSheets) {
-            var rules = stylesheet.calculateValues(element);
-            if (!rules.isEmpty()) {
-                elementStyleRules.computeIfAbsent(element, e -> new ConcurrentHashMap<>()).put(stylesheet, rules);
-                element.addStyleRules(rules, stylesheet.getOrigin());
-            }
+            applyStylesheet(element, stylesheet);
         }
         // Apply local stylesheets from ancestors (including self)
         applyAncestorLocalStylesheets(element);
@@ -165,11 +168,7 @@ public final class StyleEngine {
         var ancestor = element;
         while (ancestor != null) {
             for (var sheet : ancestor.getLocalStylesheets()) {
-                var rules = sheet.calculateValues(element);
-                if (!rules.isEmpty()) {
-                    elementStyleRules.computeIfAbsent(element, e -> new ConcurrentHashMap<>()).put(sheet, rules);
-                    element.addStyleRules(rules, sheet.getOrigin());
-                }
+                applyStylesheet(element, sheet);
             }
             ancestor = ancestor.getParent();
         }
@@ -181,13 +180,7 @@ public final class StyleEngine {
      */
     public void addLocalStylesheet(UIElement owner, Stylesheet stylesheet) {
         localStylesheetOwners.add(owner);
-        forEachRegisteredDescendantAndSelf(owner, element -> {
-            var rules = stylesheet.calculateValues(element);
-            if (!rules.isEmpty()) {
-                elementStyleRules.computeIfAbsent(element, e -> new ConcurrentHashMap<>()).put(stylesheet, rules);
-                element.addStyleRules(rules, stylesheet.getOrigin());
-            }
-        });
+        forEachRegisteredDescendantAndSelf(owner, element -> applyStylesheet(element, stylesheet));
     }
 
     /**

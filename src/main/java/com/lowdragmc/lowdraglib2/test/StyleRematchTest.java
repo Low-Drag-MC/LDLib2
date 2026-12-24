@@ -218,6 +218,31 @@ public class StyleRematchTest {
 
     @GameTest(template = "empty")
     @PrefixGameTestTemplate(false)
+    public static void addingASheetInUseKeepsNoOldValues(GameTestHelper helper) {
+        var element = new UIElement();
+        var mui = attach(new UIElement().addChild(element));
+        var sheet = Stylesheet.parse("""
+                .new { z-index: 1; }
+                .old { z-index: 2; }
+                """);
+        mui.getStyleEngine().addStylesheet(sheet);
+
+        element.setClasses("old");
+        if (!expectZ(helper, mui, element, 2, "at first")) return;
+        element.setClasses("new");
+        mui.getStyleEngine().addStylesheet(sheet);
+        if (!expectZ(helper, mui, element, 1, "added again")) return;
+
+        element.setClasses("old");
+        if (!expectZ(helper, mui, element, 2, "changed back")) return;
+        element.setClasses("new");
+        attachSheet(element, sheet);
+        if (!expectZ(helper, mui, element, 1, "attached to the element as well")) return;
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
     public static void changesBeforeTheNextCalculationAddUp(GameTestHelper helper) {
         var row = new UIElement().addClass("row");
         var other = new UIElement();
@@ -414,15 +439,9 @@ public class StyleRematchTest {
                         parent.addChildAt(element, random.nextInt(parent.getChildren().size() + 1));
                     }
                 }
-                case 21 -> {
-                    calculateIfUsed(sheet);
-                    engine.addStylesheet(sheet);
-                }
+                case 21 -> engine.addStylesheet(sheet);
                 case 22 -> engine.removeStylesheet(sheet);
-                case 23 -> {
-                    calculateIfUsed(sheet);
-                    attachSheet(element, sheet);
-                }
+                case 23 -> attachSheet(element, sheet);
                 case 24 -> {
                     var owner = mui.getAllElements().stream()
                             .filter(other -> !other.getLocalStylesheets().isEmpty()).findFirst().orElse(null);
@@ -445,14 +464,6 @@ public class StyleRematchTest {
                     toggle(element);
                 }
                 default -> element.markAsInternal();
-            }
-        }
-
-        /** Adding a sheet a second time forgets which of its rules an element had, so those have to be current. */
-        private void calculateIfUsed(Stylesheet sheet) {
-            if (mui.getStyleEngine().globalSheets.contains(sheet)
-                    || mui.getAllElements().stream().anyMatch(other -> other.getLocalStylesheets().contains(sheet))) {
-                calculate(mui);
             }
         }
 
