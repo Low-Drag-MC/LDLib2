@@ -92,6 +92,7 @@ public class HierarchicalStyleMatcher {
                 if (!currentSelectors.isEmpty()) {
                     groups.add(new SelectorGroup(StyleMatcher.create(currentSelectors), nextIsChild));
                     currentSelectors.clear();
+                    nextIsChild = false;
                 }
 
                 if (space != null) {

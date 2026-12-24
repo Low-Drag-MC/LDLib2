@@ -76,6 +76,20 @@ class HierarchicalStyleMatcherTest {
     }
 
     @Test
+    void testParse_validSelector_mixedCombinators() {
+        for (String selector : new String[]{
+                "div > span label",
+                "div span > label",
+                "div > span > label",
+                "div > .a .b > .c .d",
+                "div:not(.a > .b .c) > span label"
+        }) {
+            Assertions.assertEquals(selector, HierarchicalStyleMatcher.parse(selector).toString(), "Each combinator should only apply to the selector after it.");
+        }
+        Assertions.assertEquals("div > span label", HierarchicalStyleMatcher.parse("div>span  label").toString(), "Spaces around '>' should not matter.");
+    }
+
+    @Test
     void testParse_invalidSelector_emptyString() {
         String selector = "";
 

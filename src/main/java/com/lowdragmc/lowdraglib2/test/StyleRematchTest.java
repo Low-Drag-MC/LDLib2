@@ -147,6 +147,7 @@ public class StyleRematchTest {
                 Map.entry(".row:hover .icon", true),
                 Map.entry(".row.__hovered__ .icon", true),
                 Map.entry("element:hover > .cell > .icon", true),
+                Map.entry("element > .row:hover .icon", true),
                 Map.entry("*:hover .icon", true),
                 Map.entry("#row:hover .cell .icon", true),
                 Map.entry(".row:hover element", true),
