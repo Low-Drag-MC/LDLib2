@@ -839,17 +839,17 @@ public class ModularUI {
         var newHoveredElement = hoverElement == null ? null : hoverElement.getA();
         if (lastHoveredElements.isEmpty() ||
                 newHoveredElement != null && !newHoveredElement.getStructurePath().equals(lastHoveredElements)) {
+            var hoveredElements = newHoveredElement == null ? List.<UIElement>of() : newHoveredElement.getStructurePath();
             for (var element : lastHoveredElements) {
-                element.removeClass("__hovered__");
+                if (!hoveredElements.contains(element)) {
+                    element.removeClass("__hovered__");
+                }
             }
 
             lastHoveredElements.clear();
-
-            if (newHoveredElement != null) {
-                lastHoveredElements.addAll(newHoveredElement.getStructurePath());
-                for (var element : lastHoveredElements) {
-                    element.addClass("__hovered__");
-                }
+            lastHoveredElements.addAll(hoveredElements);
+            for (var element : lastHoveredElements) {
+                element.addClass("__hovered__");
             }
         }
 
