@@ -57,6 +57,38 @@ public class UIElementTreeTest {
 
     @GameTest(template = "empty")
     @PrefixGameTestTemplate(false)
+    public static void restoredElementsAreLookedUpByTheirId(GameTestHelper helper) {
+        var child = new UIElement().setId("saved");
+        var root = new UIElement().addChild(child);
+        var mui = attach(root);
+        var state = child.snapshotOwnState();
+        for (var id : List.of("saved", "renamed", "")) {
+            child.setId(id);
+            child.restoreOwnState(state);
+            if (!mui.getElementsById("saved").equals(List.of(child))) {
+                helper.fail("restored from the id '" + id + "', its id finds " + mui.getElementsById("saved"));
+                return;
+            }
+            if (mui.getElementById("renamed") != null) {
+                helper.fail("still found by the id it had before it was restored");
+                return;
+            }
+        }
+        child.setId("saved");
+        if (!mui.getElementsById("saved").equals(List.of(child))) {
+            helper.fail("given the id it has, its id finds " + mui.getElementsById("saved"));
+            return;
+        }
+        root.removeChild(child);
+        if (mui.getElementById("saved") != null) {
+            helper.fail("still found after it was removed");
+            return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
     public static void reorderChildrenKeepsChildrenAttached(GameTestHelper helper) {
         var a = new UIElement().setId("a");
         var b = new UIElement().setId("b");

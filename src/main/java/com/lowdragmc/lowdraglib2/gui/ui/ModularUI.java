@@ -272,10 +272,12 @@ public class ModularUI {
 
     /**
      * Moves an already registered element's id lookup from {@code previousId} to its current id.
-     * Called by {@link UIElement#setId} when the id changes while the element is attached.
+     * Called by {@link UIElement#setId} while the element is attached. If the id is still {@code previousId},
+     * the element is only made sure to be found by it.
      */
     public void onElementIdChanged(UIElement element, @Nullable String previousId) {
-        if (previousId != null && !previousId.isEmpty()) {
+        var id = element.getId();
+        if (previousId != null && !previousId.isEmpty() && !previousId.equals(id)) {
             var previous = elementsById.get(previousId);
             if (previous != null) {
                 previous.remove(element);
@@ -284,9 +286,9 @@ public class ModularUI {
                 }
             }
         }
-        var id = element.getId();
         if (id != null && !id.isEmpty()) {
-            elementsById.computeIfAbsent(id, k -> new ArrayList<>()).add(element);
+            var elements = elementsById.computeIfAbsent(id, k -> new ArrayList<>());
+            if (!elements.contains(element)) elements.add(element);
         }
     }
 
