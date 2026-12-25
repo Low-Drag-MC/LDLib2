@@ -3,7 +3,11 @@ package com.lowdragmc.lowdraglib2.syncdata.accessor.readonly;
 import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.core.mixins.accessor.DelegatingOpsAccessor;
 import com.lowdragmc.lowdraglib2.syncdata.accessor.IMarkFunction;
+import com.lowdragmc.lowdraglib2.syncdata.field.ManagedKey;
 import com.lowdragmc.lowdraglib2.syncdata.mark.MarkStrategies;
+import com.lowdragmc.lowdraglib2.syncdata.ref.IRef;
+import com.lowdragmc.lowdraglib2.syncdata.ref.UntrackedReadOnlyRef;
+import com.lowdragmc.lowdraglib2.syncdata.var.ReadOnlyVar;
 import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.JavaOps;
 import net.minecraft.core.HolderLookup;
@@ -73,6 +77,12 @@ public class INBTSerializableReadOnlyAccessor implements IReadOnlyAccessor<INBTS
     public Object updateMark(@NotNull Object managedMark, @NotNull INBTSerializable<?> value) {
         // a subclass may override the two methods above, which the default goes through
         return subclassed() ? IMarkFunction.super.updateMark(managedMark, value) : MARKS.updateMark(managedMark, value);
+    }
+
+    @Override
+    public IRef<INBTSerializable<?>> createUntrackedRef(ManagedKey managedKey, @NotNull Object holder) {
+        if (subclassed()) return createRef(managedKey, holder);
+        return new UntrackedReadOnlyRef<>(ReadOnlyVar.of(managedKey, holder), managedKey, this);
     }
 
     @Override

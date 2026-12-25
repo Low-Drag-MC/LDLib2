@@ -136,4 +136,11 @@ public final class ManagedKey {
     public IRef<?> createRef(Object instance) {
         return getFieldAccessor(instance).createRef(this, instance);
     }
+
+    /**
+     * @see IAccessor#createUntrackedRef(ManagedKey, Object)
+     */
+    public IRef<?> createUntrackedRef(Object instance) {
+        return getFieldAccessor(instance).createUntrackedRef(this, instance);
+    }
 }
