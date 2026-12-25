@@ -239,6 +239,72 @@ public class StyleRematchTest {
         element.setClasses("new");
         attachSheet(element, sheet);
         if (!expectZ(helper, mui, element, 1, "attached to the element as well")) return;
+
+        // no class changes any more, so nothing else would match the element again
+        sheet.clear();
+        mui.getStyleEngine().addStylesheet(sheet);
+        if (!expectZ(helper, mui, element, null, "added again with no rules left")) return;
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void editsOfASheetReachEveryUIUsingIt(GameTestHelper helper) {
+        var sheet = Stylesheet.parse(".a { z-index: 1; }");
+        var uis = new ArrayList<ModularUI>();
+        for (int i = 0; i < 2; i++) {
+            var mui = attach(new UIElement().addChild(new UIElement().addClass("a")));
+            mui.getStyleEngine().addStylesheet(sheet);
+            calculate(mui);
+            uis.add(mui);
+        }
+        sheet.merge(Stylesheet.parse(".a { z-index: 2; }"));
+        uis.getFirst().ui.rootElement.addClass("other");
+        uis.getLast().getStyleEngine().scheduleFullReload();
+        for (var mui : uis) {
+            if (!expectZ(helper, mui, mui.ui.rootElement.getChildren().getFirst(), 2, "edited")) return;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void onlyElementsARuleCouldReachAreMatchedAgain(GameTestHelper helper) {
+        // an id is read each time an element is matched against a sheet
+        var matched = new int[1];
+        var icon = new UIElement() {
+            @Override
+            public String getId() {
+                matched[0]++;
+                return super.getId();
+            }
+        };
+        icon.addClass("icon");
+        var row = new UIElement().addClass("row").addChild(icon);
+        var mui = attach(new UIElement().addChild(row));
+        mui.getStyleEngine().addStylesheet(Stylesheet.parse("""
+                .row:hover { z-index: 1; }
+                .icon:hover { z-index: 2; }
+                .other:hover .icon { z-index: 3; }
+                """));
+        calculate(mui);
+
+        matched[0] = 0;
+        row.addClass(HOVERED);
+        calculate(mui);
+        if (matched[0] > 0) {
+            helper.fail("matched again though no rule of it names the row");
+            return;
+        }
+        mui.getStyleEngine().addStylesheet(Stylesheet.parse(".row:hover .icon { z-index: 4; }"));
+        calculate(mui);
+        matched[0] = 0;
+        row.removeClass(HOVERED);
+        calculate(mui);
+        if (matched[0] == 0) {
+            helper.fail("not matched again though a rule of it names the row");
+            return;
+        }
         helper.succeed();
     }
 
@@ -307,7 +373,7 @@ public class StyleRematchTest {
         helper.succeed();
     }
 
-    @GameTest(template = "empty", timeoutTicks = 1200)
+    @GameTest(template = "empty")
     @PrefixGameTestTemplate(false)
     public static void randomChangesMatchAFullRematch(GameTestHelper helper) {
         for (int seed = 0; seed < 300; seed++) {

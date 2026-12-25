@@ -5,7 +5,6 @@ import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import it.unimi.dsi.fastutil.objects.ObjectArraySet;
 import lombok.Getter;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -80,13 +79,15 @@ public final class StyleEngine {
     }
 
     private void applyStylesheet(UIElement element, Stylesheet stylesheet) {
-        var rules = stylesheet.calculateValues(element);
-        if (rules.isEmpty()) return;
-        var previous = elementStyleRules.computeIfAbsent(element, e -> new ConcurrentHashMap<>()).put(stylesheet, rules);
-        // the sheet was in use already, and the element may have changed since those rules were matched
+        // the sheet may be in use already, and it or the element have changed since those rules were matched
+        var applied = elementStyleRules.get(element);
+        var previous = applied == null ? null : applied.remove(stylesheet);
         if (previous != null) {
             element.removeStyleRules(previous, stylesheet.getOrigin());
         }
+        var rules = stylesheet.calculateValues(element);
+        if (rules.isEmpty()) return;
+        elementStyleRules.computeIfAbsent(element, e -> new ConcurrentHashMap<>()).put(stylesheet, rules);
         element.addStyleRules(rules, stylesheet.getOrigin());
     }
 
@@ -227,7 +228,6 @@ public final class StyleEngine {
         localStylesheetOwners.remove(element);
     }
 
-    /** Schedule an element and all its descendants for style re-matching. */
     public void scheduleReloadElementStyles(UIElement element) {
         dirtySubtrees.add(element);
     }
@@ -235,7 +235,7 @@ public final class StyleEngine {
     private void addDirtySubtree(UIElement element) {
         dirtyElements.add(element);
         for (var child : element.getChildren()) {
-            // the others are walked on their own
+            // one scheduled itself is walked on its own
             if (!dirtySubtrees.contains(child)) {
                 addDirtySubtree(child);
             }
@@ -301,7 +301,7 @@ public final class StyleEngine {
         enqueue(element.getStyleBag());
     }
 
-    private record ClassId(Set<String> classes, @Nullable String id) {
+    private record ClassId(Set<String> classes, String id) {
         static ClassId of(UIElement element) {
             return new ClassId(new ObjectArraySet<>(element.getClasses()), element.getId());
         }
