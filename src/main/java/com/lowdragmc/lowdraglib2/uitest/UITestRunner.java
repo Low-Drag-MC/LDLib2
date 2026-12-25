@@ -621,6 +621,7 @@ public final class UITestRunner {
 
     private void finishScenario(ScenarioRun run) {
         abortOpenTake(run);
+        run.restoreNetwork();
         takeFailure = null;
         run.report.durationMs = run.elapsedNanos(System.nanoTime()) / 1_000_000L;
         LDLib2.LOGGER.info("[uitest] --- scenario '{}' {} in {} ms", run.name, run.report.status,
@@ -876,7 +877,10 @@ public final class UITestRunner {
 
     private void finish(Minecraft minecraft) {
         shuttingDown = true;
-        if (currentRun != null) abortOpenTake(currentRun);
+        if (currentRun != null) {
+            abortOpenTake(currentRun);
+            currentRun.restoreNetwork();
+        }
         inputDriver.uninstall();
         uninstallBackgroundMode();
         report.finishedAt = System.currentTimeMillis();
