@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * A class or id change only re-matches the elements whose rules can depend on it. Whatever changed, the rules
@@ -194,6 +195,79 @@ public class StyleRematchTest {
             if (!expectZ(helper, mui, icon, null, "in the row, disabled")) return;
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void removedElementsAreLetGoOf(GameTestHelper helper) {
+        // nothing calculates styles on a server, so whatever waits for it there is kept until the menu closes
+        Map<String, Consumer<UIElement>> changes = Map.of(
+                "unchanged", row -> {},
+                "with a class added", row -> row.addClass("b"),
+                "with a class of its descendants' rules added", row -> row.addClass(HOVERED),
+                "with a value set", row -> row.getStyle().zIndex(5),
+                "with a listener adding a class while it is removed",
+                row -> row.addEventListener(UIEvents.STYLE_CHANGED, event -> row.addClass("b")));
+        for (var styled : List.of(true, false)) {
+            for (var change : changes.entrySet()) {
+                var row = new UIElement().addClass(styled ? "row" : "plain").addChild(new UIElement().addClass("icon"));
+                var mui = attach(new UIElement().addChild(row));
+                var engine = mui.getStyleEngine();
+                engine.addStylesheet(Stylesheet.parse("""
+                        .row { z-index: 1; }
+                        .row .icon { z-index: 2; }
+                        :hover .icon { z-index: 3; }
+                        """));
+                calculate(mui);
+                change.getValue().accept(row);
+                row.getParent().removeChild(row);
+                if (engine.requireCalculate() || engine.getElementStyleRules().containsKey(row)) {
+                    helper.fail("a " + (styled ? "styled" : "plain") + " row removed " + change.getKey() + " is still held");
+                    return;
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void elementsAddedAgainTransitionFromWhatTheyHad(GameTestHelper helper) {
+        var row = new UIElement().addClass("row");
+        var other = new UIElement().addClass("other");
+        var mui = attach(new UIElement().addChildren(row, other));
+        var root = mui.ui.rootElement;
+        mui.getStyleEngine().addStylesheet(Stylesheet.parse("""
+                .row { opacity: 0.25; transition: opacity 1; }
+                .other .row { opacity: 0.75; }
+                """));
+        calculate(mui);
+        if (!expectOpacity(helper, row, 0.25f, 0.25f, "at first")) return;
+
+        root.removeChild(row);
+        root.addChild(row);
+        calculate(mui);
+        if (!expectOpacity(helper, row, 0.25f, 0.25f, "added again in the same frame")) return;
+
+        root.removeChild(row);
+        calculate(mui);
+        root.addChild(row);
+        calculate(mui);
+        if (!expectOpacity(helper, row, 0.25f, 0.25f, "added again in a later frame")) return;
+
+        root.removeChild(row);
+        other.addChild(row);
+        calculate(mui);
+        if (!expectOpacity(helper, row, 0.25f, 0.75f, "added elsewhere in the same frame")) return;
+        helper.succeed();
+    }
+
+    private static boolean expectOpacity(GameTestHelper helper, UIElement element, float shown, float target, String when) {
+        var bag = element.getStyleBag();
+        var actual = List.of(bag.getComputed(PropertyRegistry.OPACITY), bag.computeCandidate(PropertyRegistry.OPACITY));
+        if (actual.equals(List.of(shown, target))) return true;
+        helper.fail(when + ": expected opacity " + shown + " on its way to " + target + ", got " + actual);
+        return false;
     }
 
     @GameTest(template = "empty")

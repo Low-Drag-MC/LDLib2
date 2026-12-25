@@ -220,12 +220,15 @@ public final class StyleEngine {
 
     public void onElementUnregister(UIElement element) {
         if (elementStyleRules.containsKey(element)) {
-            remove(element.getStyleBag());
             element.removeAllRules();
             elementStyleRules.remove(element);
         }
         elementClassIds.remove(element);
         localStylesheetOwners.remove(element);
+        // last: removing the rules queues the bag again, and on a server nothing ever empties these
+        remove(element.getStyleBag());
+        dirtyElements.remove(element);
+        dirtySubtrees.remove(element);
     }
 
     public void scheduleReloadElementStyles(UIElement element) {
