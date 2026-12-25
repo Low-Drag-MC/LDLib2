@@ -151,6 +151,10 @@ public class StyleRematchTest {
                 Map.entry("*:hover .icon", true),
                 Map.entry("#row:hover .cell .icon", true),
                 Map.entry(".row:hover element", true),
+                Map.entry(":hover .icon", true),
+                Map.entry(".row:not(:hover) .icon", false),
+                Map.entry(":not(:hover) > .cell .icon", false),
+                Map.entry(".icon:not(:hover .icon)", false),
                 Map.entry(".row:not(.__hovered__) .icon", false),
                 Map.entry(".row:not(element.__hovered__) > .cell .icon", false),
                 Map.entry(".icon:not(.row:hover .icon)", false),
@@ -166,6 +170,28 @@ public class StyleRematchTest {
                 if (!expectZ(helper, mui, icon, entry.getValue() ? 5 : null, entry.getKey() + ", hovered")) return;
                 row.removeClass(HOVERED);
             }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void disabledRowsLoseTheirHoverRule(GameTestHelper helper) {
+        var icon = new UIElement().addClass("icon");
+        var row = new UIElement().addClass("row").addChild(icon);
+        var mui = attach(new UIElement().addClass("group").addChild(row));
+        mui.getStyleEngine().addStylesheet(Stylesheet.parse("""
+                .group > .row:hovered:not(:disabled) { z-index: 1; }
+                .row:not(:disabled) .icon { z-index: 2; }
+                """));
+        row.addClass(HOVERED);
+        for (int i = 0; i < 2; i++) {
+            row.setActive(true);
+            if (!expectZ(helper, mui, row, 1, "the row, active")) return;
+            if (!expectZ(helper, mui, icon, 2, "in the row, active")) return;
+            row.setActive(false);
+            if (!expectZ(helper, mui, row, null, "the row, disabled")) return;
+            if (!expectZ(helper, mui, icon, null, "in the row, disabled")) return;
         }
         helper.succeed();
     }
@@ -471,7 +497,7 @@ public class StyleRematchTest {
             for (int i = random.nextInt(3); i > 0; i--) {
                 compound.append(pick(".a", ".b", ".c", ".a:hover", ".b:on", "#x", "#y"));
             }
-            if (!compound.isEmpty() && chance(3)) compound.append(pick(":hover", ":on", ":host", ":internal"));
+            if (chance(3)) compound.append(pick(":hover", ":on", ":host", ":internal"));
             if (allowNot && chance(3)) {
                 compound.append(":not(").append(randomSelector(1 + random.nextInt(2), false)).append(')');
             }

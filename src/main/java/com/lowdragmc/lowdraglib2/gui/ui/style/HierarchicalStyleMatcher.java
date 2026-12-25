@@ -22,6 +22,7 @@ import java.util.regex.Pattern;
  *   button:hover:focus    →  button.__hover__.__focus__
  *   .panel:disabled       →  .panel.__disabled__
  *   button:my-state       →  button.__my-state__   (custom state, no hardcoded map needed)
+ *   :disabled             →  .__disabled__         (any element, also inside :not)
  * </pre>
  * Scope modifiers ({@code :host}, {@code :internal}) are NOT converted to classes and continue
  * to work as before.
@@ -49,7 +50,7 @@ public class HierarchicalStyleMatcher {
     // Match selectors and combinators: element, class, ID, or >
     // Updated to support multiple pseudo-class suffixes (e.g. button:hover:focus)
     private static final Pattern SELECTOR_PATTERN = Pattern.compile(
-            ":not\\((.*?)\\)|((?:[a-zA-Z0-9*_-]+|[#.][a-zA-Z0-9_-]+)(?::(?!not\\()[a-zA-Z0-9_-]+)*)|(>)|(\\s+)"
+            ":not\\((.*?)\\)|((?:[a-zA-Z0-9*_-]+|[#.][a-zA-Z0-9_-]+)(?::(?!not\\()[a-zA-Z0-9_-]+)*|(?::(?!not\\()[a-zA-Z0-9_-]+)+)|(>)|(\\s+)"
     );
 
     /**
@@ -121,10 +122,12 @@ public class HierarchicalStyleMatcher {
      * e.g. "button:hover:focus" → [ELEMENT("button"), CLASS("__hover__"), CLASS("__focus__")]
      * e.g. "button:host" → [ELEMENT("button", HOST scope)]
      * e.g. "button" → [ELEMENT("button")]
+     * e.g. ":hover" → [CLASS("__hovered__")]
+     * e.g. ":host" → [UNIVERSAL(HOST scope)]
      */
     private static void parseSelectorWithPseudo(String selector, List<StyleSelector> out) {
         int firstColon = selector.indexOf(':');
-        if (firstColon <= 0) {
+        if (firstColon < 0) {
             out.add(StyleSelector.parse(selector));
             return;
         }
@@ -151,8 +154,9 @@ public class HierarchicalStyleMatcher {
             }
         }
 
-        // Add the base selector with the resolved scope
-        out.add(parsePureSelector(base, scope));
+        // Add the base selector with the resolved scope; without one, only a scope needs a selector to carry it
+        if (base.isEmpty() && scope != SelectorScope.ALL) base = "*";
+        if (!base.isEmpty()) out.add(parsePureSelector(base, scope));
 
         // Add state class selectors
         for (String stateClass : stateClasses) {
