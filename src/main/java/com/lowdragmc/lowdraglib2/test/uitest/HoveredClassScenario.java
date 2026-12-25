@@ -37,7 +37,7 @@ public class HoveredClassScenario implements UIScenario {
     @Override
     public void define(ScenarioBuilder s) {
         s.openModularUI("two rows", ctx -> new ModularUI(UI.of(root(ctx),
-                        Stylesheet.parse(".row:hover .icon { z-index: 5; }"))))
+                        Stylesheet.parse(".row:hover .icon { z-index: 5; } .odd { z-index: 1; } .odd.row { z-index: 2; }"))))
                 .awaitScreen(ModularUIScreen.class)
                 .awaitModularUI()
                 .awaitElement("#icon_b")
@@ -95,6 +95,17 @@ public class HoveredClassScenario implements UIScenario {
                     expectZ(ctx, "icon_a", 5);
                     expectZ(ctx, "icon_b", 5);
                 })
+
+                .step("a style listener that changes its element's class for ever", ctx -> {
+                    var row = element(ctx, "row_b");
+                    row.addEventListener(UIEvents.STYLE_CHANGED, event -> {
+                        if (row.hasClass("row")) row.removeClass("row");
+                        else row.addClass("row");
+                    });
+                    row.addClass("odd");
+                })
+                .frames(2)
+                .step("does not hold the game up", ctx -> ctx.check("a frame was drawn", true))
                 .closeScreen();
     }
 

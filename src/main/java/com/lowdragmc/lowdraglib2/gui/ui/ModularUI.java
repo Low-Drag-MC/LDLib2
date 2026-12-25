@@ -628,8 +628,8 @@ public class ModularUI {
         while (styleEngine.requireCalculate() || taffyTree.isDirty(ui.rootElement.nodeId)) {
             dirtyCount++;
 
-            // calculate style
-            while (styleEngine.requireCalculate()) {
+            // calculate style, not for ever: a style listener may keep changing what is matched
+            for (int i = 0; i < 10 && styleEngine.requireCalculate(); i++) {
                 styleEngine.calculateStyle();
             }
 
