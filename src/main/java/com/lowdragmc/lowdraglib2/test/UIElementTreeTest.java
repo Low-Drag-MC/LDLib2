@@ -57,6 +57,20 @@ public class UIElementTreeTest {
 
     @GameTest(template = "empty")
     @PrefixGameTestTemplate(false)
+    public static void emptyUIsShareNoElement(GameTestHelper helper) {
+        var uis = List.of(new ModularUI(UI.empty()), new ModularUI(UI.empty()));
+        uis.forEach(mui -> mui.setMenu(null));
+        for (var mui : uis) {
+            if (mui.ui.rootElement.getModularUI() != mui) {
+                helper.fail("the root of an empty UI was taken by another");
+                return;
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
     public static void restoredElementsAreLookedUpByTheirId(GameTestHelper helper) {
         var child = new UIElement().setId("saved");
         var root = new UIElement().addChild(child);
