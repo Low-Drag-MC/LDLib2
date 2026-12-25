@@ -1,6 +1,7 @@
 package com.lowdragmc.lowdraglib2.test.uitest;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
+import com.lowdragmc.lowdraglib2.client.shader.LDProgramDefineManager;
 import com.lowdragmc.lowdraglib2.client.shader.LDShaderHolder;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
@@ -67,8 +68,14 @@ public class ShaderHolderCloseScenario implements UIScenario {
         var working = holder.getShaderInstance(Set.of("WORKING"), provider);
         ctx.check("the working variant is a shader of its own", working != base);
         ctx.check("the broken variant is the base shader", holder.getShaderInstance(Set.of("BROKEN"), provider) == base);
+        ctx.check("its defines are not left for the next shader", !LDProgramDefineManager.hasProgramDefines());
         ctx.check("another broken variant is the base shader too",
                 holder.getShaderInstance(Set.of("BROKEN", "WORKING"), provider) == base);
+        ctx.check("a variant whose shader is gone is the base shader",
+                holder.getShaderInstance(Set.of("GONE"), location -> Optional.empty()) == base);
+        ctx.check("nor are the defines of one that is gone", !LDProgramDefineManager.hasProgramDefines());
+        ctx.check("a variant compiles after the broken ones",
+                holder.getShaderInstance(Set.of("ANOTHER"), provider) != base);
 
         while (GL11.glGetError() != GL11.GL_NO_ERROR) {}
         holder.close();
