@@ -5,18 +5,23 @@ import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.editor.resource.ColorsResource;
 import com.lowdragmc.lowdraglib2.editor.resource.FilePath;
 import com.lowdragmc.lowdraglib2.editor.resource.FileResourceProvider;
+import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.editor.resource.ResourceInstance;
+import com.lowdragmc.lowdraglib2.editor.resource.UIResource;
+import com.lowdragmc.lowdraglib2.utils.AssetMounts;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -51,6 +56,84 @@ public class DirectFileResolutionTest {
             helper.fail("IO failure: " + e);
         } finally {
             deleteRecursively(directory);
+        }
+    }
+
+    /** A resource named by its location is its namespace's own file, wherever that folder is and whatever is done to it. */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void resolvesFileByItsLocation(GameTestHelper helper) {
+        var namespace = "gametest_by_location";
+        var own = new File(LDLib2.getAssetsDir(), namespace);
+        var mounted = makeDirectory("direct_by_location");
+        var outside = new File(LDLib2.getAssetsDir(), "gametest_outside.color.nbt");
+        var path = new FilePath(ResourceLocation.fromNamespaceAndPath(namespace, "ui/a.color.nbt"));
+        var parsed = IResourcePath.parse(path.getPathWithType());
+        try {
+            helper.assertTrue("file(assets/gametest_by_location/ui/a.color.nbt)".equals(path.getPathWithType()),
+                    "Saved as " + path.getPathWithType());
+            for (var folder : List.of(own, mounted)) {
+                if (folder == mounted) AssetMounts.mount(namespace, mounted, namespace);
+                var file = new File(folder, "ui/a.color.nbt");
+                file.getParentFile().mkdirs();
+                for (var spelling : List.of(path, parsed)) {
+                    for (int color = 1; color <= 2; color++) {
+                        writeResource(file, "color", color);
+                        instance().clearCache();
+                        var read = instance().getResource(spelling);
+                        helper.assertTrue(Objects.equals(read, color), spelling + " read " + read + ", not " + color);
+                    }
+                    helper.assertTrue(instance().writeUnowned(spelling, 3), spelling + " was not written");
+                    instance().clearCache();
+                    helper.assertTrue(Objects.equals(instance().getResource(new FilePath(file)), 3),
+                            spelling + " was written to another file");
+                    file.delete();
+                    instance().clearCache();
+                    helper.assertTrue(instance().getResource(spelling) == null, spelling + " is still read once deleted");
+                }
+            }
+            AssetMounts.unmount(namespace);
+
+            writeResource(outside, "color", 1);
+            for (var location : List.of(ResourceLocation.fromNamespaceAndPath(namespace, "../" + outside.getName()),
+                    ResourceLocation.fromNamespaceAndPath(".", outside.getName()))) {
+                helper.assertTrue(instance().getResource(new FilePath(location)) == null, location + " left its namespace");
+            }
+            helper.succeed();
+        } catch (IOException e) {
+            helper.fail("IO failure: " + e);
+        } finally {
+            AssetMounts.unmount(namespace);
+            outside.delete();
+            deleteRecursively(own);
+            deleteRecursively(mounted);
+            instance().clearCache();
+        }
+    }
+
+    /** A file in the game folder that does not hold the resource falls back to the one the mod ships. */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void fallsBackToTheModsFile(GameTestHelper helper) {
+        var file = new File(LDLib2.getAssetsDir(), LDLib2.MOD_ID + "/resources/examples/button.ui.nbt");
+        helper.assertFalse(file.exists(), "The game folder holds " + file + ", the mod's cannot be tested");
+        var folder = file.getParentFile();
+        var made = !folder.exists();
+        var instance = UIResource.INSTANCE.getResourceInstance();
+        try {
+            folder.mkdirs();
+            writeResource(file, "color", 1);
+            instance.clearCache();
+            for (var path : List.of(new FilePath(file), new FilePath(LDLib2.id("resources/examples/button.ui.nbt")))) {
+                helper.assertTrue(instance.getResource(path) != null, "The mod's is not read by " + path.getPath());
+            }
+            helper.succeed();
+        } catch (IOException e) {
+            helper.fail("IO failure: " + e);
+        } finally {
+            file.delete();
+            if (made) folder.delete();
+            instance.clearCache();
         }
     }
 
