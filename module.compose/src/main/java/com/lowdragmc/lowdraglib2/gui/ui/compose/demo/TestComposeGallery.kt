@@ -72,14 +72,14 @@ class TestComposeGallery : IScreenTest {
 @Composable
 private fun Gallery() {
     Row(layout = { padding { all(6.px) }; gap { all(8.px) } }, classes = "gallery-root") {
-        Box(layout = { width(300.px); gap { all(3.px) } }) {
-            Column(layout = { gap { all(3.px) } }, classes = "gallery-column") {
-                Label(Component.literal("label"), classes = "g-label")
-                TextValues()
-                NumericValues()
-                PickerValues()
-                SlotValues()
-            }
+        Column(layout = { width(200.px); gap { all(3.px) } }, classes = "gallery-column") {
+            Label(Component.literal("label"), classes = "g-label")
+            TextValues()
+            NumericValues()
+            PickerValues()
+        }
+        Column(layout = { width(290.px); gap { all(3.px) } }) {
+            SlotValues()
             Structural()
         }
         Box(layout = { width(160.px) }) { Catalogue() }
@@ -210,8 +210,8 @@ private fun Structural() {
 }
 
 /**
- * The second column: every registered widget the first one does not show. `ComposeGalleryScenario`
- * checks both columns against the widget registry.
+ * The last column: every registered widget the others do not show. `ComposeGalleryScenario` checks
+ * all of them against the widget registry.
  */
 @Composable
 private fun Catalogue() {
