@@ -32,9 +32,9 @@ public class LDKJSMenuTypes {
     }
 
     public static void onRegisterMenuScreensEvent(final RegisterMenuScreensEvent event) {
-        event.register(PLAYER_UI.get(), ModularUIContainerScreen::new);
-        event.register(HELD_ITEM_UI.get(), ModularUIContainerScreen::new);
-        event.register(BLOCK_UI.get(), ModularUIContainerScreen::new);
+        event.register(PLAYER_UI.get(), ModularUIContainerScreen::create);
+        event.register(HELD_ITEM_UI.get(), ModularUIContainerScreen::create);
+        event.register(BLOCK_UI.get(), ModularUIContainerScreen::create);
     }
 
     public static boolean openPlayerUI(Player player, String id) {

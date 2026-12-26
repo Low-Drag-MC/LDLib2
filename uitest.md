@@ -609,6 +609,9 @@ Segment vocabulary: `server` (one task), `serverWaitUntil` (per-tick poll), `cli
 a probe over the control channel and compared by Gson JSON form — keep values to primitives/strings),
 `fetch`/`fetchOn` (below), `teardownServer`/`teardownClient`/`teardownAllClients`.
 
+The server may enter a scenario while a client is still closing its screens after the previous one.
+Before a `server` segment that opens a menu, put a `client` segment, or the client may close it again.
+
 ### Asserting with a tolerance: `fetch`
 
 `sync` compares by JSON equality, which is right for a synced integer and useless for anything

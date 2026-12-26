@@ -5,6 +5,10 @@ import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.core.mixins.accessor.MinecraftAccessor;
 import com.lowdragmc.lowdraglib2.gui.ColorPattern;
 import com.lowdragmc.lowdraglib2.gui.holder.DebugScreen;
+import com.lowdragmc.lowdraglib2.gui.holder.IMenuScreenFactory;
+import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerScreen;
+import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
+import com.lowdragmc.lowdraglib2.gui.ui.data.ScreenBackground;
 import com.lowdragmc.lowdraglib2.gui.ui.debugger.UIDebugger;
 import com.lowdragmc.lowdraglib2.gui.ui.debugger.UIDebuggerWindow;
 import com.lowdragmc.lowdraglib2.gui.ui.style.HierarchicalStyleMatcher;
@@ -68,6 +72,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.LongConsumer;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -95,6 +100,27 @@ public class ModularUI {
     private boolean shouldCloseOnEsc = true;
     @Setter @Getter @Accessors(fluent = true, chain = true)
     private boolean shouldCloseOnKeyInventory = true;
+    /**
+     * What the screen showing this UI draws behind it. Can be changed while the UI is open. Honoured by
+     * {@link ModularUIScreen} and {@link ModularUIContainerScreen}, unless a subclass draws its own background; any
+     * other host, such as another mod's screen or an OS window, ignores it.
+     */
+    @Setter @Getter @Accessors(fluent = true, chain = true)
+    private ScreenBackground screenBackground = ScreenBackground.DEFAULT;
+    /**
+     * The screen class to show this UI in when it is opened as a menu, instead of {@link ModularUIContainerScreen}.
+     * Set it while creating the UI: the screen is created right after. Applies to every menu LDLib2 opens; a mod's
+     * own menu type follows it when registered with {@link ModularUIContainerScreen#create}.
+     *
+     * <p>UIs are created on the server as well, so the constructor is wrapped once more to keep a dedicated server
+     * from loading the screen class:
+     * <pre>{@code
+     * new ModularUI(ui, player).menuScreen(() -> MyScreen::new);
+     * }</pre>
+     */
+    @Nullable
+    @Setter @Getter @Accessors(fluent = true, chain = true)
+    private Supplier<IMenuScreenFactory> menuScreen;
 
     // runtime
     @OnlyIn(Dist.CLIENT)
