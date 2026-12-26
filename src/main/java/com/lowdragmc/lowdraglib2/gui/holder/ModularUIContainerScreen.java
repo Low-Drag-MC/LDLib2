@@ -1,6 +1,7 @@
 package com.lowdragmc.lowdraglib2.gui.holder;
 
 import com.lowdragmc.lowdraglib2.gui.factory.IContainerUIHolder;
+import com.lowdragmc.lowdraglib2.gui.ui.data.ScreenBackground;
 import net.minecraft.MethodsReturnNonnullByDefault;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -42,17 +43,19 @@ public class ModularUIContainerScreen extends AbstractContainerScreen<ModularUIC
         setFocused(getMenu().modularUI.getWidget());
     }
 
+    /**
+     * Draws the UI's {@link ScreenBackground}. Done here rather than in {@link #renderBackground}, which other mods mix
+     * into to draw theirs.
+     */
     @Override
-    public void renderBackground(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
+    public void renderTransparentBackground(GuiGraphics guiGraphics) {
         switch (getMenu().getModularUI().screenBackground()) {
-            case DEFAULT, DIMMED -> super.renderBackground(guiGraphics, mouseX, mouseY, partialTick);
-            case NONE -> renderBg(guiGraphics, partialTick, mouseX, mouseY);
+            case DEFAULT, DIMMED -> super.renderTransparentBackground(guiGraphics);
+            case NONE -> {}
             case BLURRED -> {
-                // what Screen#renderBackground does, which AbstractContainerScreen hides
-                renderBlurredBackground(partialTick);
+                renderBlurredBackground(minecraft.getTimer().getRealtimeDeltaTicks());
                 renderMenuBackground(guiGraphics);
                 NeoForge.EVENT_BUS.post(new ScreenEvent.BackgroundRendered(this, guiGraphics));
-                renderBg(guiGraphics, partialTick, mouseX, mouseY);
             }
         }
     }

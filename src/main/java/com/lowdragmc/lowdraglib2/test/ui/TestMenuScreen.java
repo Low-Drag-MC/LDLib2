@@ -12,6 +12,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegister;
 import net.minecraft.MethodsReturnNonnullByDefault;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -59,12 +60,16 @@ public class TestMenuScreen implements IMenuTest {
         public static final int FRAME_COLOR = 0xFFFFAA00;
         public static final int FRAME_GAP = 4;
 
+        /** Whether {@link #renderBg} was last called by vanilla's {@code renderBackground}, which mods such as EMI mix into. */
+        public boolean calledByVanilla;
+
         public FramedScreen(ModularUIContainerMenu menu, Inventory inventory, Component title) {
             super(menu, inventory, title);
         }
 
         @Override
         protected void renderBg(GuiGraphics guiGraphics, float partialTick, int mouseX, int mouseY) {
+            calledByVanilla = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE).getCallerClass() == AbstractContainerScreen.class;
             guiGraphics.renderOutline(leftPos - FRAME_GAP, topPos - FRAME_GAP,
                     imageWidth + 2 * FRAME_GAP, imageHeight + 2 * FRAME_GAP, FRAME_COLOR);
         }

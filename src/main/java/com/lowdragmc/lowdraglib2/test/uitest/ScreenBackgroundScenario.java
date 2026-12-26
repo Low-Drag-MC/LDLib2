@@ -136,6 +136,7 @@ public class ScreenBackgroundScenario implements UIScenario {
 
     private static void checkFrame(TestContext ctx) {
         if (!(ctx.screen() instanceof TestMenuScreen.FramedScreen screen)) return;
+        ctx.check("vanilla's method called it", screen.calledByVanilla);
         var scale = ctx.mc().getWindow().getGuiScale();
         try (var frame = FrameCapture.grab()) {
             var pixel = frame.getPixelRGBA(
