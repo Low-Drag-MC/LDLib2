@@ -63,7 +63,7 @@ public abstract class UIEventJS implements KubeEvent, MenuProvider, IContainerUI
     public ModularUIContainerMenu createMenu(int containerId, Inventory playerInventory, Player player) {
         if (modularUI == null) return null;
         try {
-            return new ModularUIContainerMenu(getMenuType(), containerId, playerInventory, this);
+            return createUIMenu(getMenuType(), containerId, playerInventory);
         } catch (Exception e) {
             LDLib2.LOGGER.error("Failed to create UI {} for {}", id, player, e);
             return null;

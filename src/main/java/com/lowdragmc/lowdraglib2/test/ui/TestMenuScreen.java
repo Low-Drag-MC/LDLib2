@@ -1,5 +1,7 @@
 package com.lowdragmc.lowdraglib2.test.ui;
 
+import com.lowdragmc.lowdraglib2.gui.factory.IContainerUIHolder;
+import com.lowdragmc.lowdraglib2.gui.holder.IMenuScreenFactory;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerScreen;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
@@ -13,6 +15,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.MenuType;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 
@@ -20,8 +23,8 @@ import javax.annotation.ParametersAreNonnullByDefault;
 import java.util.List;
 
 /**
- * A menu UI shown in a screen class of its own, over vanilla's blurred background. Driven by
- * {@code ScreenBackgroundScenario} and {@code MPMenuScreenScenario}.
+ * A UI with a menu and a screen class of its own, over vanilla's blurred background. Driven by
+ * {@code CustomMenuScreenScenario}, {@code ScreenBackgroundScenario} and {@code MPMenuScreenScenario}.
  */
 @LDLRegister(name = "ui_menu_screen", registry = "ldlib2:menu_test")
 @ParametersAreNonnullByDefault
@@ -32,8 +35,23 @@ public class TestMenuScreen implements IMenuTest {
     public ModularUI createUI(Player player) {
         var root = new UIElement().setId("root").layout(layout -> layout.width(100).height(40)).addClass("panel_bg");
         return new ModularUI(UI.of(root, List.of(StylesheetManager.INSTANCE.getStylesheetSafe(StylesheetManager.MC))), player)
-                .screenBackground(ScreenBackground.BLURRED)
-                .menuScreen(() -> FramedScreen::new);
+                .screenBackground(ScreenBackground.BLURRED);
+    }
+
+    @Override
+    public ModularUIContainerMenu createUIMenu(MenuType<ModularUIContainerMenu> menuType, int windowId, Inventory inventory) {
+        return new CustomMenu(menuType, windowId, inventory, this);
+    }
+
+    @Override
+    public IMenuScreenFactory getUIScreenFactory() {
+        return FramedScreen::new;
+    }
+
+    public static class CustomMenu extends ModularUIContainerMenu {
+        public CustomMenu(MenuType<ModularUIContainerMenu> menuType, int windowId, Inventory inventory, IContainerUIHolder holder) {
+            super(menuType, windowId, inventory, holder);
+        }
     }
 
     @OnlyIn(Dist.CLIENT)

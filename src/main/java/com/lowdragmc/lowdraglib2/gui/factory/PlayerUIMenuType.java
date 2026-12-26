@@ -50,7 +50,7 @@ public class PlayerUIMenuType {
 
             @Override
             public AbstractContainerMenu createMenu(int containerId, Inventory playerInventory, Player player) {
-                return new ModularUIContainerMenu(LDMenuTypes.PLAYER_UI.get(), containerId, playerInventory, holder);
+                return holder.createUIMenu(LDMenuTypes.PLAYER_UI.get(), containerId, playerInventory);
             }
 
 
@@ -66,7 +66,7 @@ public class PlayerUIMenuType {
         var id = data.readResourceLocation();
         var holder = UI_HOLDERS.get(id).apply(inv.player);
         if (holder == null) throw new IllegalArgumentException("No player ui holder found for id " + id);
-        return new ModularUIContainerMenu(LDMenuTypes.PLAYER_UI.get(), windowId, inv, holder);
+        return holder.createUIMenu(LDMenuTypes.PLAYER_UI.get(), windowId, inv);
     }
 
 

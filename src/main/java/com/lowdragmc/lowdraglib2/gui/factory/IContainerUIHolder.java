@@ -4,8 +4,11 @@ package com.lowdragmc.lowdraglib2.gui.factory;
 import com.lowdragmc.lowdraglib2.gui.sync.UISyncManager;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import net.minecraft.MethodsReturnNonnullByDefault;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.MenuType;
 
+import com.lowdragmc.lowdraglib2.gui.holder.IMenuScreenFactory;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerScreen;
 
@@ -33,4 +36,25 @@ public interface IContainerUIHolder {
      * Determines if the UI is still valid for the specified player.
      */
     boolean isStillValid(Player player);
+
+    /**
+     * Creates the menu of this UI. Override it to use a subclass of {@link ModularUIContainerMenu}, for example to
+     * change where shift-clicked items go. Called on the server and on the client, which must agree on the slots.
+     */
+    default ModularUIContainerMenu createUIMenu(MenuType<ModularUIContainerMenu> menuType, int windowId, Inventory inventory) {
+        return new ModularUIContainerMenu(menuType, windowId, inventory, this);
+    }
+
+    /**
+     * What creates the screen of this UI. Override it to use a screen class of your own, usually a subclass of
+     * {@link ModularUIContainerScreen}:
+     * <pre>{@code
+     * return MyScreen::new;
+     * }</pre>
+     * Only called on the client. Return a constructor reference as above and a dedicated server never loads the
+     * screen class; a lambda would put it in a method signature of your class.
+     */
+    default IMenuScreenFactory getUIScreenFactory() {
+        return ModularUIContainerScreen::new;
+    }
 }

@@ -1,6 +1,6 @@
 package com.lowdragmc.lowdraglib2.gui.holder;
 
-import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
+import com.lowdragmc.lowdraglib2.gui.factory.IContainerUIHolder;
 import net.minecraft.MethodsReturnNonnullByDefault;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -25,12 +25,11 @@ public class ModularUIContainerScreen extends AbstractContainerScreen<ModularUIC
     }
 
     /**
-     * The screen for {@code menu}: the one its UI {@linkplain ModularUI#menuScreen asks for}, or this class. Register
-     * it for a menu type to let its UIs choose their screen.
+     * The screen that {@code menu}'s holder {@linkplain IContainerUIHolder#getUIScreenFactory chooses}. Register this
+     * for a menu type instead of the constructor to let its holders choose.
      */
     public static AbstractContainerScreen<ModularUIContainerMenu> create(ModularUIContainerMenu menu, Inventory inventory, Component title) {
-        var custom = menu.getModularUI().menuScreen();
-        return custom == null ? new ModularUIContainerScreen(menu, inventory, title) : custom.get().create(menu, inventory, title);
+        return menu.uiHolder.getUIScreenFactory().create(menu, inventory, title);
     }
 
     @Override
