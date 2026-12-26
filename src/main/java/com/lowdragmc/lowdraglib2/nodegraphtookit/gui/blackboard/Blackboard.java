@@ -202,7 +202,9 @@ public class Blackboard extends BlackboardElement implements IGraphTool {
                         }
                     }
                 });
-                if (e.bubbleListeners.size() == 1 && e.captureListeners.isEmpty()) {
+                // captures of the row's ancestors, such as an Editor's, say nothing about a control inside the row
+                var capturedInRow = e.captureListeners.stream().anyMatch(p -> nodeUI.isAncestorOf(p.left()));
+                if (e.bubbleListeners.size() == 1 && !capturedInRow) {
                     lastClickTime = System.currentTimeMillis();
                 } else {
                     lastClickTime = 0;
