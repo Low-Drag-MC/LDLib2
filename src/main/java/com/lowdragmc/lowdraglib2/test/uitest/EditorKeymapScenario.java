@@ -252,7 +252,10 @@ public class EditorKeymapScenario implements UIScenario {
                     // held across the steps below: a drag is one gesture spread over frames, and each
                     // move has to be its own step for the UI to see it
                     var corner = new float[2];
-                    g.step("open the editor settings", ctx -> editor(ctx).openSettingsPanel())
+                    // the keymap dialog above closes on losing focus, but not while the pointer is over it,
+                    // and the pointer is still where an earlier scenario left it
+                    g.step("take the pointer off the keymap dialog", ctx -> ctx.input().moveTo(1, 1))
+                            .step("open the editor settings", ctx -> editor(ctx).openSettingsPanel())
                             .settleMs(200)
                             .step("aim at its bottom-right corner", ctx -> {
                                 var bounds = dialogBounds(ctx);
