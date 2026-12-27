@@ -5,12 +5,15 @@ import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.client.renderer.IBlockRendererProvider;
 import com.lowdragmc.lowdraglib2.client.renderer.IRenderer;
 import com.lowdragmc.lowdraglib2.gui.factory.BlockUIMenuType;
+import com.lowdragmc.lowdraglib2.gui.holder.IMenuScreenFactory;
+import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
+import com.lowdragmc.lowdraglib2.test.ui.TestMenuScreen;
 import com.lowdragmc.lowdraglib2.syncdata.holder.IPersistManagedHolder;
 import dev.vfyjxf.taffy.style.AlignContent;
 import net.minecraft.core.BlockPos;
@@ -20,7 +23,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -109,6 +114,16 @@ public class TestBlock extends Block implements EntityBlock, IBlockRendererProvi
         root.addChild(new Label().setText("Test Block UI"));
         root.addChild(new TextField());
         return new ModularUI(UI.of(root), holder.player);
+    }
+
+    @Override
+    public ModularUIContainerMenu createUIMenu(BlockUIMenuType.BlockUIHolder holder, MenuType<ModularUIContainerMenu> menuType, int windowId, Inventory inventory) {
+        return new TestMenuScreen.CustomMenu(menuType, windowId, inventory, holder);
+    }
+
+    @Override
+    public IMenuScreenFactory getUIScreenFactory(BlockUIMenuType.BlockUIHolder holder) {
+        return TestMenuScreen.FramedScreen::new;
     }
 
     @Override

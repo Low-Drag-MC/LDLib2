@@ -54,6 +54,14 @@ public interface IAccessor<TYPE> extends Predicate<Class<?>> {
     IRef<TYPE> createRef(ManagedKey managedKey, @Nonnull Object holder);
 
     /**
+     * Create a reference to save or load the field with once. It need not notice changes, so an accessor can leave out
+     * the mark of the value, which often costs as much as saving it.
+     */
+    default IRef<TYPE> createUntrackedRef(ManagedKey managedKey, @Nonnull Object holder) {
+        return createRef(managedKey, holder);
+    }
+
+    /**
      * If the field is a read only field, which means the instance of the field cannot be changed.
      */
     boolean isReadOnly();

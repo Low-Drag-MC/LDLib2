@@ -2,6 +2,8 @@ package com.lowdragmc.lowdraglib2.uitest;
 
 import com.lowdragmc.lowdraglib2.uitest.record.Pacing;
 import com.lowdragmc.lowdraglib2.uitest.report.RunReport;
+import io.netty.channel.Channel;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -35,6 +37,9 @@ public final class ScenarioRun {
     private boolean teardownStarted;
 
     private Pacing pacing;
+    /** The connection {@link TestContext#networkDelay} slowed down. */
+    @Nullable
+    private Channel delayedChannel;
 
     /** Set by {@link TestContext#repeat(String)}; cleared before each attempt. */
     boolean repeatRequested;
@@ -135,6 +140,17 @@ public final class ScenarioRun {
     public Pacing pacing() {
         if (pacing == null) pacing = new Pacing(name.hashCode());
         return pacing;
+    }
+
+    void delayNetwork(Channel channel, int oneWayMs, int jitterMs) {
+        NetworkDelay.set(channel, oneWayMs, jitterMs);
+        delayedChannel = channel;
+    }
+
+    void restoreNetwork() {
+        if (delayedChannel == null) return;
+        NetworkDelay.set(delayedChannel, 0, 0);
+        delayedChannel = null;
     }
 
     /** 1-based position for report indices and screenshot file-name prefixes. */

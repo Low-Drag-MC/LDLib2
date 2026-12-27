@@ -375,6 +375,7 @@ public final class TestContext {
         var serverContext = new ServerContext(server, run.state, stepReport);
         server.execute(() -> {
             try {
+                handleSentPackets(server);
                 body.accept(serverContext);
                 future.complete(null);
             } catch (Throwable t) {
@@ -391,12 +392,21 @@ public final class TestContext {
         var serverContext = new ServerContext(server, run.state, stepReport);
         server.execute(() -> {
             try {
+                handleSentPackets(server);
                 future.complete(body.apply(serverContext));
             } catch (Throwable t) {
                 future.completeExceptionally(t);
             }
         });
         return future;
+    }
+
+    /**
+     * The server keeps packets until its next tick, and runs tasks before it: without this, a body would come before
+     * what the client sent earlier, and a menu it opens would be closed by the packet that closes the previous one.
+     */
+    private static void handleSentPackets(MinecraftServer server) {
+        server.packetProcessor().processQueuedPackets();
     }
 
     private void requireNotMultiProcess() {
@@ -452,6 +462,30 @@ public final class TestContext {
 
     /** Scratch key for {@link #input(ModularUIWindow)}'s per-window drivers. */
     private static final String WINDOW_INPUTS = "ldlib2:window_inputs";
+
+    /**
+     * Slows this client's connection down, as if the server were far away: every packet, sent or received, arrives
+     * {@code oneWayMs} later, plus up to {@code jitterMs} more. Works on the integrated server's connection and on a
+     * real one, where each client of a multi-process run sets its own.
+     *
+     * <p><b>One way.</b> A request and its answer take twice as long, so for a ping of 100 ms pass 50.
+     *
+     * <p>Applies to the packets sent or received from now on, and can be changed at any time; {@code (0, 0)} turns it
+     * off. Packets never overtake each other: made faster, the line still delivers what is already on it first, and
+     * turned off, it delivers that at once. It is turned off by itself when the scenario ends, however it ends.
+     *
+     * <p>The jitter is the same sequence after every call. Only the game's packets are delayed: {@code server(..)}
+     * steps, and the barriers and probes of a multi-process run, do not go over this connection. Inside a recorded take
+     * the milliseconds are of video time.
+     *
+     * @throws IllegalStateException    if the client is not playing on a server
+     * @throws IllegalArgumentException if either is negative
+     */
+    public void networkDelay(int oneWayMs, int jitterMs) {
+        var listener = mc().getConnection();
+        if (listener == null) throw new IllegalStateException("No connection to delay - is a world loaded?");
+        run.delayNetwork(listener.getConnection().channel(), oneWayMs, jitterMs);
+    }
 
     public ScenarioOptions options() {
         return run.options;

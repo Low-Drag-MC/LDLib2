@@ -5,7 +5,10 @@ import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.editor.resource.ColorsResource;
 import com.lowdragmc.lowdraglib2.editor.resource.FilePath;
 import com.lowdragmc.lowdraglib2.editor.resource.FileResourceProvider;
+import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.editor.resource.ResourceInstance;
+import com.lowdragmc.lowdraglib2.editor.resource.UIResource;
+import com.lowdragmc.lowdraglib2.utils.AssetMounts;
 import net.minecraft.core.Holder;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.TestData;
@@ -13,12 +16,13 @@ import net.minecraft.gametest.framework.TestEnvironmentDefinition;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.NbtIo;
-
+import net.minecraft.resources.Identifier;
 import net.neoforged.neoforge.event.RegisterGameTestsEvent;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -37,6 +41,8 @@ public final class DirectFileResolutionGameTest {
     private static final String LIST_ALL_RESOURCES_UNAFFECTED = "direct_file_resolution_list_all_resources_unaffected";
     private static final String UNLISTED_PROVIDER_MAPS_VALUE_TO_PATH = "direct_file_resolution_unlisted_provider_maps_value_to_path";
     private static final String PROVIDERS_VERSION_MOVES_ON_ADD_AND_REMOVE = "direct_file_resolution_providers_version_moves_on_add_and_remove";
+    private static final String RESOLVES_FILE_BY_ITS_LOCATION = "direct_file_resolution_resolves_file_by_its_location";
+    private static final String FALLS_BACK_TO_THE_MODS_FILE = "direct_file_resolution_falls_back_to_the_mods_file";
 
     private DirectFileResolutionGameTest() {
     }
@@ -51,6 +57,8 @@ public final class DirectFileResolutionGameTest {
         ResourceGameTests.registerFunction(LIST_ALL_RESOURCES_UNAFFECTED, DirectFileResolutionGameTest::listAllResourcesUnaffected);
         ResourceGameTests.registerFunction(UNLISTED_PROVIDER_MAPS_VALUE_TO_PATH, DirectFileResolutionGameTest::unlistedProviderMapsValueToPath);
         ResourceGameTests.registerFunction(PROVIDERS_VERSION_MOVES_ON_ADD_AND_REMOVE, DirectFileResolutionGameTest::providersVersionMovesOnAddAndRemove);
+        ResourceGameTests.registerFunction(RESOLVES_FILE_BY_ITS_LOCATION, DirectFileResolutionGameTest::resolvesFileByItsLocation);
+        ResourceGameTests.registerFunction(FALLS_BACK_TO_THE_MODS_FILE, DirectFileResolutionGameTest::fallsBackToTheModsFile);
     }
 
     static void register(RegisterGameTestsEvent event, Holder<TestEnvironmentDefinition<?>> environment) {
@@ -64,6 +72,8 @@ public final class DirectFileResolutionGameTest {
         ResourceGameTests.registerFunctionTest(event, LIST_ALL_RESOURCES_UNAFFECTED, ResourceGameTests.functionKey(LIST_ALL_RESOURCES_UNAFFECTED), testData);
         ResourceGameTests.registerFunctionTest(event, UNLISTED_PROVIDER_MAPS_VALUE_TO_PATH, ResourceGameTests.functionKey(UNLISTED_PROVIDER_MAPS_VALUE_TO_PATH), testData);
         ResourceGameTests.registerFunctionTest(event, PROVIDERS_VERSION_MOVES_ON_ADD_AND_REMOVE, ResourceGameTests.functionKey(PROVIDERS_VERSION_MOVES_ON_ADD_AND_REMOVE), testData);
+        ResourceGameTests.registerFunctionTest(event, RESOLVES_FILE_BY_ITS_LOCATION, ResourceGameTests.functionKey(RESOLVES_FILE_BY_ITS_LOCATION), testData);
+        ResourceGameTests.registerFunctionTest(event, FALLS_BACK_TO_THE_MODS_FILE, ResourceGameTests.functionKey(FALLS_BACK_TO_THE_MODS_FILE), testData);
     }
 
     public static void resolvesFileOutsideAnyProvider(GameTestHelper helper) {
@@ -87,6 +97,80 @@ public final class DirectFileResolutionGameTest {
             helper.fail("IO failure: " + e);
         } finally {
             deleteRecursively(directory);
+        }
+    }
+
+    /** A resource named by its location is its namespace's own file, wherever that folder is and whatever is done to it. */
+    public static void resolvesFileByItsLocation(GameTestHelper helper) {
+        var namespace = "gametest_by_location";
+        var own = new File(LDLib2.getAssetsDir(), namespace);
+        var mounted = makeDirectory("direct_by_location");
+        var outside = new File(LDLib2.getAssetsDir(), "gametest_outside.color.nbt");
+        var path = new FilePath(Identifier.fromNamespaceAndPath(namespace, "ui/a.color.nbt"));
+        var parsed = IResourcePath.parse(path.getPathWithType());
+        try {
+            helper.assertTrue("file(assets/gametest_by_location/ui/a.color.nbt)".equals(path.getPathWithType()),
+                    "Saved as " + path.getPathWithType());
+            for (var folder : List.of(own, mounted)) {
+                if (folder == mounted) AssetMounts.mount(namespace, mounted, namespace);
+                var file = new File(folder, "ui/a.color.nbt");
+                file.getParentFile().mkdirs();
+                for (var spelling : List.of(path, parsed)) {
+                    for (int color = 1; color <= 2; color++) {
+                        writeResource(file, "color", color);
+                        instance().clearCache();
+                        var read = instance().getResource(spelling);
+                        helper.assertTrue(Objects.equals(read, color), spelling + " read " + read + ", not " + color);
+                    }
+                    helper.assertTrue(instance().writeUnowned(spelling, 3), spelling + " was not written");
+                    instance().clearCache();
+                    helper.assertTrue(Objects.equals(instance().getResource(new FilePath(file)), 3),
+                            spelling + " was written to another file");
+                    file.delete();
+                    instance().clearCache();
+                    helper.assertTrue(instance().getResource(spelling) == null, spelling + " is still read once deleted");
+                }
+            }
+            AssetMounts.unmount(namespace);
+
+            writeResource(outside, "color", 1);
+            for (var location : List.of(Identifier.fromNamespaceAndPath(namespace, "../" + outside.getName()),
+                    Identifier.fromNamespaceAndPath(".", outside.getName()))) {
+                helper.assertTrue(instance().getResource(new FilePath(location)) == null, location + " left its namespace");
+            }
+            helper.succeed();
+        } catch (IOException e) {
+            helper.fail("IO failure: " + e);
+        } finally {
+            AssetMounts.unmount(namespace);
+            outside.delete();
+            deleteRecursively(own);
+            deleteRecursively(mounted);
+            instance().clearCache();
+        }
+    }
+
+    /** A file in the game folder that does not hold the resource falls back to the one the mod ships. */
+    public static void fallsBackToTheModsFile(GameTestHelper helper) {
+        var file = new File(LDLib2.getAssetsDir(), LDLib2.MOD_ID + "/resources/examples/example_layout.ui.nbt");
+        helper.assertFalse(file.exists(), "The game folder holds " + file + ", the mod's cannot be tested");
+        var folder = file.getParentFile();
+        var made = !folder.exists();
+        var instance = UIResource.INSTANCE.getResourceInstance();
+        try {
+            folder.mkdirs();
+            writeResource(file, "color", 1);
+            instance.clearCache();
+            for (var path : List.of(new FilePath(file), new FilePath(LDLib2.id("resources/examples/example_layout.ui.nbt")))) {
+                helper.assertTrue(instance.getResource(path) != null, "The mod's is not read by " + path.getPath());
+            }
+            helper.succeed();
+        } catch (IOException e) {
+            helper.fail("IO failure: " + e);
+        } finally {
+            file.delete();
+            if (made) folder.delete();
+            instance.clearCache();
         }
     }
 

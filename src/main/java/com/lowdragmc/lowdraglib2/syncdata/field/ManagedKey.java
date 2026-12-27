@@ -111,10 +111,11 @@ public final class ManagedKey {
      * @throws IllegalArgumentException if no accessor is registered for the type
      */
     public IAccessor<?> getFieldAccessor() {
-        if (fieldAccessor == null) {
-            fieldAccessor = AccessorRegistries.findByType(contentType);
+        var accessor = fieldAccessor;
+        if (accessor == null) {
+            fieldAccessor = accessor = AccessorRegistries.findByType(contentType);
         }
-        return fieldAccessor;
+        return accessor;
     }
 
     /**
@@ -134,5 +135,12 @@ public final class ManagedKey {
 
     public IRef<?> createRef(Object instance) {
         return getFieldAccessor(instance).createRef(this, instance);
+    }
+
+    /**
+     * @see IAccessor#createUntrackedRef(ManagedKey, Object)
+     */
+    public IRef<?> createUntrackedRef(Object instance) {
+        return getFieldAccessor(instance).createUntrackedRef(this, instance);
     }
 }

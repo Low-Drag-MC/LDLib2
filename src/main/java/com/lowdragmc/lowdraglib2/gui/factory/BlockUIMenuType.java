@@ -1,7 +1,9 @@
 package com.lowdragmc.lowdraglib2.gui.factory;
 
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
+import com.lowdragmc.lowdraglib2.gui.holder.IMenuScreenFactory;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
+import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -12,6 +14,7 @@ import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
@@ -43,7 +46,7 @@ public class BlockUIMenuType {
         var blockstate = BLOCK_STATE_STREAM_CODEC.decode(data);
         if (blockstate.getBlock() instanceof BlockUI blockUI) {
             var holder = blockUI.createUIHolder(player, pos, blockstate);
-            return new ModularUIContainerMenu(LDMenuTypes.BLOCK_UI.get(), windowId, inv, holder);
+            return holder.createUIMenu(LDMenuTypes.BLOCK_UI.get(), windowId, inv);
         }
         throw new IllegalArgumentException("No held item ui found for block " + blockstate);
     }
@@ -86,6 +89,16 @@ public class BlockUIMenuType {
         default Component getUIDisplayName(BlockUIHolder holder) {
             return holder.blockState.getBlock().getName();
         }
+
+        /** Creates the menu of this UI, see {@link IContainerUIHolder#createUIMenu}. */
+        default ModularUIContainerMenu createUIMenu(BlockUIHolder holder, MenuType<ModularUIContainerMenu> menuType, int windowId, Inventory inventory) {
+            return new ModularUIContainerMenu(menuType, windowId, inventory, holder);
+        }
+
+        /** What creates the screen of this UI, see {@link IContainerUIHolder#getUIScreenFactory}. */
+        default IMenuScreenFactory getUIScreenFactory(BlockUIHolder holder) {
+            return ModularUIContainerScreen::new;
+        }
     }
 
     @ParametersAreNonnullByDefault
@@ -115,7 +128,7 @@ public class BlockUIMenuType {
         @Override
         @Nullable
         public ModularUIContainerMenu createMenu(int containerId, Inventory playerInventory, Player player) {
-            return new ModularUIContainerMenu(LDMenuTypes.BLOCK_UI.get(), containerId, playerInventory, this);
+            return createUIMenu(LDMenuTypes.BLOCK_UI.get(), containerId, playerInventory);
         }
 
         @Override
@@ -127,6 +140,16 @@ public class BlockUIMenuType {
         @Override
         public ModularUI createUI(Player player) {
             return this.blockUI.createUI(this);
+        }
+
+        @Override
+        public ModularUIContainerMenu createUIMenu(MenuType<ModularUIContainerMenu> menuType, int windowId, Inventory inventory) {
+            return blockUI.createUIMenu(this, menuType, windowId, inventory);
+        }
+
+        @Override
+        public IMenuScreenFactory getUIScreenFactory() {
+            return blockUI.getUIScreenFactory(this);
         }
     }
 }

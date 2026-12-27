@@ -5,6 +5,7 @@ import com.lowdragmc.lowdraglib2.syncdata.accessor.IMarkFunction;
 import com.lowdragmc.lowdraglib2.syncdata.mark.MarkStrategies;
 import com.lowdragmc.lowdraglib2.syncdata.field.ManagedKey;
 import com.lowdragmc.lowdraglib2.syncdata.ref.DirectRef;
+import com.lowdragmc.lowdraglib2.syncdata.ref.IRef;
 import com.lowdragmc.lowdraglib2.syncdata.ref.MutableDirectRef;
 import com.lowdragmc.lowdraglib2.syncdata.ref.UniqueDirectRef;
 import com.lowdragmc.lowdraglib2.syncdata.var.FieldVar;
@@ -80,6 +81,13 @@ public class CustomDirectAccessor<TYPE> implements IDirectAccessor<TYPE>, IMarkF
             return new UniqueDirectRef<>(var, managedKey, this);
         }
         return new MutableDirectRef<>(var, managedKey, this);
+    }
+
+    @Override
+    public IRef<TYPE> createUntrackedRef(ManagedKey managedKey, @NotNull Object holder) {
+        // a subclass may have refs of its own
+        if (getClass() != CustomDirectAccessor.class) return createRef(managedKey, holder);
+        return new UniqueDirectRef<>(createDirectVar(managedKey, holder), managedKey, this);
     }
 
     @Override
