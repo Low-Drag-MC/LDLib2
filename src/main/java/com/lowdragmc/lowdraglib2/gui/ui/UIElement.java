@@ -913,7 +913,8 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
         var previous = this.id;
         this.id = id;
         // Re-key the id lookup, or getElementById misses the new id and the old entry keeps the element alive.
-        if (modularUI != null && !Objects.equals(previous, id)) {
+        // Not skipped when equal: a deserializer writes the field before it calls this.
+        if (modularUI != null) {
             modularUI.onElementIdChanged(this, previous);
         }
         onClassIdChanged();
@@ -1026,7 +1027,7 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
     public void onClassIdChanged() {
         var mui = getModularUI();
         if (mui != null) {
-            mui.getStyleEngine().scheduleReloadElementStyles(this);
+            mui.getStyleEngine().onElementClassIdChanged(this);
         }
     }
 
@@ -2312,6 +2313,10 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
 
     protected void setInternalUI(boolean isInternal) {
         isInternalUI = isInternal;
+        // :host and :internal select by it
+        if (modularUI != null) {
+            modularUI.getStyleEngine().scheduleReloadElementStyles(this);
+        }
     }
 
     public Component getEditorName() {
@@ -2551,6 +2556,8 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
                 classes.add(clazz);
             }
         });
+        // the classes were added past addClass
+        onClassIdChanged();
 
         // deserialize internal children
         input.childrenList("internal").ifPresent(internal -> {

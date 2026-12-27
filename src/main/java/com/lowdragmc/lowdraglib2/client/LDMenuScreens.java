@@ -16,9 +16,9 @@ public final class LDMenuScreens {
     public static final DependentDeferredRegister.MenuScreen SCREENS = DependentDeferredRegister.createMenuScreens(LDLib2.MOD_ID);
 
     static {
-        SCREENS.registerScreen(LDMenuTypes.PLAYER_UI, ModularUIContainerScreen::new);
-        SCREENS.registerScreen(LDMenuTypes.HELD_ITEM_UI, ModularUIContainerScreen::new);
-        SCREENS.registerScreen(LDMenuTypes.BLOCK_UI, ModularUIContainerScreen::new);
+        SCREENS.registerScreen(LDMenuTypes.PLAYER_UI, ModularUIContainerScreen::create);
+        SCREENS.registerScreen(LDMenuTypes.HELD_ITEM_UI, ModularUIContainerScreen::create);
+        SCREENS.registerScreen(LDMenuTypes.BLOCK_UI, ModularUIContainerScreen::create);
     }
 
     public static void init(IEventBus eventBus) {

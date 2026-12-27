@@ -4,8 +4,12 @@ import com.lowdragmc.lowdraglib2.syncdata.accessor.IAccessor;
 import com.lowdragmc.lowdraglib2.syncdata.accessor.IMarkFunction;
 import com.lowdragmc.lowdraglib2.syncdata.accessor.direct.IDirectAccessor;
 import com.lowdragmc.lowdraglib2.syncdata.accessor.readonly.IReadOnlyAccessor;
+import com.lowdragmc.lowdraglib2.syncdata.field.ManagedKey;
+import com.lowdragmc.lowdraglib2.syncdata.ref.IRef;
+import com.lowdragmc.lowdraglib2.syncdata.ref.UntrackedReadOnlyRef;
 import com.lowdragmc.lowdraglib2.syncdata.utils.TypeFabricator;
 import com.lowdragmc.lowdraglib2.syncdata.var.ManagedHolderVar;
+import com.lowdragmc.lowdraglib2.syncdata.var.ReadOnlyVar;
 import com.lowdragmc.lowdraglib2.utils.LDLibExtraCodecs;
 import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.JavaOps;
@@ -38,6 +42,13 @@ public class CollectionAccessor<TYPE> implements
     @Override
     public boolean test(Class<?> type) {
         return Collection.class.isAssignableFrom(type);
+    }
+
+    @Override
+    public IRef<Collection<TYPE>> createUntrackedRef(ManagedKey managedKey, @NotNull Object holder) {
+        // a subclass may have refs of its own
+        if (getClass() != CollectionAccessor.class) return createRef(managedKey, holder);
+        return new UntrackedReadOnlyRef<>(ReadOnlyVar.of(managedKey, holder), managedKey, this);
     }
 
     @Override

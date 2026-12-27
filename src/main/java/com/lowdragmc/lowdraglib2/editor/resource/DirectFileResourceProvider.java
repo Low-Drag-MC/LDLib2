@@ -4,10 +4,13 @@ import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.Platform;
 import lombok.Getter;
 import net.minecraft.core.HolderGetter;
+import net.minecraft.util.FileUtil;
 import net.minecraft.nbt.CompoundTag;
 import com.lowdragmc.lowdraglib2.utils.AssetFiles;
+import com.lowdragmc.lowdraglib2.utils.AssetMounts;
 import com.lowdragmc.lowdraglib2.utils.FileUtility;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.resources.Identifier;
 
 import org.jetbrains.annotations.Nullable;
 import java.io.File;
@@ -53,23 +56,34 @@ public final class DirectFileResourceProvider<T> {
     }
 
     /**
-     * Only canonical game-relative paths are handled, see {@link FilePath#toGameRelative(String)}.
-     * That is exactly "inside the game directory": it excludes the {@code assets/<namespace>/...} form
-     * produced by {@link FilePath#FilePath(net.minecraft.resources.ResourceLocation)} (which belongs to
-     * {@link PackFileResourceProvider}) and absolute paths outside the game directory (which belong to
-     * an explicitly registered custom provider). Resource paths are decoded from project data that may
-     * come from another machine, so this keeps the existing trust boundary.
+     * Only canonical game-relative paths, see {@link FilePath#toGameRelative(String)}, and resource locations,
+     * see {@link FilePath#FilePath(Identifier)}, are handled. That is exactly "inside the game directory",
+     * or a mounted namespace's folder: it excludes absolute paths outside of them (which belong to an explicitly
+     * registered custom provider). Resource paths are decoded from project data that may come from another
+     * machine, so this keeps the existing trust boundary.
      */
     public boolean supportResourcePath(IResourcePath path) {
         return path instanceof FilePath filePath &&
-                filePath.path.startsWith("./") &&
+                (filePath.path.startsWith("./") || filePath.path.startsWith("assets/")) &&
                 filePath.file.getName().endsWith(resourceInstance.resource.getFileExtension());
+    }
+
+    /**
+     * The file {@code path} is read from and written to. A resource location, spelled {@code assets/<namespace>/...}
+     * or {@code ./assets/<namespace>/...} once parsed back, names the one in its namespace's own folder.
+     */
+    private static File fileOf(FilePath path) {
+        var location = path.location;
+        if (location == null || path.file.exists()
+                || !path.path.startsWith("assets/") && !path.path.startsWith("./assets/")) return path.file;
+        // a location may hold . and .., which would lead out of its namespace
+        if (FileUtil.decomposePath(location.getNamespace() + "/" + location.getPath()).isError()) return path.file;
+        return new File(AssetMounts.directoryOf(location.getNamespace()), location.getPath());
     }
 
     @Nullable
     public T getResource(IResourcePath path) {
         if (!supportResourcePath(path)) return null;
-        var file = ((FilePath) path).file;
         var now = System.currentTimeMillis();
         var cleared = clears.get();
         var entry = cache.get(path);
@@ -81,6 +95,7 @@ public final class DirectFileResourceProvider<T> {
         if (held != null && now - let.checkedAt() < REVALIDATE_MS) {
             return held;
         }
+        var file = fileOf((FilePath) path);
         // 0 when the file does not exist, so creation and deletion both show up as an mtime change.
         var lastModified = file.lastModified();
         if (entry != null && entry.lastModified() == lastModified) {
@@ -145,7 +160,7 @@ public final class DirectFileResourceProvider<T> {
      */
     public boolean writeResource(IResourcePath path, T value) {
         if (value == null || !supportResourcePath(path)) return false;
-        var file = ((FilePath) path).file;
+        var file = fileOf((FilePath) path);
         // only in the packs: a file of the same path lies over it once copied there on purpose, not by a save
         if (AssetFiles.isReadOnly(file)) return false;
         var tag = resourceInstance.resource.serializeResource(value, Platform.getFrozenRegistry());

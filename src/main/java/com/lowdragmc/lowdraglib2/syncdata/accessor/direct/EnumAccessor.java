@@ -13,35 +13,30 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.WeakHashMap;
 
 public class EnumAccessor implements IDirectAccessor<Enum<?>>, IMarkFunction.LAZY<Enum<?>> {
-    private static final WeakHashMap<Class<? extends Enum<?>>, Enum<?>[]> enumCache = new WeakHashMap<>();
-    private static final WeakHashMap<Class<? extends Enum<?>>, Map<String, Enum<?>>> enumNameCache = new WeakHashMap<>();
+    private static final ClassValue<Map<String, Enum<?>>> CONSTANTS_BY_NAME = new ClassValue<>() {
+        @Override
+        protected Map<String, Enum<?>> computeValue(Class<?> type) {
+            var constants = new HashMap<String, Enum<?>>();
+            for (var constant : type.getEnumConstants()) {
+                var value = (Enum<?>) constant;
+                constants.put(getEnumName(value), value);
+            }
+            return constants;
+        }
+    };
 
     public static Enum<?> getEnum(Class<Enum<?>> type, String name) {
-        var values = enumNameCache.computeIfAbsent(type, t -> {
-            var map = new HashMap<String, Enum<?>>();
-            for (var value : t.getEnumConstants()) {
-                String enumName = getEnumName(value);
-
-                map.put(enumName, value);
-            }
-            return map;
-        });
-        var value = values.get(name);
-        if (value == null) {
-            return null;
-        }
-        return type.cast(value);
+        return CONSTANTS_BY_NAME.get(type).get(name);
     }
 
     public static Enum<?> getEnum(Class<Enum<?>> type, int ordinal) {
-        var values = enumCache.computeIfAbsent(type, Class::getEnumConstants);
+        var values = type.getEnumConstants();
         if (ordinal < 0 || ordinal >= values.length) {
             throw new IllegalArgumentException("Invalid ordinal for enum type " + type.getName() + ": " + ordinal);
         }
-        return type.cast(values[ordinal]);
+        return values[ordinal];
     }
 
     public static String getEnumName(Enum<?> enumValue) {

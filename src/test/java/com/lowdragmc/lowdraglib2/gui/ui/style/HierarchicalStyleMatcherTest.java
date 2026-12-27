@@ -76,6 +76,20 @@ class HierarchicalStyleMatcherTest {
     }
 
     @Test
+    void testParse_validSelector_mixedCombinators() {
+        for (String selector : new String[]{
+                "div > span label",
+                "div span > label",
+                "div > span > label",
+                "div > .a .b > .c .d",
+                "div:not(.a > .b .c) > span label"
+        }) {
+            Assertions.assertEquals(selector, HierarchicalStyleMatcher.parse(selector).toString(), "Each combinator should only apply to the selector after it.");
+        }
+        Assertions.assertEquals("div > span label", HierarchicalStyleMatcher.parse("div>span  label").toString(), "Spaces around '>' should not matter.");
+    }
+
+    @Test
     void testParse_invalidSelector_emptyString() {
         String selector = "";
 
@@ -265,6 +279,34 @@ class HierarchicalStyleMatcherTest {
         var focusedSelectors = focusedMatcher.getSelectorGroups().get(0).styleMatcher().selector();
         Assertions.assertEquals("__focused__", focusedSelectors[1].identity().left().orElseThrow(),
                 "':focused' should produce class '__focused__' matching ModularUI.addClass(\"__focused__\")");
+    }
+
+    @Test
+    void testPseudo_withoutBaseSelector() {
+        for (String selector : new String[]{
+                ":hover",
+                ":hover:focus > .a :disabled",
+                ".a:not(:disabled)",
+                ".a:not(:hover:focus)",
+                ".a:not(.b):hover",
+                ".a:hover:not(:disabled) > :not(:selected)"
+        }) {
+            Assertions.assertEquals(selector, HierarchicalStyleMatcher.parse(selector).toString());
+        }
+        var not = HierarchicalStyleMatcher.parse(".a:not(:disabled)").getSelectorGroups().getFirst().styleMatcher().selector()[1];
+        var negated = not.identity().right().orElseThrow().getSelectorGroups().getFirst().styleMatcher().selector();
+        Assertions.assertEquals(1, negated.length);
+        Assertions.assertEquals(SelectorType.CLASS, negated[0].type());
+        Assertions.assertEquals("__disabled__", negated[0].identity().left().orElseThrow());
+    }
+
+    @Test
+    void testPseudo_scopeWithoutBaseSelector() {
+        var selectors = HierarchicalStyleMatcher.parse(":hover:internal").getSelectorGroups().getFirst().styleMatcher().selector();
+        Assertions.assertEquals(2, selectors.length);
+        Assertions.assertEquals(SelectorType.UNIVERSAL, selectors[0].type());
+        Assertions.assertEquals(SelectorScope.INTERNAL, selectors[0].scope());
+        Assertions.assertEquals("__hovered__", selectors[1].identity().left().orElseThrow());
     }
 
     @Test
