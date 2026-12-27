@@ -1,5 +1,6 @@
 package com.lowdragmc.lowdraglib2.gui.ui.compose
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -31,14 +32,21 @@ class ComposePerformanceTest {
     /** A list of [n] keyed rows. */
     private class ListFixture(n: Int) {
         val harness = TestHarness()
+        var rowsComposed = 0
         var rows by mutableStateOf((1..n).map { Row(it, "v0") })
 
         init {
             harness.setContent {
                 Node("list") {
-                    rows.forEach { row -> key(row.id) { Node(row.text) } }
+                    rows.forEach { row -> key(row.id) { RowNode(row) } }
                 }
             }
+        }
+
+        @Composable
+        private fun RowNode(row: Row) {
+            rowsComposed++
+            Node(row.text)
         }
 
         fun touchOne(index: Int, revision: Int) {
@@ -70,11 +78,11 @@ class ComposePerformanceTest {
 
         assertEquals("root(list(${large.rows.joinToString(",") { it.text }}))", large.harness.tree())
 
-        // Not O(1): the list lambda still walks every row, but untouched rows skip, so well under 10x.
-        assertTrue(
-            largeCost < smallCost * 6,
-            "10x rows cost ${largeCost.toDouble() / smallCost}x: ${micros(smallCost)} -> ${micros(largeCost)}",
-        )
+        // Counted, not timed: the list lambda still walks every row, but the untouched ones skip.
+        val composed = large.rowsComposed
+        large.touchOne(500, -1)
+        large.harness.frame()
+        assertEquals(1, large.rowsComposed - composed)
         small.harness.dispose()
         large.harness.dispose()
     }
