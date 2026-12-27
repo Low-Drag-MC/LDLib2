@@ -1,16 +1,14 @@
-## v26.4.2.52
-* Added JOML double vectors (`Vector2d`, `Vector3d`, `Vector4d`) to synced and persisted fields, configurators and graph ports, with codecs in `LDLibExtraCodecs`
-* Added `GraphModel#adaptConstantValue` to convert a port's value when its type changes to one the value no longer fits; by default such a port resets to its default
-* Added `TypeHandleHelpers.setCustomCodec`, a codec every constant of a type persists with, so constant nodes and variables keep values outside the class the type resolves to
-* Improved nine-slice and tiled sprites by submitting each as one GUI element, which cuts the UI CPU time of sprite-heavy screens, e.g. a page of item slots from 7.5 to 0.7 ms per frame
-* Improved the number of draws a GUI takes by picking the layer of every element from the pixels it covers and what it is drawn with, instead of Minecraft's own search: a graph of 100 nodes takes 16 draws instead of about 550 and less than a third of the CPU time; also applies to vanilla screens and other mods, and can be turned off with the client config `rendering.uiBatching`
-* Improved lines and graph wires by drawing them as quads, so any number of them share a draw; `LDLibRenderPipelines.GRAPH_WIRE` takes quads now
-* Fixed graph ports falling out of step with a node definition that changes their type, codec, default or serialization (from an option or a newer version of the node): retyped ports losing their settings or misreading their saved value on load, and values saved before a port had a codec failing to load and costing the port its wires
-* Fixed loaded ports losing their wires over a stale or unreadable saved default; a port's default is now always its definition's, and a saved value the port's codec rejects resets it to that default
-* Fixed elements in scaled or panned views being sorted under what they cover by a fraction of a pixel
-* Fixed translucent and masked elements being drawn up to a few pixels off, and what is clipped in them being cut in the wrong place, in windows whose size is not a multiple of the GUI scale or that have a GUI scale of their own
-* Fixed enchanted items standing still in translucent and masked elements
-* Fixed the game hanging on some tiled sprites whose borders are larger than the sprite
-* Fixed the collapse arrow of graph nodes being cut off under most themes
-* Fixed nested objects in the scene editor being ticked, drawn and sent mouse events once more for every ancestor
-* Fixed parallel UI test runs sharing the OS clipboard, reading each other's copies and overwriting the user's
+## v26.4.2.53
+* Moved to Minecraft 26.4.1, which is required now; 26.4 is no longer supported
+* Added `ModularUI#screenBackground(ScreenBackground)` to draw one of vanilla's backgrounds behind a UI (`DIMMED`, `BLURRED`) or none (`NONE`), for menu screens and plain ones
+* Added custom menu and screen classes for container UIs: override `createUIMenu` and `getUIScreenFactory` of `BlockUI`, `HeldItemUI` or `IContainerUIHolder`
+* Added a simulated network delay to UI tests (`ScenarioBuilder#networkDelay`)
+* Improved hovering in large UIs: only the elements a rule selects by the hover are matched against the stylesheets again, instead of the whole UI
+* Improved saving and loading persisted objects: what a class saves is looked up once, and nested objects are no longer encoded one more time per level
+* Fixed menu screens not dimming the game behind them as vanilla's do; a UI with `ScreenBackground.NONE` keeps it bright
+* Fixed graph variables not being draggable from the blackboard, or within it, while the graph is docked in an editor (since v26.4.2.51), and ones dropped onto a port not being wired to it
+* Fixed resources referenced by their location, such as the template of a HUD, not being read from the game folder, and the empty UIs shown in their place crashing the game by sharing one root element
+* Fixed LSS selectors: every combinator after a `>` meaning child, and states without a base selector, such as `:not(:disabled)`, matching nothing
+* Fixed a stylesheet added again leaving old values behind, a style listener that keeps changing styles freezing the game, and removed elements staying in memory until the menu closes
+* Fixed elements not being found by their id after their state is restored
+* Fixed loading enum fields from several threads at once hanging the game
