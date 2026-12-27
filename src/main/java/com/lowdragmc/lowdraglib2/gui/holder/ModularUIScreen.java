@@ -2,6 +2,7 @@ package com.lowdragmc.lowdraglib2.gui.holder;
 
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUIClientAccess;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.IGuiRenderStateExt;
 import lombok.Getter;
 import com.mojang.logging.annotations.MethodsReturnNonnullByDefault;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -58,6 +59,19 @@ public class ModularUIScreen extends Screen {
 
     @Override
     public void extractBackground(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
-        // TODO
+        switch (modularUI.screenBackground()) {
+            case DEFAULT, NONE -> {}
+            case DIMMED -> extractTransparentBackground(guiGraphics);
+            case BLURRED -> super.extractBackground(guiGraphics, mouseX, mouseY, partialTick);
+        }
+    }
+
+    @Override
+    protected void extractBlurredBackground(GuiGraphicsExtractor guiGraphics) {
+        // vanilla throws when a frame is blurred twice, and a screen under this one may have blurred it
+        var state = (IGuiRenderStateExt) guiGraphics.guiRenderState;
+        if (state.ldlib2$getFirstStratumAfterBlur() == Integer.MAX_VALUE) {
+            super.extractBlurredBackground(guiGraphics);
+        }
     }
 }

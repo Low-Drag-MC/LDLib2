@@ -159,7 +159,10 @@
 //    public void close() {
 //        if (isClosed) return;
 //        baseInstance.close();
-//        shadersWithDefines.values().forEach(LDShaderInstance::close);
+//        for (var shader : shadersWithDefines.values()) {
+//            // a variant that failed to compile is the base instance
+//            if (shader != baseInstance) shader.close();
+//        }
 //        isClosed = true;
 //    }
 //

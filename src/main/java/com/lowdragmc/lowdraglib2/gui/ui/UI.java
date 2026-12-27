@@ -20,10 +20,9 @@ import java.util.stream.Stream;
 @Data(staticConstructor = "of")
 @KJSBindings
 public final class UI {
-    private static final UI EMPTY = UI.of(new UIElement());
-
+    /** A new UI with nothing but its root element, which belongs to whatever {@link ModularUI} shows it. */
     public static UI empty() {
-        return EMPTY;
+        return of();
     }
 
     @FunctionalInterface

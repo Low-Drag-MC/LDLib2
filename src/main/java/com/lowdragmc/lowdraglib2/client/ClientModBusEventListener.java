@@ -20,9 +20,9 @@ import net.neoforged.neoforge.client.event.*;
 public final class ClientModBusEventListener {
     @SubscribeEvent
     public void onRegisterMenuScreensEvent(final RegisterMenuScreensEvent event) {
-        event.register(LDMenuTypes.PLAYER_UI.get(), ModularUIContainerScreen::new);
-        event.register(LDMenuTypes.HELD_ITEM_UI.get(), ModularUIContainerScreen::new);
-        event.register(LDMenuTypes.BLOCK_UI.get(), ModularUIContainerScreen::new);
+        event.register(LDMenuTypes.PLAYER_UI.get(), ModularUIContainerScreen::create);
+        event.register(LDMenuTypes.HELD_ITEM_UI.get(), ModularUIContainerScreen::create);
+        event.register(LDMenuTypes.BLOCK_UI.get(), ModularUIContainerScreen::create);
         if (LDLib2.isKubejsLoaded()) {
             // todo kjs
 //            LDKJSMenuTypes.onRegisterMenuScreensEvent(event);

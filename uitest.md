@@ -446,6 +446,7 @@ s.step("anything on the client thread", ctx -> { ... })   // TestContext
 
 **World / server** — `setBlock` `fill` `clearArea` `withBlockEntity` `teleportPlayer` `setGameMode`
 `giveItem` `setHeldItem` `runCommand` `serverTicks` `awaitClientChunk` `awaitClientBlockEntity`
+`networkDelay`
 
 **Open UI** — `openScreenTest` `openScreen` `openModularUI` `useBlock` `awaitScreen`
 `awaitModularUI` `awaitElement` `closeScreen`
@@ -465,6 +466,28 @@ s.step("anything on the client thread", ctx -> { ... })   // TestContext
 **Structure** — `group` `repeat` `teardown` `teardownServer` `settleMs` `timeoutMs` `log`
 
 **Video** — `take` `hold` `caption` `spotlight` `clearSpotlight` `zoom` `zoomTo` `zoomOut`
+
+### A slow connection
+
+`networkDelay(oneWayMs, jitterMs)` makes the client play as if the server were far away: every packet, in
+both directions, arrives `oneWayMs` later, plus up to `jitterMs` more. It is **one way**, so a round trip
+takes twice that - for a ping of 100 ms pass 50.
+
+```java
+s.networkDelay(50, 15)                 // from here on
+ .click("#btn")
+ .waitForText("#label", "43")
+ .networkDelay(0)                      // off
+ .step("or from code", ctx -> ctx.networkDelay(100, 0));
+```
+
+- It can be changed at any time, and is turned off when the scenario ends, also when it fails or times out.
+- Packets keep their order. A line made faster delivers what is already on it first; one that is turned
+  off delivers that at once.
+- The jitter is the same sequence after every call, so a run repeats.
+- `server(..)` steps do not go over the connection and are not delayed. In a multi-process test neither are
+  barriers and probes, and each client sets its own delay: `.client("A", "far away", b -> b.networkDelay(100))`.
+- It can only be turned on while in a world, and then outlives a trip back to the configuration phase.
 
 ### Targeting
 
@@ -614,6 +637,9 @@ Segment vocabulary: `server` (one task), `serverWaitUntil` (per-tick poll), `cli
 `allClients(block)`, `sync`/`syncAll` (client polls until its value equals the server's, fetched as
 a probe over the control channel and compared by Gson JSON form — keep values to primitives/strings),
 `fetch`/`fetchOn` (below), `teardownServer`/`teardownClient`/`teardownAllClients`.
+
+The server may enter a scenario while a client is still closing its screens after the previous one.
+Before a `server` segment that opens a menu, put a `client` segment, or the client may close it again.
 
 ### Asserting with a tolerance: `fetch`
 

@@ -497,6 +497,22 @@ public final class ScenarioBuilder {
         });
     }
 
+    /** {@link #networkDelay(int, int)} without jitter; {@code 0} turns the delay off. */
+    public ScenarioBuilder networkDelay(int oneWayMs) {
+        return networkDelay(oneWayMs, 0);
+    }
+
+    /**
+     * Delays every packet between this client and its server by {@code oneWayMs}, plus up to {@code jitterMs} more,
+     * until it is changed or the scenario ends. One way: a round trip takes twice that.
+     *
+     * @see TestContext#networkDelay(int, int)
+     */
+    public ScenarioBuilder networkDelay(int oneWayMs, int jitterMs) {
+        return add("networkDelay " + oneWayMs + "ms" + (jitterMs == 0 ? "" : " +0.." + jitterMs + "ms"), StepKind.WORLD,
+                ctx -> ctx.networkDelay(oneWayMs, jitterMs));
+    }
+
     /** Waits until the client has actually received the chunk containing {@code pos}. */
     public ScenarioBuilder awaitClientChunk(BlockPos pos) {
         return add("awaitClientChunk " + pos.toShortString(), StepKind.WAIT, ctx -> {
