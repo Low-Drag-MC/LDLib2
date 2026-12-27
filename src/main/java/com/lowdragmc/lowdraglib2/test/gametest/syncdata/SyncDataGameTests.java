@@ -35,6 +35,8 @@ public final class SyncDataGameTests {
         ManagedCodecGameTest.registerFunctions();
         SyncTestBlockEntityGameTest.registerFunctions();
         PersistedCustomDataGameTest.registerFunctions();
+        PersistedParserGameTest.registerFunctions();
+        UntrackedRefGameTest.registerFunctions();
         MarkStrategyGameTest.registerFunctions();
         SyncChangeDetectionGameTest.registerFunctions();
         SyncPacketBatchGameTest.registerFunctions();
@@ -70,6 +72,8 @@ public final class SyncDataGameTests {
         ManagedCodecGameTest.register(event, environment);
         SyncTestBlockEntityGameTest.register(event, environment);
         PersistedCustomDataGameTest.register(event, environment);
+        PersistedParserGameTest.register(event, environment);
+        UntrackedRefGameTest.register(event, environment);
         MarkStrategyGameTest.register(event, environment);
         SyncChangeDetectionGameTest.register(event, environment);
         SyncPacketBatchGameTest.register(event, environment);

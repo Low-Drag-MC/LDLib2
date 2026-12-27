@@ -8,6 +8,7 @@ import lombok.Setter;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 @KJSBindings
@@ -33,6 +34,12 @@ public final class Stylesheet {
     private final Map<String, List<StyleRule>> byClassName = new HashMap<>();
     private final Map<String, List<StyleRule>> byId = new HashMap<>();
     private final List<StyleRule> universalRules = new ArrayList<>();
+    // compounds in front of a combinator, by each class and id they name
+    private final Map<String, List<StyleMatcher>> ancestorsByName = new HashMap<>();
+
+    static final AtomicInteger REVISIONS = new AtomicInteger();
+    // takes a fresh value, unique across sheets, whenever the rules of a built sheet are edited
+    int revision;
 
     public Stylesheet(List<StyleRule> rules) {
         this(rules, StyleOrigin.STYLESHEET, false);
@@ -66,18 +73,21 @@ public final class Stylesheet {
         if (immutable) throw new UnsupportedOperationException("Cannot modify immutable Stylesheet.EMPTY");
         rules.add(rule);
         indexRule(rule);
+        revision = REVISIONS.incrementAndGet();
     }
 
     public void removeRule(StyleRule rule) {
         if (immutable) throw new UnsupportedOperationException("Cannot modify immutable Stylesheet.EMPTY");
         rules.remove(rule);
         rebuildIndex();
+        revision = REVISIONS.incrementAndGet();
     }
 
     public void clear() {
         if (immutable) throw new UnsupportedOperationException("Cannot modify immutable Stylesheet.EMPTY");
         rules.clear();
         clearIndex();
+        revision = REVISIONS.incrementAndGet();
     }
 
     public void merge(Stylesheet other) {
@@ -94,6 +104,7 @@ public final class Stylesheet {
         byClassName.clear();
         byId.clear();
         universalRules.clear();
+        ancestorsByName.clear();
     }
 
     private void rebuildIndex() {
@@ -103,7 +114,27 @@ public final class Stylesheet {
         }
     }
 
+    /**
+     * Index the compounds of a selector that are matched against ancestors: every one but the last, and in a
+     * {@code :not(...)} of one of those, the last as well.
+     */
+    private void indexAncestors(HierarchicalStyleMatcher matcher, boolean matchesAncestor) {
+        var groups = matcher.getSelectorGroups();
+        for (int i = 0; i < groups.size(); i++) {
+            var compound = groups.get(i).styleMatcher();
+            var isAncestor = matchesAncestor || i < groups.size() - 1;
+            for (var selector : compound.selector()) {
+                selector.identity().ifLeft(name -> {
+                    if (isAncestor && (selector.type() == SelectorType.CLASS || selector.type() == SelectorType.ID)) {
+                        ancestorsByName.computeIfAbsent(name, k -> new ArrayList<>()).add(compound);
+                    }
+                }).ifRight(not -> indexAncestors(not, isAncestor));
+            }
+        }
+    }
+
     private void indexRule(StyleRule rule) {
+        indexAncestors(rule.matcher, false);
         var groups = rule.matcher.getSelectorGroups();
         if (groups.isEmpty()) {
             universalRules.add(rule);
@@ -157,6 +188,19 @@ public final class Stylesheet {
             }
         }
         return Collections.unmodifiableList(matchRules);
+    }
+
+    /**
+     * Whether the rules of the element's descendants may differ now that it gained or lost the given classes
+     * and ids.
+     */
+    boolean mayAffectDescendants(UIElement element, Set<String> changedNames) {
+        for (var name : changedNames) {
+            for (var compound : ancestorsByName.getOrDefault(name, List.of())) {
+                if (compound.mayMatch(element, changedNames)) return true;
+            }
+        }
+        return false;
     }
 
     public static Stylesheet parse(String rawStylesheet) {

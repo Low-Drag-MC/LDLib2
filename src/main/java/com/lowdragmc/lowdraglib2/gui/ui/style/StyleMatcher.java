@@ -5,6 +5,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 public record StyleMatcher(StyleSelector[] selector, int weight) {
@@ -20,6 +21,16 @@ public record StyleMatcher(StyleSelector[] selector, int weight) {
     public boolean matches(UIElement element) {
         for (var styleSelector : selector) {
             if (!styleSelector.matches(element)) return false;
+        }
+        return true;
+    }
+
+    /** Whether the element could match with the given classes and ids either way; a {@code :not} always could. */
+    boolean mayMatch(UIElement element, Set<String> names) {
+        for (var styleSelector : selector) {
+            if (!styleSelector.identity().map(
+                    name -> names.contains(name) || styleSelector.matches(element),
+                    not -> true)) return false;
         }
         return true;
     }

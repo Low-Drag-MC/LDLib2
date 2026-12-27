@@ -34,6 +34,7 @@ public final class UIGameTests {
         SliderGameTest.registerFunctions();
         UIElementTreeGameTest.registerFunctions();
         StyleUserLayerGameTest.registerFunctions();
+        StyleRematchGameTest.registerFunctions();
         TEST_FUNCTIONS.register(eventBus);
         eventBus.addListener(UIGameTests::registerGameTests);
     }
@@ -59,6 +60,7 @@ public final class UIGameTests {
         SliderGameTest.register(event, environment);
         UIElementTreeGameTest.register(event, environment);
         StyleUserLayerGameTest.register(event, environment);
+        StyleRematchGameTest.register(event, environment);
     }
 
     static void registerFunctionTest(
