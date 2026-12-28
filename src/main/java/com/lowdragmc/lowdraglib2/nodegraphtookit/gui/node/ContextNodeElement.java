@@ -31,8 +31,13 @@ public class ContextNodeElement extends CollapsibleInOutNodeElement {
         parts.add(this.nodeTittle = new NodeTitleElement(getModel()));
         var model = getModel();
         parts.add(this.nodeOptionContainer = new NodeOptionsInspector(model));
+        // as in the super class: what flows from context to context enters above the title and leaves below the blocks
+        parts.add(this.topPortContainer = new VerticalPortContainerElement(model,
+                PortContainerElement.VERTICAL_PORT_FILTER.and(PortContainerElement.INPUT_PORT_FILTER)));
         parts.add(this.portContainerElement = new InOutPortContainerElement(model, PortContainerElement.HORIZONTAL_PORT_FILTER));
         parts.add(this.blockListContainer = new BlockListContainerElement(model));
+        parts.add(this.bottomPortContainer = new VerticalPortContainerElement(model,
+                PortContainerElement.VERTICAL_PORT_FILTER.and(PortContainerElement.OUTPUT_PORT_FILTER)));
     }
 
     @Override
@@ -48,7 +53,7 @@ public class ContextNodeElement extends CollapsibleInOutNodeElement {
                 Style.defaultPipeline(nodeTittle.nodeTittle.getTextStyle(), s -> s.fontSize(12));
             }
         }
-        if (blockListContainer != null) addChild(blockListContainer);
+        if (blockListContainer != null) addChildAt(blockListContainer, getChildren().indexOf(bottomPortContainer));
     }
 
     @Override

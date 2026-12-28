@@ -559,7 +559,7 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
 
         // A node option consists in a no connector port with extra info. We add a prefix to avoid id conflicts with regular ports.
         var noConnectorPort = addNoConnectorInputPort(portId, dataType, PortType.DEFAULT, PortOrientation.Horizontal, PortModelOptions.NODE_OPTION, initializationCallback, setterAction);
-        noConnectorPort.setTitle(Component.translatable(optionId));
+        noConnectorPort.setTitle(defaultFieldTitle(optionId));
 
         // Reapply on every define — the port model may be reused across defineNode passes, so overwrite
         // (including with empty) to avoid inheriting a tooltip from a previous definition.
@@ -569,6 +569,12 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
         nodeOptions.add(nodeOption);
         nodeOptionsById.put(optionId, nodeOption);
         return nodeOption;
+    }
+
+    /** What a port or an option is called until something gives it a title. */
+    protected Component defaultFieldTitle(String id) {
+        return this instanceof ICustomNodeModel custom && custom.getNode() != null
+                ? custom.getNode().getFieldDisplayName(id) : Component.translatable(id);
     }
 
     /**
@@ -730,7 +736,7 @@ public abstract class NodeModel extends InputOutputPortsNodeModel implements INo
         if (portModel != null) {
             var oldType = portModel.getDataTypeHandle();
             var wasMissing = portModel.getPortType().equals(PortType.MISSING_PORT);
-            portModel.setTitle(Component.translatable(portId));
+            portModel.setTitle(defaultFieldTitle(portId));
             portModel.setDataTypeHandle(dataType);
             portModel.setPortType(portType);
             // real→real RETYPE: remember it so reconcileTypeConflictWires can park wires whose

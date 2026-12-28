@@ -14,6 +14,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.style.Property;
 import com.lowdragmc.lowdraglib2.gui.ui.style.PropertyRegistry;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
 import com.lowdragmc.lowdraglib2.gui.util.DrawerHelper;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.GraphLogger;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphInspector;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.dependency.ModelUpdateVisitor;
@@ -72,6 +73,8 @@ public class NodeElement extends GraphElement<AbstractNodeModel> {
 
     private static final int HIGHLIGHT_TINT = 0xddffaf00;
     private static final int HOVER_TINT = 0xaaffffff;
+    private static final int ERROR_TINT = 0xffff4040;
+    private static final int WARNING_TINT = 0xffe0b020;
 
     @Getter
     private final NodeStyle nodeStyle = new NodeStyle();
@@ -81,7 +84,7 @@ public class NodeElement extends GraphElement<AbstractNodeModel> {
     /** Source the cached tints were built from; see {@link #tintedOverlay}. */
     @Nullable
     private IGuiTexture tintedOverlaySource;
-    private final IGuiTexture[] tintedOverlays = new IGuiTexture[2];
+    private final IGuiTexture[] tintedOverlays = new IGuiTexture[4];
 
     public NodeElement(AbstractNodeModel nodeModel) {
         super(nodeModel);
@@ -324,12 +327,17 @@ public class NodeElement extends GraphElement<AbstractNodeModel> {
     public void drawBackgroundOverlay(@NotNull GUIContext guiContext) {
         var overlay = getNodeStyle().focusOverlay();
         IGuiTexture drawn = null;
+        var logged = graphView == null ? null : graphView.getLoggedLevel(getModel());
         if (isSelected()) {
             drawn = overlay;
         } else if (shouldBeHighlighted()) {
-            drawn = tintedOverlay(overlay, HIGHLIGHT_TINT, 0);
+            drawn = tintedOverlay(overlay, 0);
+        } else if (logged == GraphLogger.Level.ERROR) {
+            drawn = tintedOverlay(overlay, 2);
+        } else if (logged == GraphLogger.Level.WARNING) {
+            drawn = tintedOverlay(overlay, 3);
         } else if (showHoverHighlight()) {
-            drawn = tintedOverlay(overlay, HOVER_TINT, 1);
+            drawn = tintedOverlay(overlay, 1);
         }
         if (drawn != null) {
             guiContext.drawTexture(drawn, getPositionX(), getPositionY(), getSizeWidth(), getSizeHeight());
@@ -347,11 +355,13 @@ public class NodeElement extends GraphElement<AbstractNodeModel> {
      * under a rubber-band selection, so dragging a box over a large graph was paying it hundreds of
      * times a frame.
      */
-    private IGuiTexture tintedOverlay(IGuiTexture source, int tint, int slot) {
+    private IGuiTexture tintedOverlay(IGuiTexture source, int slot) {
         if (tintedOverlaySource != source) {
             tintedOverlaySource = source;
             tintedOverlays[0] = source.copy().setColor(HIGHLIGHT_TINT);
             tintedOverlays[1] = source.copy().setColor(HOVER_TINT);
+            tintedOverlays[2] = source.copy().setColor(ERROR_TINT);
+            tintedOverlays[3] = source.copy().setColor(WARNING_TINT);
         }
         return tintedOverlays[slot];
     }

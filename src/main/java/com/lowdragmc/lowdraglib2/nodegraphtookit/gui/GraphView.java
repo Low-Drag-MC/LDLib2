@@ -179,6 +179,8 @@ public class GraphView extends UIElement {
     @Getter
     protected HistoryStack historyStack = new HistoryStack();
     private List<GraphLogger.Entry> graphLogEntries = List.of();
+    /** The worst entry about each model, which its element shows. */
+    private final Map<Model, GraphLogger.Level> graphLogLevels = new HashMap<>();
     private boolean graphLogExpanded = false;
 
     /** When true, drag-moved and newly-created elements snap their positions to {@link #gridSnapSize}. */
@@ -532,6 +534,7 @@ public class GraphView extends UIElement {
         this.inspector.clear();
         this.blackboard.clear();
         this.graphLogEntries = List.of();
+        this.graphLogLevels.clear();
         this.graphLogExpanded = false;
         updateGraphLogFooter();
     }
@@ -554,6 +557,7 @@ public class GraphView extends UIElement {
     public void refreshGraphLogger() {
         if (graph == null) {
             graphLogEntries = List.of();
+            graphLogLevels.clear();
             graphLogExpanded = false;
             updateGraphLogFooter();
             return;
@@ -567,10 +571,31 @@ public class GraphView extends UIElement {
             logger.error(Component.literal("Graph validation hook failed: " + e.getMessage()));
         }
         graphLogEntries = logger.getSortedEntries();
+        graphLogLevels.clear();
+        for (var entry : graphLogEntries) {
+            if (entry.context() instanceof Model model) graphLogLevels.putIfAbsent(model, entry.level());
+        }
         if (graphLogEntries.isEmpty()) {
             graphLogExpanded = false;
         }
         updateGraphLogFooter();
+    }
+
+    /** How bad the worst thing is that {@link Graph#onGraphChanged} logged about {@code model}; null for nothing. */
+    public @Nullable GraphLogger.Level getLoggedLevel(Model model) {
+        return graphLogLevels.get(model);
+    }
+
+    /** Selects {@code model} and brings it to the middle of the canvas. */
+    public void reveal(Model model) {
+        var element = getModelElement(model);
+        if (element == null) return;
+        batchSelection(() -> {
+            clearAllSelected();
+            addSelected(model);
+        });
+        graphView.centerOn(element.getPositionX() + element.getSizeWidth() / 2f - graphView.getContentX(),
+                element.getPositionY() + element.getSizeHeight() / 2f - graphView.getContentY());
     }
 
     protected void setGraphLogExpanded(boolean expanded) {
@@ -627,6 +652,12 @@ public class GraphView extends UIElement {
                 .textShadow(false));
         Style.defaultPipeline(label.getStyle(), s -> s.overflowVisible(false));
         row.addChild(label);
+        if (entry.context() instanceof Model model && getModelElement(model) != null) {
+            row.addEventListener(UIEvents.MOUSE_DOWN, event -> {
+                reveal(model);
+                event.stopPropagation();
+            });
+        }
         return row;
     }
 

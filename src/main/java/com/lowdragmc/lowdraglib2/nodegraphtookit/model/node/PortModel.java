@@ -162,7 +162,7 @@ public class PortModel extends GraphElementModel implements IPort, IHasDisplayNa
     @Override
     public Component getTitle() {
         if (title == null) {
-            return Component.translatable(portId);
+            return getNodeModel() instanceof NodeModel node ? node.defaultFieldTitle(portId) : Component.translatable(portId);
         }
         return title;
     }
