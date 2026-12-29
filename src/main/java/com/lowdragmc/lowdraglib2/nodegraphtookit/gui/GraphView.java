@@ -681,21 +681,25 @@ public class GraphView extends UIElement {
         }
 
         var first = graphLogEntries.getFirst();
-        graphLogSummary.setText(formatGraphLogEntry(first));
-        Style.importantPipeline(graphLogSummary.getTextStyle(), s -> s.textColor(graphLogLevelColor(first.level())));
+        // the list says it all once more
+        graphLogSummary.setText(graphLogExpanded ? Component.translatable("graph.logger.title") : formatGraphLogEntry(first));
+        Style.importantPipeline(graphLogSummary.getTextStyle(), s -> s.textColor(graphLogExpanded ? ColorPattern.LIGHT_GRAY.color : graphLogLevelColor(first.level())));
         graphLogCount.setText(graphLogEntries.size() > 1
                 ? Component.translatable("graph.logger.count", graphLogEntries.size())
                 : Component.empty());
 
+        float rows = 0;
         if (graphLogExpanded) {
             for (var entry : graphLogEntries) {
                 graphLogList.addScrollViewChild(createGraphLogRow(entry));
+                rows += graphLogRowHeight(entry);
             }
         }
+        float height = graphLogExpanded ? Math.min(96, 28 + rows) : 16;
 
         Style.importantPipeline(graphLogFooter.getLayout(), l -> l
                 .display(TaffyDisplay.FLEX)
-                .height(graphLogExpanded ? 96 : 16));
+                .height(height));
         Style.importantPipeline(graphLogList.getLayout(), l -> l
                 .display(graphLogExpanded ? TaffyDisplay.FLEX : TaffyDisplay.NONE));
     }
@@ -713,12 +717,16 @@ public class GraphView extends UIElement {
         return panel == null || !panel.isDisplayed() ? 0 : panel.getSizeWidth();
     }
 
+    private int graphLogRowHeight(GraphLogger.Entry entry) {
+        return entry.fixes().isEmpty() || isReadOnly() ? 12 : 16;
+    }
+
     protected UIElement createGraphLogRow(GraphLogger.Entry entry) {
         var row = new UIElement();
         row.addClass("__node-graph-view_log-row__");
         Style.defaultPipeline(row.getLayout(), l -> l
                 .widthPercent(100)
-                .height(entry.fixes().isEmpty() || isReadOnly() ? 12 : 16)
+                .height(graphLogRowHeight(entry))
                 .paddingAll(1)
                 .gapAll(2)
                 .alignItems(AlignItems.CENTER)
