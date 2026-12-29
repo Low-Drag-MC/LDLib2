@@ -124,14 +124,8 @@ public class GraphResourceProviderContainer<G extends Graph> extends ResourcePro
         });
         newView.setCanRemove(true);
         newView.setIcon(graphResource.getIcon());
-        // the provider's name for it, as the resource panel shows it — the path's own drops only the last extension
-        newView.setDynamicName(() -> {
-            if (OPENED_VIEWS.containsKey(uuid)) {
-                return Component.literal(resourceProvider.getResourceName(OPENED_VIEWS.get(uuid).getA()));
-            } else {
-                return Component.literal(resourceProvider.getResourceName(pathCache.get()));
-            }
-        });
+        // as the resource panel shows it — the path's own drops only the last extension
+        newView.setDynamicName(() -> Component.literal(nameSupplier.apply(OPENED_VIEWS.containsKey(uuid) ? OPENED_VIEWS.get(uuid).getA() : pathCache.get())));
         editor.placeView(newView, () -> editor.centerWindow.getLeftTop());
         bringToFront(newView);
     }
