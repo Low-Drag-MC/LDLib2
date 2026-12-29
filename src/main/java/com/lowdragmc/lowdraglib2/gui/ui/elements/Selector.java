@@ -446,7 +446,7 @@ public class Selector<T> extends BindableUIElement<T> {
     protected void updateDialogPosition() {
         var mui = getModularUI();
         if (mui != null) {
-            Popup.dropDown(dialog, this, 80);
+            Popup.dropDown(dialog, this, filterField.isDisplayed() ? 80 : 50);
             this.dialogAnchorX = getPositionX();
             this.dialogAnchorY = getPositionY();
         }
