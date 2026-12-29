@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.event.CommandEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
+import com.lowdragmc.lowdraglib2.gui.ui.utils.CostlyCheck;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.IHistoryStack;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphBreadcrumb;
@@ -68,6 +69,7 @@ public class GraphEditorView extends View implements SubgraphRegistry.Listener {
     private boolean readOnly = false;
     /** Subgraph navigation stack. Bottom entry is always the root level. */
     private final Deque<Level> levelStack = new ArrayDeque<>();
+    private final CostlyCheck changeCheck = new CostlyCheck();
     /**
      * Set while we're driving our own save → broadcast. Lets us ignore our own
      * {@link #onExternalGraphSaved} callback so we don't pointlessly self-reload (and lose
@@ -493,12 +495,10 @@ public class GraphEditorView extends View implements SubgraphRegistry.Listener {
     @Override
     public void screenTick() {
         super.screenTick();
-        // Auto-detect dirtiness: compare the current level's graph serialization against its
-        // last-saved snapshot. Brute-force comparison; can be optimized later if it shows up.
         var level = getSavedLevel();
         var mui = getModularUI();
-        if (level.dirty || readOnly || graph == null || mui == null || (mui.getTickCounter() & 20) != 0) return;
-        if (!serialize(level).equals(level.savedTag)) markAsDirty();
+        if (level.dirty || readOnly || graph == null || mui == null) return;
+        if (changeCheck.run(mui, () -> !serialize(level).equals(level.savedTag))) markAsDirty();
     }
 
     @Override

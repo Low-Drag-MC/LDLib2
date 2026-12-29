@@ -26,6 +26,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 import com.lowdragmc.lowdraglib2.gui.ui.style.StyleOrigin;
 import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
+import com.lowdragmc.lowdraglib2.gui.ui.utils.CostlyCheck;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.HistoryStack;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.UIElementProvider;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
@@ -62,6 +63,7 @@ public class UIEditorView extends View {
     public final Button saveButton = new Button();
     // runtime
     private boolean isDirty;
+    private final CostlyCheck changeCheck = new CostlyCheck();
     @Nullable
     @Getter
     private UITemplate template;
@@ -724,10 +726,8 @@ public class UIEditorView extends View {
             refreshPreviewSize();
         }
         var mui = getModularUI();
-        if (!isDirty && mui != null && !isSimulationRunning() && (mui.getTickCounter() & 20) == 0) {
-            if (isTemplateDirty()) {
-                markAsDirty();
-            }
+        if (!isDirty && mui != null && !isSimulationRunning() && changeCheck.run(mui, this::isTemplateDirty)) {
+            markAsDirty();
         }
     }
 

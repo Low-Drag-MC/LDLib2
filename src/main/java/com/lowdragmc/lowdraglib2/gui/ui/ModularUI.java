@@ -135,6 +135,9 @@ public class ModularUI {
     private final DragHandler dragHandler = new DragHandler(this);
     @Getter
     private long tickCounter = 0;
+    /** How often a button, a key or the wheel has been used on this UI. */
+    @Getter
+    private long inputCounter = 0;
     @Getter
     private Matrix4f lastDrawPose = new Matrix4f();
     // Element registry for fast retrieval
@@ -181,6 +184,8 @@ public class ModularUI {
     private float lastMouseX, lastMouseY, lastMouseDownX, lastMouseDownY;
     @Getter @Nullable
     private UIElement focusedElement = null;
+    /** From the root down to it, as it was when it got the focus. */
+    private List<UIElement> focusedPath = List.of();
     /** From the one opened first to the one on top. */
     private final List<Popup> openPopups = new ArrayList<>();
     private long gesture;
@@ -762,6 +767,7 @@ public class ModularUI {
 
         var lastFocusedElement = focusedElement;
         focusedElement = element;
+        focusedPath = element == null ? List.of() : List.copyOf(element.getStructurePath());
 
         if (lastFocusedElement != null) {
             lastFocusedElement.removeClass("__focused__");
@@ -786,6 +792,21 @@ public class ModularUI {
 
         gesture++;
         if (focusedElement == element) tellPopups(lastFocusedElement);
+    }
+
+    /**
+     * Whatever was removed while it had the focus, such as a field that is gone once its text is entered, leaves it to
+     * what it was in: keys would go nowhere. Asked when there is a key, as an element may only be on the move before.
+     */
+    private void returnLostFocus() {
+        if (focusedElement == null || focusedElement.getModularUI() == this) return;
+        for (var element : focusedPath.reversed()) {
+            if (element.getModularUI() == this && element.isFocusable() && element.isActiveInHierarchy()) {
+                requestFocus(element);
+                return;
+            }
+        }
+        clearFocus();
     }
 
     private void tellPopups(@Nullable UIElement from) {
@@ -1342,6 +1363,7 @@ public class ModularUI {
 
         @Override
         public boolean mouseClicked(double mouseX, double mouseY, int button) {
+            inputCounter++;
             // Picking comes first and swallows the press: in focus mode the pointer is an inspector,
             // and inspecting a button is not supposed to also press it. Handled here rather than in
             // whatever host is showing this UI, because since the debugger became a window of its own
@@ -1386,6 +1408,7 @@ public class ModularUI {
 
         @Override
         public boolean mouseReleased(double mouseX, double mouseY, int button) {
+            inputCounter++;
             // The other half of the swallowed press. Without it the release still lands, and against
             // whatever element the last real click remembered — which fires a CLICK on it, so
             // inspecting a button you had already pressed once would press it again.
@@ -1466,6 +1489,7 @@ public class ModularUI {
 
         @Override
         public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+            inputCounter++;
             var current = getLastHoveredElement();
             if (current != null) {
                 var event = UIEvent.create(UIEvents.MOUSE_WHEEL);
@@ -1538,6 +1562,8 @@ public class ModularUI {
 
         @Override
         public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+            inputCounter++;
+            returnLostFocus();
             if (allowDebugMode && keyCode == GLFW.GLFW_KEY_F3) {
                 var target = debugTargetAtFocus();
                 target.enableDebugger(!target.debugMode);
@@ -1645,6 +1671,7 @@ public class ModularUI {
          *              what decides if the key press is kept from the game.
          */
         public boolean dispatchCommand(String command, int keyCode, int scanCode, int modifiers, boolean taken) {
+            returnLostFocus();
             if (focusedElement != null) {
                 var event = createExecuteCommandEvent(command, keyCode, scanCode, modifiers);
                 event.target = focusedElement;
@@ -1688,6 +1715,7 @@ public class ModularUI {
 
         @Override
         public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
+            inputCounter++;
             if (focusedElement != null) {
                 var event = UIEvent.create(UIEvents.KEY_UP);
                 event.keyCode = keyCode;
@@ -1702,6 +1730,7 @@ public class ModularUI {
 
         @Override
         public boolean charTyped(char codePoint, int modifiers) {
+            inputCounter++;
             if (focusedElement != null) {
                 var event = UIEvent.create(UIEvents.CHAR_TYPED);
                 event.codePoint = codePoint;
