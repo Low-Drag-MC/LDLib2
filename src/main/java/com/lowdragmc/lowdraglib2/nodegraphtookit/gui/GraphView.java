@@ -48,6 +48,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command.GraphCommandListene
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command.IGraphCommand;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command.ImportExternalSubgraphCommand;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command.NodeCommands;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command.UndoableGraphCommand;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command.WireCommands;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.dependency.ElementUpdateVisitor;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.dependency.ModelUpdateVisitor;
@@ -629,6 +630,26 @@ public class GraphView extends UIElement {
         return graphLogLevels.get(model);
     }
 
+    /** What {@link Graph#onGraphChanged} logged about {@code model}, the worst first. */
+    public List<GraphLogger.Entry> getLogged(Model model) {
+        return graphLogEntries.stream().filter(entry -> entry.context() == model).toList();
+    }
+
+    /** Does what a message of the log offers, as one step of the history. */
+    public void apply(GraphLogger.Fix fix) {
+        dispatchCommand(new UndoableGraphCommand() {
+            @Override
+            public void execute() {
+                fix.change().run();
+            }
+
+            @Override
+            public Component getCommandName() {
+                return fix.name();
+            }
+        });
+    }
+
     /** Selects {@code model} and brings it to the middle of the canvas. */
     public void reveal(Model model) {
         var element = getModelElement(model);
@@ -693,8 +714,10 @@ public class GraphView extends UIElement {
         row.addClass("__node-graph-view_log-row__");
         Style.defaultPipeline(row.getLayout(), l -> l
                 .widthPercent(100)
-                .height(12)
+                .height(entry.fixes().isEmpty() || isReadOnly() ? 12 : 16)
                 .paddingAll(1)
+                .gapAll(2)
+                .alignItems(AlignItems.CENTER)
                 .flexDirection(FlexDirection.ROW));
 
         var label = new Label();
@@ -708,6 +731,9 @@ public class GraphView extends UIElement {
                 .textShadow(false));
         Style.defaultPipeline(label.getStyle(), s -> s.overflowVisible(false));
         row.addChild(label);
+        if (!isReadOnly()) {
+            for (var fix : entry.fixes()) row.addChild(createFixButton(fix));
+        }
         if (entry.context() instanceof Model model && getModelElement(model) != null) {
             row.addEventListener(UIEvents.MOUSE_DOWN, event -> {
                 reveal(model);
@@ -715,6 +741,15 @@ public class GraphView extends UIElement {
             });
         }
         return row;
+    }
+
+    /** The button that does what a message of the log offers. */
+    public Button createFixButton(GraphLogger.Fix fix) {
+        var button = new Button();
+        button.addClass("__node-graph-view_log-fix__");
+        button.setText(fix.name()).setOnClick(event -> apply(fix));
+        button.addEventListener(UIEvents.MOUSE_DOWN, UIEvent::stopPropagation);
+        return button;
     }
 
     protected Component formatGraphLogEntry(GraphLogger.Entry entry) {
