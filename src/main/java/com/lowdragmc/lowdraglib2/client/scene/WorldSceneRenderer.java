@@ -1043,6 +1043,7 @@ public abstract class WorldSceneRenderer {
 
     private void renderEntities(TrackedDummyWorld level, PoseStack poseStack, MultiBufferSource buffer, @Nullable ISceneEntityRenderHook hook, float partialTicks) {
         for (var entity : level.getAllRenderedEntities()) {
+            if (hook != null && !hook.isShown(world, entity)) continue;
             poseStack.pushPose();
             if (entity.tickCount == 0) {
                 entity.xOld = entity.getX();
