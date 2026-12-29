@@ -75,7 +75,10 @@ public final class VariableDeclarationConfigurableHelper {
                     () -> model.getDescription().split("\n", -1),
                     lines -> model.setDescription(String.join("\n", lines)),
                     new String[]{""}, true));
-            group.addConfigurators(rename, defaultValue, subGraphConfigurator, description);
+            group.addConfigurators(rename, defaultValue);
+            // a graph that is never another one's subgraph has nothing to choose there
+            if (getVariableTypeCandidates(model).size() > 1) group.addConfigurator(subGraphConfigurator);
+            group.addConfigurator(description);
         });
     }
 

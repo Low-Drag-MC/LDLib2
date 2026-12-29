@@ -578,7 +578,7 @@
   "graph.commands.get_variable": "Get",
   "graph.commands.set_variable": "Set",
   "graph.constant": "Constant",
-  "graph.inspector": "Inspector",
+  "graph.inspector": "Graph Inspector",
   "graph.preview": "Preview",
   "graph.variable_type": "Variable Type",
   "graph.variable_type.internal": "Internal",

@@ -640,7 +640,7 @@
   "graph.commands.get_variable": "获取",
   "graph.commands.set_variable": "设置",
   "graph.constant": "常量",
-  "graph.inspector": "属性检查器",
+  "graph.inspector": "图检查器",
   "graph.preview": "预览",
   "graph.variable_type": "变量类型",
   "graph.variable_type.internal": "内部变量",

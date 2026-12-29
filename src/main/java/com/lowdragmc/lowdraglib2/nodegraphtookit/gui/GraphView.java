@@ -658,6 +658,19 @@ public class GraphView extends UIElement {
                 .display(graphLogExpanded ? TaffyDisplay.FLEX : TaffyDisplay.NONE));
     }
 
+    /** Between the panels at the bottom, if there is room for it there. */
+    private void placeGraphLogFooter() {
+        if (!graphLogFooter.isDisplayed()) return;
+        float left = widthOf(DockSlot.BOTTOM_LEFT), right = widthOf(DockSlot.BOTTOM_RIGHT);
+        boolean fits = canvas.getSizeWidth() - left - right > 160;
+        Style.defaultPipeline(graphLogFooter.getLayout(), l -> l.left(fits ? left + 8 : 8).right(fits ? right + 8 : 8));
+    }
+
+    private float widthOf(DockSlot corner) {
+        var panel = dockManager.getCornerPanel(corner);
+        return panel == null || !panel.isDisplayed() ? 0 : panel.getSizeWidth();
+    }
+
     protected UIElement createGraphLogRow(GraphLogger.Entry entry) {
         var row = new UIElement();
         row.addClass("__node-graph-view_log-row__");
@@ -2035,6 +2048,7 @@ public class GraphView extends UIElement {
         // dropped constant
         updateGraphModelChanges();
         super.screenTick();
+        placeGraphLogFooter();
         reopenPopup();
         if (dockManager.takeChanged()) {
             panels = dockManager.getLayouts();
