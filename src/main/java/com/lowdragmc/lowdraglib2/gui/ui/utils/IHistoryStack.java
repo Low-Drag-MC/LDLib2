@@ -8,7 +8,12 @@ import net.neoforged.neoforge.common.util.INBTSerializable;
 import org.jetbrains.annotations.Nullable;
 
 public interface IHistoryStack {
-    record HistoryItem(Component name, EditAction action, @Nullable Object source) { }
+    /** @param attached whether it is taken back, and comes back, together with the entry before it */
+    record HistoryItem(Component name, EditAction action, @Nullable Object source, boolean attached) {
+        public HistoryItem(Component name, EditAction action, @Nullable Object source) {
+            this(name, action, source, false);
+        }
+    }
 
     default <T extends INBTSerializable<?>> SerializableRecordAction<T> recordSerializableObject(Component name, T object) {
         return recordSerializableObject(name, object, null);
