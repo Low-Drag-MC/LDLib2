@@ -100,6 +100,9 @@ public abstract class Node implements INode {
      */
     public void onDefinePorts(IPortDefinitionContext context) {}
 
+    /** For a base class: ports that every node of its kind has, after those of {@link #onDefinePorts}. */
+    public void onDefineCommonPorts(IPortDefinitionContext context) {}
+
     // region preview
 
     /**
