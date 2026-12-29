@@ -116,7 +116,7 @@ public class Inspector extends UIElement {
                     var notifyName = configurator.getNotifyName();
                     var handle = recorder.record(historyStack,
                             notifyName.getString().isEmpty() ? Component.literal(configurable.getConfigurableName()) : notifyName,
-                            configurator);
+                            new Edit(configurator, configurator.getModularUI() == null ? 0 : configurator.getModularUI().getGesture()));
                     if (historyAction != null) {
                         handle.setOnExecute(historyAction).setOnUndo(historyAction);
                     }
@@ -138,6 +138,9 @@ public class Inspector extends UIElement {
         }
         return group;
     }
+
+    /** What one gesture changes through one configurator is one step of the history. */
+    private record Edit(Configurator configurator, long gesture) { }
 
     private <T extends IConfigurable> ConfiguratorGroup inspectInternal(T configurable) {
         var group = new ConfiguratorGroup("").setCanCollapse(false).setCollapse(false);

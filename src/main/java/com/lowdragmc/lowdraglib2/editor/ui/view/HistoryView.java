@@ -154,6 +154,16 @@ public class HistoryView extends View implements IHistoryStack {
                     // merge action here
                     if (popped.action() instanceof SerializableRecordAction<?> serializableRecord) {
                         serializableRecord.updateSnapshot();
+                        if (!undoStack.isEmpty() && serializableRecord.isSameAs(undoStack.peek().action())) {
+                            // taken back within the same gesture
+                            var takenBack = historyUIs.remove(popped);
+                            if (takenBack != null) scrollerView.viewContainer.removeChild(takenBack);
+                            currentHistory = undoStack.peek();
+                            var ui = historyUIs.get(currentHistory);
+                            if (ui != null) ui.style(style -> style.overlayTexture(ColorPattern.T_BLUE.rectTexture()));
+                            clearRedo();
+                            return;
+                        }
                     } else {
                         popped = new HistoryItem(name, action.mergeExecuteAfter(popped.action()), source);
                     }

@@ -44,6 +44,12 @@ public class HistoryStack implements IHistoryStack {
                     // merge action here
                     if (popped.action() instanceof SerializableRecordAction<?> serializableRecord) {
                         serializableRecord.updateSnapshot();
+                        if (!undoStack.isEmpty() && serializableRecord.isSameAs(undoStack.peek().action())) {
+                            // taken back within the same gesture
+                            currentHistory = undoStack.peek();
+                            redoStack.clear();
+                            return;
+                        }
                     } else {
                         popped = new HistoryItem(name, action.mergeExecuteAfter(popped.action()), source);
                     }
