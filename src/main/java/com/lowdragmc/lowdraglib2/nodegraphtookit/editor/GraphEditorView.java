@@ -359,14 +359,14 @@ public class GraphEditorView extends View implements SubgraphRegistry.Listener {
                 var tag = serializeLevelGraph(level);
                 if (level.saveHandler != null) {
                     // cross-library dive (enterExternalGraph): route around the root resolver
-                    level.saveHandler.accept(level.externalPath, tag);
+                    level.saveHandler.accept(level.externalPath, getCurrentView().toSave(tag.copy()));
                 } else {
                     var resolver = graph != null ? graph.graphModel.getReferenceResolver() : null;
                     if (resolver == null) {
                         LDLib2.LOGGER.warn("Cannot save external subgraph at {}: no resolver bound.", level.externalPath);
                         return;
                     }
-                    resolver.save(level.externalPath, tag);
+                    resolver.save(level.externalPath, getCurrentView().toSave(tag.copy()));
                 }
                 level.levelSavedTag = tag;
                 clearDirty();
@@ -374,7 +374,7 @@ public class GraphEditorView extends View implements SubgraphRegistry.Listener {
             }
             // root / local-dive save path
             if (graph != null && onSaved != null) {
-                onSaved.accept(serializeGraph());
+                onSaved.accept(graphView.toSave(serializeGraph()));
             }
             this.savedTag = serializeGraph();
             clearDirty();

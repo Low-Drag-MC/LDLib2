@@ -502,6 +502,14 @@ public class GraphView extends UIElement {
         return this;
     }
 
+    /**
+     * Turns {@code graph}, just serialized for being saved, into what is written: for what is kept with a graph
+     * without being a change of it, which would make it unsaved again.
+     */
+    public CompoundTag toSave(CompoundTag graph) {
+        return graph;
+    }
+
     public GraphView loadGraph(@Nullable Graph graph) {
         clearGraph();
         this.graph = graph;
