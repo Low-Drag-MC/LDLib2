@@ -2276,8 +2276,8 @@ public class GraphView extends UIElement {
 
         var worldPos = getContentViewContainer().localToWorld(localPosition);
         var rootOffset = mui.ui.rootElement.worldToLocalLayoutOffset(worldPos);
-        // Popup position is data-driven by mouse — pin via IMPORTANT.
-        Style.importantPipeline(colorSelector.getLayout(), l -> l.left(rootOffset.x).top(rootOffset.y));
+        colorSelector.layout(l -> l.left(rootOffset.x).top(rootOffset.y));
+        colorSelector.addEventListener(UIEvents.LAYOUT_CHANGED, e -> colorSelector.adaptPositionToScreen());
         mui.ui.rootElement.addChild(colorSelector);
         colorSelector.focus();
     }

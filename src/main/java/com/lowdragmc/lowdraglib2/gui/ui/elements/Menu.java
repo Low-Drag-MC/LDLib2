@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
+import com.lowdragmc.lowdraglib2.gui.ui.style.LayoutStyle;
 import com.lowdragmc.lowdraglib2.gui.ui.style.Property;
 import com.lowdragmc.lowdraglib2.gui.ui.style.PropertyRegistry;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
@@ -227,9 +228,9 @@ public class Menu<K, T> extends UIElement {
             var height = getSizeHeight();
             // check head out of screen
             if (y < 0) {
-                layout(layout -> layout.top(getLayoutY() - y));
+                move(layout -> layout.top(getLayoutY() - y));
             } else if (y + height > screenHeight) {
-                layout(layout -> layout.top(getLayoutY() + Math.max(-y, screenHeight - (y + height))));
+                move(layout -> layout.top(getLayoutY() + Math.max(-y, screenHeight - (y + height))));
             }
             if (parentMenu != null && getParent() != null) {
                 // to the side the menu it opened from went to, unless there is only room on the other
@@ -237,14 +238,19 @@ public class Menu<K, T> extends UIElement {
                 var left = entry.getPositionX();
                 var right = screenWidth - left - entry.getSizeWidth();
                 openedLeft = parentMenu.openedLeft ? left >= width || left > right : right < width && left > right;
-                layout(layout -> layout.left(openedLeft ? Math.max(-width, -left)
+                move(layout -> layout.left(openedLeft ? Math.max(-width, -left)
                         : Math.min(entry.getSizeWidth(), screenWidth - width - left)));
             } else if (x < 0) {
-                layout(layout -> layout.left(getLayoutX() - x));
+                move(layout -> layout.left(getLayoutX() - x));
             } else if (x + width > screenWidth) {
-                layout(layout -> layout.left(getLayoutX() + Math.max(-x, screenWidth - (x + width))));
+                move(layout -> layout.left(getLayoutX() + Math.max(-x, screenWidth - (x + width))));
             }
         }
+    }
+
+    /** Whoever opens a menu may have pinned it to the mouse, which must not hold it outside of the screen. */
+    private void move(Consumer<LayoutStyle> by) {
+        Style.importantPipeline(getLayout(), by);
     }
 
     private UIElement arrow(IGuiTexture icon, int by) {
