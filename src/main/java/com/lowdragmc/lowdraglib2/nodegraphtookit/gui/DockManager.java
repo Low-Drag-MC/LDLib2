@@ -8,8 +8,13 @@ import dev.vfyjxf.taffy.style.TaffyPosition;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Manages docking of {@link GraphPanel} instances into {@link DockSlot}s.
@@ -28,6 +33,10 @@ public class DockManager {
     public final EnumMap<DockSlot, GraphPanel> cornerPanels = new EnumMap<>(DockSlot.class);
     public final List<GraphPanel> floatingPanels = new ArrayList<>();
     public final UIElement highlightOverlay = new UIElement();
+    /** As the editor puts them, known from the first time another layout was put on. */
+    @Nullable
+    private List<PanelLayout> original;
+    private boolean changed;
 
     public DockManager(GraphView graphView) {
         this.graphView = graphView;
@@ -172,6 +181,97 @@ public class DockManager {
         Style.importantPipeline(highlightOverlay.getLayout(), l -> l.display(TaffyDisplay.NONE));
     }
 
+    /** To be remembered, on the next tick. */
+    void layoutChanged() {
+        changed = true;
+    }
+
+    /** Whether somebody moved something since this was last asked. */
+    boolean takeChanged() {
+        var was = changed;
+        changed = false;
+        return was;
+    }
+
+    @Nullable
+    public GraphPanel getPanel(IGraphTool tool) {
+        return panels().stream().filter(panel -> panel.getTools().contains(tool)).findFirst().orElse(null);
+    }
+
+    /** Shows or hides one tool, in whatever panel it is now. */
+    public void setToolShown(IGraphTool tool, boolean shown) {
+        var panel = getPanel(tool);
+        if (panel != null) panel.setToolShown(tool, shown);
+    }
+
+    private List<GraphPanel> panels() {
+        var panels = new ArrayList<>(cornerPanels.values());
+        panels.addAll(floatingPanels);
+        return panels;
+    }
+
+    public List<PanelLayout> getLayouts() {
+        return panels().stream().filter(panel -> !panel.hasNoTools()).map(GraphPanel::getPanelLayout).toList();
+    }
+
+    /**
+     * Puts the panels as {@code layouts} says; as the editor made them if it says nothing. Tools it does not
+     * name, which are newer than it, stay with the panel they are in.
+     */
+    public void setLayouts(List<PanelLayout> layouts) {
+        if (original == null) {
+            if (layouts.isEmpty()) return;
+            original = getLayouts();
+        }
+        if (layouts.isEmpty()) layouts = original;
+        var slots = new LinkedHashMap<GraphPanel, DockSlot>();
+        var tools = new HashMap<String, IGraphTool>();
+        for (var panel : panels()) {
+            slots.put(panel, panel.getSlot());
+            for (var tool : panel.getTools()) tools.putIfAbsent(tool.getToolId(), tool);
+        }
+        cornerPanels.clear();
+        floatingPanels.clear();
+        var placed = new HashSet<GraphPanel>();
+        for (var layout : layouts) {
+            var inside = layout.tools().stream().map(tools::remove).filter(Objects::nonNull).toList();
+            if (inside.isEmpty()) continue;
+            var first = inside.getFirst();
+            var home = holding(slots.keySet(), first);
+            GraphPanel panel;
+            if (placed.add(home)) {
+                panel = home;
+            } else {
+                var shown = home.isToolShown(first);
+                home.removeTool(first);
+                panel = new GraphPanel(graphView, first);
+                panel.setToolShown(first, shown);
+                graphView.getPanelLayer().addChild(panel);
+                placed.add(panel);
+            }
+            for (var tool : inside.subList(1, inside.size())) move(tool, holding(slots.keySet(), tool), panel);
+            register(panel, layout.slot());
+            if (!panel.hasNoTools()) panel.setPanelLayout(layout);
+        }
+        slots.forEach((panel, slot) -> {
+            if (placed.contains(panel)) return;
+            if (panel.hasNoTools()) graphView.getPanelLayer().removeChild(panel);
+            else register(panel, slot);
+        });
+    }
+
+    private static GraphPanel holding(Collection<GraphPanel> panels, IGraphTool tool) {
+        return panels.stream().filter(panel -> panel.getTools().contains(tool)).findFirst().orElseThrow();
+    }
+
+    /** Behind the tabs that are there, also if it was in this panel before. */
+    private static void move(IGraphTool tool, GraphPanel source, GraphPanel target) {
+        var shown = source.isToolShown(tool);
+        source.removeTool(tool);
+        target.addTool(tool);
+        target.setToolShown(tool, shown);
+    }
+
     @Nullable
     public GraphPanel getCornerPanel(DockSlot slot) {
         if (slot == DockSlot.CENTER) return null;
@@ -184,8 +284,7 @@ public class DockManager {
     private void mergeInto(GraphPanel source, GraphPanel target) {
         var copy = new ArrayList<>(source.getTools());
         for (var tool : copy) {
-            source.removeTool(tool);
-            target.addTool(tool);
+            move(tool, source, target);
         }
         graphView.getPanelLayer().removeChild(source);
     }

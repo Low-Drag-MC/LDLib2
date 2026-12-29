@@ -12,6 +12,7 @@ import org.jetbrains.annotations.Nullable;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -44,9 +45,15 @@ public final class GraphViewPreferences {
      * every write afterwards dies with a null element codec. Keeping this side of the pair
      * self-contained is what makes the order stop mattering.</p>
      */
-    public record Entry(boolean snapToGrid, float gridSnapSize, boolean snapToElements, WireRouteStyle wireStyle) {
+    public record Entry(boolean snapToGrid, float gridSnapSize, boolean snapToElements, WireRouteStyle wireStyle,
+                        List<PanelLayout> panels) {
 
         public static final Entry DEFAULTS = new Entry(true, 16f, true, WireRouteStyle.DEFAULT);
+
+        /** With the panels where the editor puts them. */
+        public Entry(boolean snapToGrid, float gridSnapSize, boolean snapToElements, WireRouteStyle wireStyle) {
+            this(snapToGrid, gridSnapSize, snapToElements, wireStyle, List.of());
+        }
 
         /**
          * Stored by name, and an unknown name reads as the default rather than as a parse failure —
@@ -75,7 +82,8 @@ public final class GraphViewPreferences {
                 Codec.BOOL.optionalFieldOf("snap_to_grid", DEFAULTS.snapToGrid()).forGetter(Entry::snapToGrid),
                 Codec.FLOAT.optionalFieldOf("grid_size", DEFAULTS.gridSnapSize()).forGetter(Entry::gridSnapSize),
                 Codec.BOOL.optionalFieldOf("snap_to_elements", DEFAULTS.snapToElements()).forGetter(Entry::snapToElements),
-                WIRE_STYLE.optionalFieldOf("wire_style", DEFAULTS.wireStyle()).forGetter(Entry::wireStyle)
+                WIRE_STYLE.optionalFieldOf("wire_style", DEFAULTS.wireStyle()).forGetter(Entry::wireStyle),
+                PanelLayout.CODEC.listOf().optionalFieldOf("panels", List.of()).forGetter(Entry::panels)
         ).apply(instance, Entry::new));
     }
 

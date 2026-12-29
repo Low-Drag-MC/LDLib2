@@ -9,6 +9,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -166,5 +167,28 @@ class GraphViewPreferencesTest {
     @Test
     void theKeyIsTheGraphClassName() {
         assertEquals(GraphA.class.getName(), GraphViewPreferences.keyOf(GraphA.class));
+    }
+
+    @Test
+    void panelsComeBackWhereTheyWereLeft() {
+        var panels = List.of(
+                new PanelLayout(DockSlot.TOP_LEFT, 0, 0, 0, 0, false, List.of("Blackboard", "GraphPreview"), 1),
+                new PanelLayout(DockSlot.CENTER, 120.5f, 33, 240, 180, true, List.of("GraphInspector"), 0));
+        var wanted = new GraphViewPreferences.Entry(true, 16f, true, WireRouteStyle.DEFAULT, panels);
+        GraphViewPreferences.put(GraphA.class, wanted);
+        forgetWhatWasRead();
+        assertEquals(wanted, GraphViewPreferences.get(GraphA.class));
+    }
+
+    @Test
+    void aFileFromBeforePanelsWereKeptStillReads() throws IOException {
+        Files.writeString(file, "{\"" + GraphViewPreferences.keyOf(GraphA.class) + "\": {\"grid_size\": 24.0}}");
+        assertEquals(new GraphViewPreferences.Entry(true, 24f, true, WireRouteStyle.DEFAULT), GraphViewPreferences.get(GraphA.class));
+    }
+
+    @Test
+    void aSlotOfALaterVersionFloats() throws IOException {
+        Files.writeString(file, "{\"" + GraphViewPreferences.keyOf(GraphA.class) + "\": {\"panels\": [{\"slot\": \"CEILING\", \"tools\": [\"Blackboard\"]}]}}");
+        assertEquals(DockSlot.CENTER, GraphViewPreferences.get(GraphA.class).panels().getFirst().slot());
     }
 }

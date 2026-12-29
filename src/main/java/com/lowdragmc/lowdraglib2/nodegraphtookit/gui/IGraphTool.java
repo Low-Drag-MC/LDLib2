@@ -9,4 +9,9 @@ public interface IGraphTool {
     }
 
     Component getTitle();
+
+    /** What a remembered layout knows this tool by; not to change between versions. */
+    default String getToolId() {
+        return getClass().getSimpleName();
+    }
 }

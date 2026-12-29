@@ -27,8 +27,10 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 
@@ -52,8 +54,13 @@ public class GraphPanel extends UIElement {
     @Getter
     private DockSlot slot = DockSlot.CENTER;
 
-    /** Per-slot remembered size; reapplied when re-docking into the same slot. */
+    /** The sizes somebody gave the panel, by slot; reapplied when re-docking into the same slot. */
     private final EnumMap<DockSlot, Vector2f> lastSlotSize = new EnumMap<>(DockSlot.class);
+    private final Set<IGraphTool> hiddenTools = Collections.newSetFromMap(new IdentityHashMap<>());
+    private boolean isOutOfSight;
+    /** Selected again once it is shown. */
+    @Nullable
+    private IGraphTool awaited;
     /** Mutable set used by WindowDragHelper to gate which resize handles are active for the current slot. */
     private final Set<ResizeHandle> activeHandles = EnumSet.allOf(ResizeHandle.class);
 
@@ -64,6 +71,14 @@ public class GraphPanel extends UIElement {
     private boolean isCollapsed = false;
     /** True while the user is dragging this panel via the title bar — suppresses applySlotLayout's corner-snap. */
     private boolean isPanelDragging;
+    /**
+     * Where a floating panel was left. What is shown is only clamped from it: a canvas that has no room
+     * for a while, or is not laid out at all, must not move the panel for good.
+     */
+    @Nullable
+    private Vector2f floatingPosition;
+    /** The size of the canvas, which no panel is larger than. */
+    private final Vector2f room = new Vector2f();
 
     public GraphPanel(GraphView graphView, IGraphTool initial) {
         this.graphView = graphView;
@@ -72,11 +87,14 @@ public class GraphPanel extends UIElement {
         // Panel is positioned absolutely by the dock manager — pin via IMPORTANT.
         Style.importantPipeline(getLayout(), l -> l.positionType(TaffyPosition.ABSOLUTE));
         Style.defaultPipeline(getLayout(), l -> l.width(DEFAULT_PANEL_W).height(DEFAULT_PANEL_H).paddingAll(2));
-        Style.defaultPipeline(getStyle(), s -> s.background(new ColorRectTexture(0xAA000000)));
+        Style.defaultPipeline(getStyle(), s -> s.background(new ColorRectTexture(0xDD000000)));
 
         collapseToggle.addClass("__graph-panel_collapse-toggle__");
         Style.inlinePipeline(collapseToggle.getLayout(), l -> l.height(9));
-        collapseToggle.noText().setOnToggleChanged(this::setCollapsed);
+        collapseToggle.noText().setOnToggleChanged(collapsed -> {
+            setCollapsed(collapsed);
+            layoutChanged();
+        });
         collapseToggle.toggleStyle(toggleStyle -> toggleStyle
                 .baseTexture(IGuiTexture.EMPTY)
                 .hoverTexture(IGuiTexture.EMPTY)
@@ -149,6 +167,8 @@ public class GraphPanel extends UIElement {
         var tab = toolTabs.remove(tool);
         if (tab == null) return this;
         tools.remove(tool);
+        hiddenTools.remove(tool);
+        if (tool == awaited) awaited = null;
         tabView.removeTab(tab);
         // detach the tool's element from the tabView so it can be re-parented
         var ui = (UIElement) tool.getUIElement();
@@ -174,11 +194,42 @@ public class GraphPanel extends UIElement {
         return selected == null ? null : toolTabs.inverse().get(selected);
     }
 
+    /** A panel none of whose tools is shown is not shown either. */
+    public void setToolShown(IGraphTool tool, boolean shown) {
+        var tab = toolTabs.get(tool);
+        if (tab == null || shown == !hiddenTools.contains(tool)) return;
+        if (shown) hiddenTools.remove(tool);
+        else hiddenTools.add(tool);
+        tab.setDisplay(shown);
+        var selected = getSelectedTool();
+        if (shown && tool == awaited) {
+            awaited = null;
+            selectTool(tool);
+        } else if (selected == null || hiddenTools.contains(selected)) {
+            if (selected == tool) awaited = tool;
+            tools.stream().filter(this::isToolShown).findFirst().ifPresent(this::selectTool);
+        }
+        updateTabHeaderVisibility();
+    }
+
+    public boolean isToolShown(IGraphTool tool) {
+        return toolTabs.containsKey(tool) && !hiddenTools.contains(tool);
+    }
+
     private void updateTabHeaderVisibility() {
         // Hide the tab header strip when only a single tool is present — state-driven by tool count.
-        var visible = tools.size() > 1;
+        var shown = tools.size() - hiddenTools.size();
         Style.importantPipeline(tabView.tabHeaderContainer.getLayout(),
-                l -> l.display(visible ? TaffyDisplay.FLEX : TaffyDisplay.NONE));
+                l -> l.display(shown > 1 ? TaffyDisplay.FLEX : TaffyDisplay.NONE));
+        var empty = shown == 0 && !tools.isEmpty();
+        if (empty == isOutOfSight) return;
+        isOutOfSight = empty;
+        Style.importantPipeline(getLayout(), l -> l.display(empty ? TaffyDisplay.NONE : TaffyDisplay.FLEX));
+    }
+
+    /** Only for what somebody did by hand: that is what is remembered. */
+    private void layoutChanged() {
+        graphView.dockManager.layoutChanged();
     }
 
     private void updateTitleFromActiveTab() {
@@ -204,7 +255,6 @@ public class GraphPanel extends UIElement {
             applySlotLayout();
             return;
         }
-        rememberCurrentSize();
         this.slot = slot;
         activeHandles.clear();
         activeHandles.addAll(slot.allowedResizeHandles());
@@ -212,13 +262,51 @@ public class GraphPanel extends UIElement {
         if (!isCollapsed) {
             var size = lastSlotSize.get(slot);
             if (size != null) {
-                getStyleBag().removeCandidates(LayoutProperties.WIDTH, s -> s.origin() == StyleOrigin.IMPORTANT);
-                getStyleBag().removeCandidates(LayoutProperties.HEIGHT, s -> s.origin() == StyleOrigin.IMPORTANT);
-                // Per-slot remembered size — write as DEFAULT so subsequent user resize via IMPORTANT can override.
-                Style.defaultPipeline(getLayout(), l -> l.width(Math.max(20f, size.x)).height(Math.max(20f, size.y)));
+                Style.importantPipeline(getLayout(), l -> l.width(size.x).height(size.y));
             }
         }
         applySlotLayout();
+    }
+
+    /** Where a floating panel goes; as much of it as there is room for. */
+    public void setFloatingPosition(float x, float y) {
+        floatingPosition = new Vector2f(x, y);
+        applySlotLayout();
+    }
+
+    PanelLayout getPanelLayout() {
+        var size = lastSlotSize.get(slot);
+        var at = slot == DockSlot.CENTER && floatingPosition != null ? floatingPosition : new Vector2f();
+        var selected = awaited == null ? getSelectedTool() : awaited;
+        return new PanelLayout(slot, at.x, at.y, size == null ? 0 : size.x, size == null ? 0 : size.y, isCollapsed,
+                tools.stream().map(IGraphTool::getToolId).toList(), selected == null ? 0 : Math.max(0, tools.indexOf(selected)));
+    }
+
+    /** Of a panel that is in its slot already and has its tools. */
+    void setPanelLayout(PanelLayout layout) {
+        setCollapsed(false);
+        lastSlotSize.clear();
+        clearSize();
+        if (layout.width() >= 20f && layout.height() >= 20f) {
+            lastSlotSize.put(slot, new Vector2f(layout.width(), layout.height()));
+            Style.importantPipeline(getLayout(), l -> l.width(layout.width()).height(layout.height()));
+        }
+        floatingPosition = slot == DockSlot.CENTER ? new Vector2f(layout.x(), layout.y()) : null;
+        setCollapsed(layout.collapsed());
+        applySlotLayout();
+        if (layout.selected() < 0 || layout.selected() >= layout.tools().size()) return;
+        var selected = layout.tools().get(layout.selected());
+        awaited = null;
+        for (var tool : tools) {
+            if (!tool.getToolId().equals(selected)) continue;
+            if (isToolShown(tool)) selectTool(tool);
+            else awaited = tool;
+        }
+    }
+
+    private void clearSize() {
+        getStyleBag().removeCandidates(LayoutProperties.WIDTH, s -> s.origin() == StyleOrigin.IMPORTANT);
+        getStyleBag().removeCandidates(LayoutProperties.HEIGHT, s -> s.origin() == StyleOrigin.IMPORTANT);
     }
 
     private void rememberCurrentSize() {
@@ -243,10 +331,18 @@ public class GraphPanel extends UIElement {
         float cy = 0;
         float cw = canvas.getSizeWidth();
         float ch = canvas.getSizeHeight();
+        // A view in a tab nobody looks at has no size; its panels stay where they are.
+        if (cw <= 0 || ch <= 0) return;
+        if (cw != room.x || ch != room.y) {
+            room.set(cw, ch);
+            Style.importantPipeline(getLayout(), l -> l.maxWidth(cw).maxHeight(ch));
+        }
 
         if (slot == DockSlot.CENTER) {
-            // Free floating: keep current position, only clamp.
-            var rect = clampPanelRect(currentRect(), new PanelRect(cx, cy, cw, ch));
+            // Free floating: where it was left, only clamped.
+            if (floatingPosition == null) floatingPosition = new Vector2f(getLayoutX(), getLayoutY());
+            var rect = clampPanelRect(new PanelRect(floatingPosition.x, floatingPosition.y, getSizeWidth(), getSizeHeight()),
+                    new PanelRect(cx, cy, cw, ch));
             setPanelRect(rect, false);
             return;
         }
@@ -372,6 +468,8 @@ public class GraphPanel extends UIElement {
         if (slot != DockSlot.CENTER) {
             var canvas = graphView.canvas;
             resized = anchorPanelRect(slot, resized, canvas.getSizeWidth(), canvas.getSizeHeight());
+        } else {
+            floatingPosition = new Vector2f(resized.left(), resized.top());
         }
         setPanelRect(resized, true);
     }
@@ -381,6 +479,7 @@ public class GraphPanel extends UIElement {
             isResizing = false;
             rememberCurrentSize();
             applySlotLayout();
+            layoutChanged();
         }
     }
 
@@ -399,6 +498,8 @@ public class GraphPanel extends UIElement {
 
     private void onTabMouseDown(UIEvent e, IGraphTool tool) {
         if (e.button != 0) return;
+        awaited = null;
+        layoutChanged();
         // Splitting requires at least 2 tools; with 1 the panel-level drag covers it.
         if (tools.size() <= 1) return;
         var tab = toolTabs.get(tool);
@@ -452,6 +553,7 @@ public class GraphPanel extends UIElement {
 
         var tool = dt.tool;
         removeTool(tool);
+        layoutChanged();
         var newPanel = new GraphPanel(graphView, tool);
         graphView.getPanelLayer().addChild(newPanel);
 
@@ -460,7 +562,7 @@ public class GraphPanel extends UIElement {
             var layer = graphView.getPanelLayer();
             float lx = e.x - layer.getPositionX() - 30f;
             float ly = e.y - layer.getPositionY() - 8f;
-            Style.importantPipeline(newPanel.getLayout(), l -> l.left(lx).top(ly));
+            newPanel.setFloatingPosition(lx, ly);
         }
         graphView.dockManager.dock(newPanel, target);
     }
@@ -492,6 +594,7 @@ public class GraphPanel extends UIElement {
             // Drop IMPORTANT width/height left over from collapse so left/top take effect.
             var off = titleBar.getLocalMouseNormal(e.x - e.dragStartX, e.y - e.dragStartY);
             float nx = dp.startLeft + off.x, ny = dp.startTop + off.y;
+            floatingPosition = new Vector2f(nx, ny);
             Style.importantPipeline(getLayout(), l -> l.left(nx).top(ny));
         }
     }
@@ -504,8 +607,10 @@ public class GraphPanel extends UIElement {
         if (isDropOnSelf(target)) {
             // Snap back to current slot's anchor — panel may have wandered during drag.
             applySlotLayout();
+            layoutChanged();
             return;
         }
+        layoutChanged();
         graphView.dockManager.dock(this, target);
     }
 
@@ -514,7 +619,6 @@ public class GraphPanel extends UIElement {
     public void setCollapsed(boolean collapsed) {
         if (this.isCollapsed == collapsed) return;
         if (collapsed) {
-            rememberCurrentSize();
             // Collapse hides content and shrinks the panel to fit its title — state-driven.
             Style.importantPipeline(content.getLayout(), l -> l.display(TaffyDisplay.NONE));
             Style.importantPipeline(title.getTextStyle(), s -> s.adaptiveWidth(true));
@@ -523,12 +627,9 @@ public class GraphPanel extends UIElement {
             Style.importantPipeline(content.getLayout(), l -> l.display(TaffyDisplay.FLEX));
             Style.importantPipeline(title.getLayout(), l -> l.widthAuto());
             Style.importantPipeline(title.getTextStyle(), s -> s.adaptiveWidth(false));
-            getStyleBag().removeCandidates(LayoutProperties.WIDTH, s -> s.origin() == StyleOrigin.IMPORTANT);
-            getStyleBag().removeCandidates(LayoutProperties.HEIGHT, s -> s.origin() == StyleOrigin.IMPORTANT);
+            clearSize();
             var size = lastSlotSize.get(slot);
-            if (size != null) {
-                Style.importantPipeline(getLayout(), l -> l.width(Math.max(20f, size.x)).height(Math.max(20f, size.y)));
-            }
+            if (size != null) Style.importantPipeline(getLayout(), l -> l.width(size.x).height(size.y));
         }
 
         this.isCollapsed = collapsed;

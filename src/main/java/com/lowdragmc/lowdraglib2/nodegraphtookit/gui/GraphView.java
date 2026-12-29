@@ -209,6 +209,9 @@ public class GraphView extends UIElement {
     @Getter
     private List<SnapGuide> snapGuides = List.of();
     private final SnapGuideElement snapGuideElement = new SnapGuideElement(this);
+    /** Empty while nobody has moved a panel, so that a layout nobody chose is not kept either. */
+    private List<PanelLayout> panels = List.of();
+
     /** Guards {@link #savePreferences()} while the remembered setup is being put back on. */
     private boolean applyingPreferences = false;
     /**
@@ -281,12 +284,12 @@ public class GraphView extends UIElement {
         leftSection.addClass("__node-graph-view_header-left__");
         Style.defaultPipeline(leftSection.getLayout(), l -> l.flexDirection(FlexDirection.ROW).heightPercent(100).flex(1));
         var undoBtn = new Button();
-        undoBtn.setText("Undo").setOnClick(event -> historyStack.undo());
+        undoBtn.setText("graph.undo").setOnClick(event -> historyStack.undo());
         undoBtn.addClass("__node-graph-view_header-undo__");
         Style.defaultPipeline(undoBtn.getLayout(), l -> l.width(30));
         bindShortcutTooltip(undoBtn, EditorActions.UNDO, "Ctrl+Z");
         var redoBtn = new Button();
-        redoBtn.setText("Redo").setOnClick(event -> historyStack.redo());
+        redoBtn.setText("graph.redo").setOnClick(event -> historyStack.redo());
         redoBtn.addClass("__node-graph-view_header-redo__");
         Style.defaultPipeline(redoBtn.getLayout(), l -> l.width(30));
         bindShortcutTooltip(redoBtn, EditorActions.REDO, "Ctrl+Y / Ctrl+Shift+Z");
@@ -1261,8 +1264,20 @@ public class GraphView extends UIElement {
         savePreferences();
     }
 
+    /** Whether the panels are where somebody put them. */
+    public boolean arePanelsArranged() {
+        return !panels.isEmpty();
+    }
+
+    /** Puts the panels where the editor has them at first. */
+    public void resetPanels() {
+        panels = List.of();
+        dockManager.setLayouts(panels);
+        savePreferences();
+    }
+
     public GraphViewPreferences.Entry currentPreferences() {
-        return new GraphViewPreferences.Entry(snapToGrid, gridSnapSize, snapToElements, wireRouteStyle);
+        return new GraphViewPreferences.Entry(snapToGrid, gridSnapSize, snapToElements, wireRouteStyle, panels);
     }
 
     /**
@@ -1276,6 +1291,10 @@ public class GraphView extends UIElement {
             setGridSnapSize(entry.gridSnapSize());
             setSnapToElements(entry.snapToElements());
             setWireRouteStyle(entry.wireStyle());
+            if (!panels.equals(entry.panels())) {
+                panels = entry.panels();
+                dockManager.setLayouts(panels);
+            }
         } finally {
             applyingPreferences = false;
         }
@@ -1740,6 +1759,7 @@ public class GraphView extends UIElement {
         // and wire style was never about the selection to begin with.
         appendAutoLayoutMenu(menuBuilder);
         appendWireStyleMenu(menuBuilder);
+        appendPanelMenu(menuBuilder);
 
         if (getSelected().isEmpty()) return menuBuilder;
 
@@ -1796,6 +1816,10 @@ public class GraphView extends UIElement {
                 branch.leaf(icon, style.getTranslationKey(), () -> setWireRouteStyle(style));
             }
         });
+    }
+
+    protected final void appendPanelMenu(TreeBuilder.Menu menuBuilder) {
+        if (arePanelsArranged()) menuBuilder.leaf("graph.reset_panels", this::resetPanels);
     }
 
     /**
@@ -1988,6 +2012,10 @@ public class GraphView extends UIElement {
         // dropped constant
         updateGraphModelChanges();
         super.screenTick();
+        if (dockManager.takeChanged()) {
+            panels = dockManager.getLayouts();
+            savePreferences();
+        }
         if (requireFitGraph) {
             var size = getTaffyLayout().size();
             // make sure it's a valid graph view size
