@@ -283,8 +283,13 @@ public class DockManager {
      */
     private void mergeInto(GraphPanel source, GraphPanel target) {
         var copy = new ArrayList<>(source.getTools());
+        var selected = source.getSelectedTool();
         for (var tool : copy) {
             move(tool, source, target);
+        }
+        if (!source.isCollapsed()) {
+            target.setCollapsed(false);
+            if (selected != null) target.selectTool(selected);
         }
         graphView.getPanelLayer().removeChild(source);
     }

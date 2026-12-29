@@ -17,9 +17,11 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.VariableNodeModel;
 import com.mojang.serialization.DataResult;
 import lombok.Getter;
 import lombok.Setter;
+import net.minecraft.locale.Language;
 import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Type;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
@@ -59,6 +61,11 @@ public abstract class VariableDeclarationModelBase extends DeclarationModel impl
      */
     public abstract String getDescription();
     public abstract void setDescription(String description);
+
+    /** The lines of the {@link #getDescription() description}, those that are translation keys translated. */
+    public List<String> getDescriptionLines() {
+        return getDescription().lines().map(line -> Language.getInstance().getOrDefault(line, line)).toList();
+    }
 
     /**
      * Sets the {@link #getInitializationModel()} to a new {@link Constant} instance.

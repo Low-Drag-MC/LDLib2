@@ -72,7 +72,7 @@ public final class VariableDeclarationConfigurableHelper {
             );
             var description = new ConfiguratorGroup("graph.variable_description", true);
             description.addConfigurator(new TextAreaConfigurator("",
-                    () -> model.getDescription().split("\n", -1),
+                    () -> model.getDescription().isEmpty() ? new String[]{""} : model.getDescriptionLines().toArray(String[]::new),
                     lines -> model.setDescription(String.join("\n", lines)),
                     new String[]{""}, true));
             group.addConfigurators(rename, defaultValue);

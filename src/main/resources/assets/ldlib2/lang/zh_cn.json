@@ -516,6 +516,7 @@
   "view.save_before_leave.info": "离开前保存对这张图的修改？",
   "TextStyle": "文本样式",
   "GraphView.fit": "适应视图",
+  "GraphView.fit.tips": "按 F 把选中的内容放进视野；没有选中时显示全部",
   "UIEditor.selection_box": "显示/隐藏 选择框",
   "UIEditor.simulation": "预览模拟",
   "UIEditor.hud": "HUD 预览",

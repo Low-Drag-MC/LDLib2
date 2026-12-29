@@ -454,6 +454,7 @@
   "view.save_before_leave.info": "Save the changes to this graph before leaving it?",
   "TextStyle": "Text Style",
   "GraphView.fit": "Fit View",
+  "GraphView.fit.tips": "Press F to fit what is selected, or everything if nothing is",
   "UIEditor.selection_box": "Show/Hide Selection Box",
   "UIEditor.simulation": "Simulation",
   "UIEditor.hud": "HUD Preview",

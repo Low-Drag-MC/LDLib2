@@ -320,10 +320,7 @@ public class GraphView extends UIElement {
                 .setOn(snapToGrid, false)
                 .setOnToggleChanged(this::setSnapToGrid)
                 .bindDataSource(SupplierDataSource.of(() -> snapToGrid));
-        Style.defaultPipeline(snapToggle.getToggleStyle(), style -> style.baseTexture(Sprites.BORDER1_RT1_DARK)
-                .hoverTexture(Sprites.BORDER1_RT1)
-                .markTexture(Icons.GRID)
-                .unmarkTexture(Icons.GRID));
+        showIcon(snapToggle, Icons.GRID);
         Style.defaultPipeline(snapToggle.getLayout(), l -> l.width(14).heightPercent(100));
         Style.defaultPipeline(snapToggle.getStyle(), s -> s.tooltips("graph.snap_to_grid"));
         rightSection.addChild(snapToggle);
@@ -334,10 +331,7 @@ public class GraphView extends UIElement {
                 .setOn(snapToElements, false)
                 .setOnToggleChanged(this::setSnapToElements)
                 .bindDataSource(SupplierDataSource.of(() -> snapToElements));
-        Style.defaultPipeline(alignToggle.getToggleStyle(), style -> style.baseTexture(Sprites.BORDER1_RT1_DARK)
-                .hoverTexture(Sprites.BORDER1_RT1)
-                .markTexture(Icons.MAGNET)
-                .unmarkTexture(Icons.MAGNET));
+        showIcon(alignToggle, Icons.MAGNET);
         Style.defaultPipeline(alignToggle.getLayout(), l -> l.width(14).heightPercent(100));
         Style.defaultPipeline(alignToggle.getStyle(), s -> s.tooltips("graph.snap_to_elements"));
         rightSection.addChild(alignToggle);
@@ -346,7 +340,7 @@ public class GraphView extends UIElement {
         fitBtn.noText().setOnClick(event -> fitGraphChildren());
         fitBtn.addClass("__node-graph-view_header-fit-button__");
         Style.defaultPipeline(fitBtn.getLayout(), l -> l.width(14));
-        Style.defaultPipeline(fitBtn.getStyle(), s -> s.tooltips("GraphView.fit"));
+        Style.defaultPipeline(fitBtn.getStyle(), s -> s.tooltips("GraphView.fit", "GraphView.fit.tips"));
         var fitIcon = new UIElement().addClass("__white_icon__");
         fitIcon.addClass("__node-graph-view_header-fit-icon__");
         Style.defaultPipeline(fitIcon.getLayout(), l -> l.heightPercent(100).setAspectRatio(1));
@@ -355,6 +349,16 @@ public class GraphView extends UIElement {
         rightSection.addChild(fitBtn);
 
         header.addChildren(leftSection, centerSection, rightSection);
+    }
+
+    /** What a toggle is for, where a theme would have a check mark. */
+    private static void showIcon(Toggle toggle, IGuiTexture texture) {
+        Style.defaultPipeline(toggle.getToggleStyle(), style -> style.baseTexture(Sprites.BORDER1_RT1_DARK).hoverTexture(Sprites.BORDER1_RT1));
+        Style.importantPipeline(toggle.getToggleStyle(), style -> style.markTexture(IGuiTexture.EMPTY).unmarkTexture(IGuiTexture.EMPTY));
+        var icon = new UIElement().addClass("__white_icon__");
+        Style.defaultPipeline(icon.getLayout(), l -> l.positionType(TaffyPosition.ABSOLUTE).left(1).top(1).right(1).bottom(1));
+        Style.defaultPipeline(icon.getStyle(), s -> s.backgroundTexture(texture));
+        toggle.toggleButton.addChild(icon);
     }
 
     protected void initPanels() {
@@ -793,11 +797,21 @@ public class GraphView extends UIElement {
      *                only fits the exact boundaries.
      */
     public void fitGraphChildren(float padding) {
+        fit(modelElements.values(), padding);
+    }
+
+    /** Brings what is selected into view, or everything if nothing is. */
+    public void fitSelection() {
+        var chosen = selected.stream().map(this::getModelElement).filter(Objects::nonNull).toList();
+        fit(chosen.isEmpty() ? modelElements.values() : chosen, 15);
+    }
+
+    protected void fit(Collection<? extends ModelElement> elements, float padding) {
         float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE;
         float maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
         boolean has = false;
 
-        for (var child : modelElements.values()) {
+        for (var child : elements) {
             if (!child.isDisplayed() || !child.isVisible()) continue;
             float x = child.getPositionX() - graphView.getContentX();
             float y = child.getPositionY() - graphView.getContentY();
@@ -1577,6 +1591,10 @@ public class GraphView extends UIElement {
                     if (readOnly) event.hasHandler = false;
                     else deleteSelectedElements();
                 }
+                case GLFW.GLFW_KEY_F -> {
+                    if (event.modifiers == 0) fitSelection();
+                    else event.hasHandler = false;
+                }
                 default -> event.hasHandler = false;
             }
         } else {
@@ -1975,7 +1993,7 @@ public class GraphView extends UIElement {
                     yield item.withAction(this::deleteSelectedElements);
                 yield null;
             }
-            case "graph.frame_selection" -> item.withAction(this::fitGraphChildren);
+            case "graph.frame_selection" -> item.withAction(this::fitSelection);
             case "graph.cut" -> {
                 if (selectedModels.stream().allMatch(m -> m.isDeletable() && m.isCopiable()))
                     yield item.withAction(this::cutSelectedElements);
