@@ -3,6 +3,7 @@ package com.lowdragmc.lowdraglib2.test.noddegraphtoolkit;
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandleHelpers;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.variable.VariableKind;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.CustomGraphModelImpl;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
@@ -11,12 +12,15 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.CustomNodeModelImpl;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeOption;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.VariableNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarationModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.ModifierFlags;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableScope;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.wire.WireModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandleHelpers;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarationModel;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -1373,6 +1377,35 @@ public class GraphSerializationTest {
         if (!java.util.Objects.equals(expected, actual)) {
             helper.fail(label + ": expected '" + expected + "', got '" + actual + "'");
         }
+    }
+
+    /** The value of a variable whose type nobody has registered is saved again as it was, until it gets another one. */
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
+    public static void variableOfAnUnknownTypeKeepsItsValue(GameTestHelper helper) {
+        var provider = helper.getLevel().registryAccess();
+        var graph = new TestGraph();
+        var made = graph.graphModel.createGraphVariableDeclaration(TypeHandles.FLOAT, "value", ModifierFlags.READ, VariableScope.LOCAL, null, 0, null, null, null);
+        made.getInitializationModel().setValue(3f);
+        var saved = graph.graphModel.serializeNBT(provider);
+        var constant = initialValue(saved);
+        constant.putString("type", "somebody_elses");
+        constant.put("value", StringTag.valueOf("what it was"));
+
+        var loaded = new TestGraph();
+        loaded.graphModel.deserializeNBT(provider, saved.copy());
+        assertEq(helper, "saved again", "what it was", initialValue(loaded.graphModel.serializeNBT(provider)).getString("value"));
+
+        initialValue(saved).putString("type", TypeHandles.FLOAT.getIdentification());
+        loaded.graphModel.deserializeNBT(provider, saved);
+        assertEq(helper, "one that cannot be read", "what it was", initialValue(loaded.graphModel.serializeNBT(provider)).getString("value"));
+        loaded.graphModel.getGraphVariableModels().getFirst().getInitializationModel().setValue(5f);
+        assertEq(helper, "after it was set", "5.0", String.valueOf(initialValue(loaded.graphModel.serializeNBT(provider)).getFloat("value")));
+        helper.succeed();
+    }
+
+    private static CompoundTag initialValue(CompoundTag graphTag) {
+        return unwrapAdditional(graphTag).getList("variables", Tag.TAG_COMPOUND).getCompound(0).getCompound("_additional").getCompound("initializationModel");
     }
 
     /** The mutable {@code _additional} sub-tag of the graph's first serialized wire (the recovery

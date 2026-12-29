@@ -5,6 +5,7 @@ import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandleHelpers;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ChangeHint;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.lowdraglib2.syncdata.AccessorRegistries;
 import com.lowdragmc.lowdraglib2.syncdata.SyncValueHolder;
 import com.mojang.serialization.Codec;
@@ -31,6 +32,12 @@ public class TypeConstant extends Constant {
     private Object value;
     @Nullable @Getter @Setter
     private Object defaultValue;
+    /**
+     * The saved value when it could not be read, as without the mod that has its type. Saved again as it was until there
+     * is another value; a port has its own way with those.
+     */
+    @Nullable
+    private Tag unread;
 
     public TypeConstant() {}
 
@@ -43,6 +50,7 @@ public class TypeConstant extends Constant {
     @Override
     public void setValue(Object value) {
         this.value = value;
+        unread = null;
         if (owner != null) {
             var graphModel = owner.getGraphModel();
             if (graphModel != null) {
@@ -62,6 +70,7 @@ public class TypeConstant extends Constant {
         copy.defaultValue = defaultValue;
         copy.customCodec = customCodec;
         copy.serializationEnabled = serializationEnabled;
+        copy.unread = unread;
         return copy;
     }
 
@@ -108,7 +117,9 @@ public class TypeConstant extends Constant {
             }
             if (!constant.isSerializationEnabled()) return tag;
             var ops = provider.createSerializationContext(NbtOps.INSTANCE);
-            if (constant.getValue() != null) {
+            if (constant instanceof TypeConstant tc && tc.unread != null && !(constant.getOwner() instanceof PortModel)) {
+                tag.put("value", tc.unread.copy());
+            } else if (constant.getValue() != null) {
                 encodeField(constant, ops, constant.getValue(), "value").ifPresent(t -> tag.put("value", t));
             }
             if (constant instanceof TypeConstant tc && tc.defaultValue != null) {
@@ -256,6 +267,7 @@ public class TypeConstant extends Constant {
             } else {
                 failed = true;
                 maybeWarnUnserializable(target);
+                if (target instanceof TypeConstant tc) tc.unread = tag.get("value").copy();
             }
         }
         if (tag.contains("defaultValue") && target instanceof TypeConstant tc) {

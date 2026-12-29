@@ -2803,6 +2803,10 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
         portWireIndex = null;
         if (localSubGraphs != null) localSubGraphs.clear();
 
+        // has a graph register its own types before the first value of one is read
+        getSupportTypes();
+        getVariableSupportTypes();
+
         // 1. Variables
         if (compound.contains("variables")) {
             var variablesTag = compound.getList("variables", Tag.TAG_COMPOUND);
