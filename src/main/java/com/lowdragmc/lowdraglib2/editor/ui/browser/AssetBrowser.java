@@ -889,7 +889,7 @@ public class AssetBrowser extends UIElement {
             // neither a plain file nor a project belongs to a resource type, so a type filter hides both
             if (!typeFilter.isEmpty()) return false;
             // a project is editor content like a resource is, so it shows without "show all files"
-            if (!showAllFiles && projectTypeOf(file) == null) return false;
+            if (!showAllFiles && projectTypeOf(file) == null && !opensProject(file)) return false;
         } else if (!typeFilter.isEmpty() && !typeFilter.contains(behavior.resource())) {
             return false;
         }
@@ -907,6 +907,11 @@ public class AssetBrowser extends UIElement {
     protected ProjectType projectTypeOf(File file) {
         if (editor == null || editor.fileMenu == null) return null;
         return editor.fileMenu.getProjectType(file);
+    }
+
+    /** Whether it is a resource of a project that could be made for it, while there is none. */
+    private boolean opensProject(File file) {
+        return editor != null && editor.fileMenu != null && editor.getCurrentProject() == null && editor.fileMenu.getTypeWithResource(file) != null;
     }
 
     private void sortEntries(List<GridEntry> entries) {
@@ -1204,6 +1209,10 @@ public class AssetBrowser extends UIElement {
             revealFile(file);
         }
         var behavior = behaviors.forFile(file);
+        if (behavior == null && editor != null && editor.fileMenu != null && AssetFiles.isFile(file) && editor.fileMenu.newProjectFor(file)) {
+            behavior = behaviors.forFile(file);
+            requestGridRebuild();
+        }
         if (behavior != null) {
             var path = behaviors.pathOf(file);
             if (behavior.isLoaded(path)) {
