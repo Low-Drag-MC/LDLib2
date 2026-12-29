@@ -90,6 +90,10 @@ public class ResourceProviderContainer<T> extends UIElement {
     private int pollCountdown = Math.floorMod(nextPollPhase++, POLL_INTERVAL);
     /** Lower-cased; empty shows everything. */
     private String searchFilter = "";
+    /** Told what is searched for whenever that changes. */
+    @Setter
+    @Nullable
+    private Consumer<String> onSearch;
     @Setter @Getter
     protected UIElementProvider<IResourcePath> uiSupplier = path -> new UIElement().layout(layout -> {
         layout.widthPercent(100);
@@ -282,7 +286,9 @@ public class ResourceProviderContainer<T> extends UIElement {
         searchField.setTextResponder(text -> {
             searchFilter = text == null ? "" : text.trim().toLowerCase(Locale.ROOT);
             applySearchFilter();
+            if (onSearch != null) onSearch.accept(searchFilter);
         });
+        searchField.textFieldStyle(style -> style.placeholder(Component.translatable("editor.resource.search")));
         searchField.layout(layout -> {
             layout.height(14);
             layout.flex(1);
@@ -367,6 +373,16 @@ public class ResourceProviderContainer<T> extends UIElement {
 
     public boolean matchesSearch(IResourcePath path) {
         return searchFilter.isEmpty() || nameSupplier.apply(path).toLowerCase(Locale.ROOT).contains(searchFilter);
+    }
+
+    /** How many of its resources a search for {@code text} finds. For one that shows nothing itself. */
+    int countMatches(String text) {
+        setSearchText(text);
+        int found = 0;
+        for (var entry : resourceProvider) {
+            if (matchesSearch(entry.getKey())) found++;
+        }
+        return found;
     }
 
     /** Hides cells instead of rebuilding them: some thumbnails (renderers) are expensive to build. */

@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.editor.resource.IResourceProvider;
 import com.lowdragmc.lowdraglib2.editor.resource.ResourceInstance;
 import com.lowdragmc.lowdraglib2.editor.ui.Editor;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.SplitView;
 import com.lowdragmc.lowdraglib2.gui.ColorPattern;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
@@ -21,9 +22,12 @@ import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.MethodsReturnNonnullByDefault;
 
+import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.glfw.GLFW;
 import javax.annotation.ParametersAreNonnullByDefault;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -31,6 +35,8 @@ import java.util.function.Consumer;
 @ParametersAreNonnullByDefault
 @MethodsReturnNonnullByDefault
 public class ResourceContainer<T> extends UIElement {
+    /** Behind the name of a provider, how many of its resources a search finds. */
+    public static final String CLASS_MATCHES = "__resource-provider_matches__";
     public final SplitView.Horizontal splitView = new SplitView.Horizontal();
     public final ScrollerView providerList = new ScrollerView();
     public final UIElement providerContainer = new UIElement();
@@ -40,6 +46,10 @@ public class ResourceContainer<T> extends UIElement {
     // runtime
     // keeps the display order of the providers, so that the first one is selected by default.
     private final Map<IResourceProvider<T>, UIElement> providerToggles = new java.util.LinkedHashMap<>();
+    /** While something is searched for: how many each of the providers has of it. */
+    private final Map<IResourceProvider<T>, Integer> matches = new HashMap<>();
+    /** One of each provider that is never shown, as only its container knows what a search finds. */
+    private final Map<IResourceProvider<T>, ResourceProviderContainer<T>> searchers = new HashMap<>();
     @Getter
     @Nullable
     private IResourceProvider<T> selectedProvider = null;
@@ -108,6 +118,7 @@ public class ResourceContainer<T> extends UIElement {
         var lastSelectedProvider = selectedProvider;
         selectedProvider = null;
         providerToggles.clear();
+        searchers.clear();
         providerList.clearAllScrollViewChildren();
         providerContainer.clearAllChildren();
 
@@ -142,7 +153,8 @@ public class ResourceContainer<T> extends UIElement {
                 layout.flexDirection(FlexDirection.ROW);
                 layout.alignItems(AlignItems.CENTER);
                 layout.paddingRight(2);
-            }).addChildren(provider.createProviderToggle()).addEventListener(UIEvents.MOUSE_DOWN, event -> {
+            }).addChildren(provider.createProviderToggle().layout(layout -> layout.flex(1)), new Label().textStyle(style -> style.adaptiveWidth(true)).setText(Component.empty())
+                    .setDisplay(false).addClass(CLASS_MATCHES)).addEventListener(UIEvents.MOUSE_DOWN, event -> {
                 if (event.button == 0) {
                     selectProvider(provider);
                 }
@@ -175,6 +187,12 @@ public class ResourceContainer<T> extends UIElement {
             var providerView = resourceInstance.resource.createResourceProviderContainer(selectedProvider);
             providerView.setEditor(editor);
             providerView.reloadResourceContainer();
+            providerView.setOnSearch(this::countMatches);
+            providerView.searchField.addEventListener(UIEvents.KEY_DOWN, event -> {
+                if (event.keyCode != GLFW.GLFW_KEY_ENTER && event.keyCode != GLFW.GLFW_KEY_KP_ENTER) return;
+                event.stopPropagation();
+                selectNextMatch();
+            });
             if (!searchText.isEmpty()) {
                 providerView.setSearchText(searchText);
             }
@@ -185,6 +203,34 @@ public class ResourceContainer<T> extends UIElement {
             });
             providerContainer.addChild(providerView);
             selectedProviderContainer = providerView;
+        }
+    }
+
+    private void countMatches(String text) {
+        matches.clear();
+        providerToggles.forEach((provider, toggle) -> {
+            if (!text.isEmpty()) {
+                matches.put(provider, searchers.computeIfAbsent(provider, resourceInstance.resource::createResourceProviderContainer).countMatches(text));
+            }
+            int found = matches.getOrDefault(provider, 0);
+            toggle.style(style -> style.opacity(text.isEmpty() || found > 0 ? 1 : 0.4f));
+            for (var child : toggle.getChildren()) {
+                if (child.hasClass(CLASS_MATCHES)) ((Label) child.setDisplay(found > 0)).setText(Component.literal(Integer.toString(found)));
+            }
+        });
+    }
+
+    /** Goes on to the next provider that has something of what is searched for. */
+    public void selectNextMatch() {
+        var providers = List.copyOf(providerToggles.keySet());
+        int from = providers.indexOf(selectedProvider);
+        for (int i = 1; i < providers.size(); i++) {
+            var next = providers.get((from + i) % providers.size());
+            if (matches.getOrDefault(next, 0) == 0) continue;
+            selectProvider(next);
+            providerList.scrollToChildDelayed(providerToggles.get(next));
+            if (selectedProviderContainer != null) selectedProviderContainer.searchField.focus();
+            return;
         }
     }
 
