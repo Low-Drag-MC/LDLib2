@@ -71,7 +71,7 @@ public abstract class ScreenMixin extends AbstractContainerEventHandler implemen
         for (var child : children()) {
             if (child instanceof IModularUIHolder holder) {
                 var mui = holder.getModularUI();
-                if (mui != null && !mui.shouldCloseOnEsc()) {
+                if (mui != null && (!mui.shouldCloseOnEsc() || mui.isEscapeTaken())) {
                     cir.setReturnValue(false);
                 }
             }

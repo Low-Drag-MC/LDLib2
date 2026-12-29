@@ -4,6 +4,7 @@ import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigNumber;
 import com.lowdragmc.lowdraglib2.gui.texture.DynamicTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.TextTexture;
+import com.lowdragmc.lowdraglib2.gui.ui.Popup;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.ColorSelector;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
@@ -15,7 +16,6 @@ import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 import net.minecraft.client.gui.GuiGraphics;
-import org.joml.Vector2f;
 
 import javax.annotation.Nonnull;
 import java.util.function.Consumer;
@@ -103,8 +103,7 @@ public class HDRColorConfigurator extends ValueConfigurator<HDRColor> {
             layout.paddingAll(4);
             layout.setPipelineState(StyleOrigin.INLINE);
         });
-        this.dialog.setFocusable(true);
-        this.dialog.setEnforceFocus(e -> hide());
+        Popup.of(dialog, this::hide).toggledBy(colorPreview);
         this.dialog.addEventListener(UIEvents.LAYOUT_CHANGED, e -> this.updateDialogPosition());
         this.dialog.addClass("panel_bg").addChildren(this.colorSelector, this.intensityConfigurator);
     }
@@ -132,18 +131,7 @@ public class HDRColorConfigurator extends ValueConfigurator<HDRColor> {
     protected void updateDialogPosition() {
         var mui = getModularUI();
         if (mui != null) {
-            var root = mui.ui.rootElement;
-            var bottom = getPositionY() + getSizeHeight();
-            var pos = root.worldToLocalLayoutOffset(this.localToWorld(new Vector2f(getPositionX(), bottom)));
-            var end = root.worldToLocalLayoutOffset(this.localToWorld(new Vector2f(getPositionX() + getSizeWidth(), bottom)));
-            // not adaptPositionToScreen: re-anchoring then shifting flips the dialog on every layout pass
-            var left = Math.max(-root.getPositionX(), Math.min(pos.x, mui.getScreenWidth() - dialog.getSizeWidth() - root.getPositionX()));
-            var top = Math.max(-root.getPositionY(), Math.min(pos.y, mui.getScreenHeight() - dialog.getSizeHeight() - root.getPositionY()));
-            this.dialog.layout(layout -> {
-                layout.left(left);
-                layout.top(top);
-                layout.width(Math.max(Math.min(end.x - pos.x, mui.getScreenWidth()), 50));
-            });
+            Popup.dropDown(dialog, this, 50);
         }
     }
 
@@ -164,7 +152,6 @@ public class HDRColorConfigurator extends ValueConfigurator<HDRColor> {
     public void hide() {
         var parent = this.dialog.getParent();
         if (parent != null) {
-            this.dialog.blur();
             parent.removeChild(this.dialog);
         }
     }

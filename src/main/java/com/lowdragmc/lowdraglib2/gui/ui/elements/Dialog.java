@@ -3,6 +3,7 @@ package com.lowdragmc.lowdraglib2.gui.ui.elements;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.ColorPattern;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
+import com.lowdragmc.lowdraglib2.gui.ui.Popup;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.data.Horizontal;
@@ -100,6 +101,7 @@ public class Dialog extends UIElement {
 
     @Nullable
     private UIElement firstFocus;
+    private final Popup popup;
 
     public Dialog() {
         this.titleBar = new UIElement().addClass("__dialog_title__");
@@ -153,6 +155,7 @@ public class Dialog extends UIElement {
         stopInteractionEventsPropagation();
         addEventListener(UIEvents.BLUR, this::onBlur, true);
         addEventListener(UIEvents.KEY_DOWN, this::keyDown);
+        popup = Popup.tracked(this, this::close, () -> autoClose);
         addEventListener(UIEvents.MOUSE_DOWN, this::mouseDown);
 
         internalSetup();
@@ -183,6 +186,12 @@ public class Dialog extends UIElement {
         if (autoClose && event.keyCode == GLFW.GLFW_KEY_ESCAPE) {
             close();
             event.stopPropagation();
+        } else if ((event.keyCode == GLFW.GLFW_KEY_ENTER || event.keyCode == GLFW.GLFW_KEY_KP_ENTER)
+                && (event.target == this || event.target == firstFocus && firstFocus instanceof TextField)) {
+            var confirm = buttonContainer.getChildren().stream().filter(child -> child.hasClass("__confirm-button__")).toList();
+            if (confirm.size() != 1 || !(confirm.getFirst() instanceof Button button)) return;
+            event.stopPropagation();
+            button.press();
         }
     }
 
@@ -197,7 +206,7 @@ public class Dialog extends UIElement {
     }
 
     protected void onBlur(UIEvent event) {
-        if (event.relatedTarget != null && this.isAncestorOf(event.relatedTarget)) { // focus on children
+        if (popup.contains(event.relatedTarget) && !isInOtherWindow(event.relatedTarget)) { // focus on children, or on what they opened
             return;
         }
         if (isInsideDialog()) { // focus on sibling popup/menu
@@ -258,6 +267,12 @@ public class Dialog extends UIElement {
             }
         }
         return false;
+    }
+
+    /** A window that stays until it is closed, like the settings, is no part of the dialog it was opened over. */
+    private boolean isInOtherWindow(UIElement target) {
+        var dialog = target.getFirstAncestorOfType(Dialog.class);
+        return dialog != null && dialog != this && dialog.windowMode && !dialog.autoClose && !isAncestorOf(dialog);
     }
 
     private boolean isInsideDialog() {

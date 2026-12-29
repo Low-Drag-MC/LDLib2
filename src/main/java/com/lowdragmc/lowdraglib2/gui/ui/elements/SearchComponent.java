@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.gui.sync.rpc.RPCEmitter;
 import com.lowdragmc.lowdraglib2.gui.sync.rpc.RPCEvent;
 import com.lowdragmc.lowdraglib2.gui.sync.rpc.RPCEventBuilder;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
+import com.lowdragmc.lowdraglib2.gui.ui.Popup;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
@@ -29,7 +30,6 @@ import net.minecraft.network.chat.Component;
 import org.appliedenergistics.yoga.*;
 
 import org.jetbrains.annotations.Nullable;
-import org.joml.Vector2f;
 
 import javax.annotation.ParametersAreNonnullByDefault;
 import java.lang.reflect.Array;
@@ -154,6 +154,7 @@ public class SearchComponent<T> extends BindableUIElement<T> {
     @Nullable
     protected RPCEmitter searchEvent;
     private int delayedHideGeneration;
+    private final Popup popup;
     // the anchor's on-screen position when the dialog was last positioned; used to close the dialog
     // if the component moves (e.g. an ancestor ScrollerView scrolls) so it never lingers detached.
     private float dialogAnchorX, dialogAnchorY;
@@ -206,6 +207,7 @@ public class SearchComponent<T> extends BindableUIElement<T> {
                 .addEventListener(UIEvents.LAYOUT_CHANGED, e -> this.updateDialogPosition())
                 .stopInteractionEventsPropagation();
 
+        popup = Popup.tracked(textField, this::hide, () -> true).with(dialog);
         listView.addClass("__search-component_list-view__");
         scrollerView.addClass("__search-component_scroller-view__");
 
@@ -319,9 +321,12 @@ public class SearchComponent<T> extends BindableUIElement<T> {
             // scroller view
             listView.setDisplay(false);
             scrollerView.setDisplay(true);
-            scrollerView.layout(layout -> layout.height(searchStyle.scrollerViewHeight()));
             scrollerView.setItems(candidates);
-            scrollerView.refreshVisibleItems(0, searchStyle.scrollerViewHeight());
+            var room = getModularUI() == null ? 120 : Popup.roomBeside(this);
+            var given = searchStyle.scrollerViewHeight();
+            var height = Math.max(20, Math.min(room, given > 0 ? given : scrollerView.getTotalVirtualHeight() + 4));
+            scrollerView.layout(layout -> layout.height(height));
+            scrollerView.refreshVisibleItems(0, height);
         }
     }
 
@@ -450,18 +455,7 @@ public class SearchComponent<T> extends BindableUIElement<T> {
     protected void updateDialogPosition() {
         var mui = getModularUI();
         if (mui != null) {
-            var root = mui.ui.rootElement;
-            var bottom = getPositionY() + getSizeHeight();
-            var pos = root.worldToLocalLayoutOffset(this.localToWorld(new Vector2f(getPositionX(), bottom)));
-            var end = root.worldToLocalLayoutOffset(this.localToWorld(new Vector2f(getPositionX() + getSizeWidth(), bottom)));
-            // not adaptPositionToScreen: re-anchoring then shifting flips the dialog on every layout pass
-            var left = Math.max(-root.getPositionX(), Math.min(pos.x, mui.getScreenWidth() - dialog.getSizeWidth() - root.getPositionX()));
-            var top = Math.max(-root.getPositionY(), Math.min(pos.y, mui.getScreenHeight() - dialog.getSizeHeight() - root.getPositionY()));
-            this.dialog.layout(layout -> {
-                layout.left(left);
-                layout.top(top);
-                layout.width(Math.max(Math.min(end.x - pos.x, mui.getScreenWidth()), 50));
-            });
+            Popup.dropDown(dialog, this, 80);
             this.dialogAnchorX = getPositionX();
             this.dialogAnchorY = getPositionY();
         }
@@ -503,11 +497,12 @@ public class SearchComponent<T> extends BindableUIElement<T> {
         delayedHideGeneration++;
         var parent = this.dialog.getParent();
         if (parent != null) {
-            this.dialog.blur();
             parent.removeChild(this.dialog);
         }
         textField.setText(value == null ? "" : searchUI.resultText(value));
         preview.setDisplay(true);
+        // before it is hidden: whoever had the focus gets it back
+        popup.closed();
         textField.setDisplay(false);
     }
 

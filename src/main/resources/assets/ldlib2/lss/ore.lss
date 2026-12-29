@@ -72,7 +72,8 @@ button:disabled:host .__button_text__ {
 // text-field
 text-field:host,
 .__tag-field_text-field__,
-.__search-component_text-field__ {
+.__search-component_text-field__,
+.__selector_filter__ {
   background: built-in(ui-ore:RECT2);
   focus-overlay: built-in(ui-ore:WHITE_BORDER);
   padding-all: 2;

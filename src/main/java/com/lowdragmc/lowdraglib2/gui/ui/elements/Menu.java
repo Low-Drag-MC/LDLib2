@@ -5,6 +5,8 @@ import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
 import com.lowdragmc.lowdraglib2.gui.ColorPattern;
 import com.lowdragmc.lowdraglib2.gui.texture.DynamicTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
+import com.lowdragmc.lowdraglib2.gui.texture.Icons;
+import com.lowdragmc.lowdraglib2.gui.ui.Popup;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
@@ -23,12 +25,14 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.experimental.Accessors;
 import net.minecraft.MethodsReturnNonnullByDefault;
+import net.minecraft.util.Mth;
 import org.appliedenergistics.yoga.*;
 
 import javax.annotation.Nonnull;
 import org.jetbrains.annotations.Nullable;
 import javax.annotation.ParametersAreNonnullByDefault;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -38,6 +42,8 @@ import java.util.function.Function;
 @Accessors(chain = true)
 @KJSBindings
 public class Menu<K, T> extends UIElement {
+    private static final float ARROW = 8, GAP = 2;
+
     @Configurable(name = "MenuStyle")
     public class MenuStyle extends Style {
         private static final Property<?>[] PROPERTIES = new Property[] {
@@ -132,10 +138,14 @@ public class Menu<K, T> extends UIElement {
     protected ITreeNode<K, T> openedNode;
     @Nullable
     protected Menu<K, T> opened;
-    /** Whoever had focus before this menu took it, given it back when the menu closes. */
-    @Nullable
-    private UIElement focusBeforeOpen;
     private boolean closing;
+    private boolean openedLeft;
+    /** Shown when there are more entries than fit on the screen, which then scroll one by one. */
+    private final UIElement up = arrow(Icons.UP_ARROW_NO_BAR, -1), down = arrow(Icons.DOWN_ARROW_NO_BAR, 1);
+    /** How high each entry is, once all of them have been laid out. */
+    private float @Nullable [] heights;
+    private int first, shown;
+    private int arrowTicks;
 
     public Menu(ITreeNode<K, T> root) {
         this(root, (key) -> new TextElement().setText(key.toString()));
@@ -153,12 +163,10 @@ public class Menu<K, T> extends UIElement {
         getStyle().zIndex(100);
         setFocusable(true);
         addEventListener(UIEvents.BLUR, this::onBlur, true);
-        addEventListener(UIEvents.FOCUS, e -> {
-            if (focusBeforeOpen == null && e.relatedTarget != null
-                    && !isAncestorOf(e.relatedTarget) && !(e.relatedTarget instanceof Menu<?, ?>)) {
-                focusBeforeOpen = e.relatedTarget;
-            }
+        addEventListener(UIEvents.MOUSE_WHEEL, e -> {
+            if (scrollEntries(e.deltaY > 0 ? -1 : 1)) e.stopPropagation();
         });
+        Popup.tracked(this, this::close, () -> autoClose);
 
         initMenu();
         internalSetup();
@@ -209,6 +217,7 @@ public class Menu<K, T> extends UIElement {
         super.onLayoutChanged();
         var mui = getModularUI();
         if (mui != null) {
+            fitEntries(mui.getScreenHeight());
             // if outside the screen, move it back to the screen
             var screenWidth = mui.getScreenWidth();
             var screenHeight = mui.getScreenHeight();
@@ -220,19 +229,90 @@ public class Menu<K, T> extends UIElement {
             if (y < 0) {
                 layout(layout -> layout.top(getLayoutY() - y));
             } else if (y + height > screenHeight) {
-                layout(layout -> layout.top(getLayoutY() + screenHeight - (y + height)));
+                layout(layout -> layout.top(getLayoutY() + Math.max(-y, screenHeight - (y + height))));
             }
-            if (x < 0) {
+            if (parentMenu != null && getParent() != null) {
+                // to the side the menu it opened from went to, unless there is only room on the other
+                var entry = getParent();
+                var left = entry.getPositionX();
+                var right = screenWidth - left - entry.getSizeWidth();
+                openedLeft = parentMenu.openedLeft ? left >= width || left > right : right < width && left > right;
+                layout(layout -> layout.left(openedLeft ? Math.max(-width, -left)
+                        : Math.min(entry.getSizeWidth(), screenWidth - width - left)));
+            } else if (x < 0) {
                 layout(layout -> layout.left(getLayoutX() - x));
             } else if (x + width > screenWidth) {
-                if (x > width && parentMenu != null) {
-                    // move to the left first
-                    layout(layout -> layout.left(0 - width));
-                } else {
-                    layout(layout -> layout.left(getLayoutX() + screenWidth - (x + width)));
-                }
+                layout(layout -> layout.left(getLayoutX() + Math.max(-x, screenWidth - (x + width))));
             }
         }
+    }
+
+    private UIElement arrow(IGuiTexture icon, int by) {
+        var arrow = new UIElement().layout(layout -> {
+            layout.height(ARROW);
+            layout.alignItems(AlignItems.CENTER);
+        }).addChild(new UIElement().layout(layout -> layout.width(ARROW).height(ARROW)).style(style -> style.backgroundTexture(icon)));
+        arrow.addEventListener(UIEvents.TICK, e -> {
+            if (arrow.isSelfOrChildHover() && ++arrowTicks % 3 == 0) scrollEntries(by);
+        });
+        arrow.addClass("__menu_scroll-arrow__").setDisplay(false);
+        return arrow;
+    }
+
+    private void fitEntries(float screenHeight) {
+        var entries = List.copyOf(nodeUIs.values());
+        if (heights == null) {
+            if (entries.isEmpty() || getSizeHeight() <= screenHeight) return;
+            var measured = new float[entries.size()];
+            for (int i = 0; i < measured.length; i++) {
+                measured[i] = entries.get(i).getSizeHeight() + GAP;
+            }
+            heights = measured;
+        }
+        var room = screenHeight - 2 * (ARROW + GAP) - 4;
+        shown = fitting(0, 1, room);
+        if (shown == entries.size()) {
+            first = 0;
+        } else {
+            first = Math.min(first, entries.size() - fitting(entries.size() - 1, -1, room));
+            shown = fitting(first, 1, room);
+        }
+        boolean scrolls = shown < entries.size();
+        if (scrolls && up.getParent() == null) {
+            addChildAt(up, 0);
+            addChild(down);
+        }
+        up.setDisplay(scrolls);
+        down.setDisplay(scrolls);
+        up.setVisible(first > 0);
+        down.setVisible(first + shown < entries.size());
+        for (int i = 0; i < entries.size(); i++) {
+            entries.get(i).setDisplay(i >= first && i < first + shown);
+        }
+    }
+
+    private int fitting(int from, int step, float room) {
+        int count = 0;
+        for (int i = from; i >= 0 && i < heights.length && (room -= heights[i]) >= 0; i += step) count++;
+        return Math.max(1, count);
+    }
+
+    /** @return whether there are more entries than are shown */
+    private boolean scrollEntries(int by) {
+        var mui = getModularUI();
+        if (mui == null || heights == null || shown >= heights.length) return false;
+        var to = Mth.clamp(first + by, 0, heights.length - 1);
+        if (to != first) {
+            if (opened != null) {
+                opened.close();
+                opened = null;
+                openedNode = null;
+                focus();
+            }
+            first = to;
+            fitEntries(mui.getScreenHeight());
+        }
+        return true;
     }
 
     @Override
@@ -246,6 +326,8 @@ public class Menu<K, T> extends UIElement {
     public Menu<K, T> setUiProvider(UIElementProvider<K> uiProvider) {
         this.uiProvider = uiProvider;
         clearAllChildren();
+        nodeUIs.clear();
+        heights = null;
         initMenu();
         return this;
     }
@@ -259,14 +341,6 @@ public class Menu<K, T> extends UIElement {
         if (closing) return;
         closing = true;
         try {
-            // Focus left on a removed menu would swallow every key and shortcut until something else
-            // took it, so hand it back before going.
-            var mui = getModularUI();
-            if (mui != null && (isFocused() || isChildFocused())) {
-                mui.requestFocus(focusBeforeOpen != null && focusBeforeOpen.getModularUI() == mui ? focusBeforeOpen
-                        : parentMenu != null && parentMenu.getModularUI() == mui ? parentMenu : null);
-            }
-            focusBeforeOpen = null;
             var entry = this.getParent();
             if (entry != null) {
                 entry.removeChild(this);

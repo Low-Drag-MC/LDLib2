@@ -2,6 +2,7 @@ package com.lowdragmc.lowdraglib2.configurator.ui;
 
 import com.lowdragmc.lowdraglib2.gui.texture.DynamicTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
+import com.lowdragmc.lowdraglib2.gui.ui.Popup;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.ColorSelector;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
@@ -43,11 +44,10 @@ public class ColorConfigurator extends ValueConfigurator<Integer> {
             layout.paddingAll(4);
         });
         this.colorSelector.setOnColorChangeListener(this::updateValueActively);
-        this.colorSelector.setFocusable(true);
-        this.colorSelector.setEnforceFocus(e -> hide());
         this.colorSelector.addEventListener(UIEvents.LAYOUT_CHANGED, e -> colorSelector.adaptPositionToScreen());
 
         colorPreview = new UIElement();
+        Popup.of(colorSelector, this::hide).toggledBy(colorPreview);
         inlineContainer.addChildren(colorPreview.layout(layout -> {
             layout.setPipelineState(StyleOrigin.DEFAULT);
             layout.height(14);
@@ -97,7 +97,6 @@ public class ColorConfigurator extends ValueConfigurator<Integer> {
     public void hide() {
         var parent = this.colorSelector.getParent();
         if (parent != null) {
-            this.colorSelector.blur();
             parent.removeChild(this.colorSelector);
         }
     }

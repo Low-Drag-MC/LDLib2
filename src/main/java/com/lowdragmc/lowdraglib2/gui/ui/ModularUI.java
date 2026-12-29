@@ -10,6 +10,8 @@ import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.gui.ui.data.ScreenBackground;
 import com.lowdragmc.lowdraglib2.gui.ui.debugger.UIDebugger;
 import com.lowdragmc.lowdraglib2.gui.ui.debugger.UIDebuggerWindow;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.ScrollerView;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.gui.ui.style.HierarchicalStyleMatcher;
 import com.lowdragmc.lowdraglib2.gui.ui.style.PropertyRegistry;
 import com.lowdragmc.lowdraglib2.utils.animation.AnimationEngine;
@@ -179,6 +181,9 @@ public class ModularUI {
     private float lastMouseX, lastMouseY, lastMouseDownX, lastMouseDownY;
     @Getter @Nullable
     private UIElement focusedElement = null;
+    /** From the one opened first to the one on top. */
+    private final List<Popup> openPopups = new ArrayList<>();
+    private long gesture;
     private final List<Rect2i> extraAreas = new ArrayList<>();
 
     // hover tips
@@ -779,6 +784,85 @@ public class ModularUI {
             }
         }
 
+        gesture++;
+        if (focusedElement == element) tellPopups(lastFocusedElement);
+    }
+
+    private void tellPopups(@Nullable UIElement from) {
+        var to = focusedElement;
+        for (int i = openPopups.size() - 1; i >= 0; i--) {
+            if (i < openPopups.size()) openPopups.get(i).focusMoved(from, to);
+            // whoever took it has told the rest
+            if (focusedElement != to) return;
+        }
+    }
+
+    List<Popup> openPopups() {
+        return openPopups;
+    }
+
+    /** The innermost popup that is open and has the element in it. */
+    @Nullable
+    public Popup popupOf(@Nullable UIElement element) {
+        Popup found = null;
+        if (element == null) return null;
+        for (var popup : openPopups) {
+            if (popup.owns(element) && (found == null || found.element.isAncestorOf(popup.element))) found = popup;
+        }
+        return found;
+    }
+
+    /** Whether Esc is for a popup that is open, or for the text being typed, and not for the screen. */
+    public boolean isEscapeTaken() {
+        if (focusedElement instanceof TextField field && field.isEdited()) return true;
+        for (var popup : openPopups) {
+            if (popup.takesEscape() && popup.contains(focusedElement)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Counts what the user does: a press of the mouse with the drag that follows, and what is typed into one field, are
+     * one gesture each. A history merges the changes of one gesture into one step.
+     */
+    public long getGesture() {
+        return gesture;
+    }
+
+    /** What changes from here on is a step of its own, e.g. because of a key that acts right away. */
+    public void nextGesture() {
+        gesture++;
+    }
+
+    /**
+     * Gives the focus to the text field after (or before) the focused one, in the popup, dialog or else the whole UI it
+     * is in, and selects its text.
+     *
+     * @return false if there is no other
+     */
+    public boolean focusNextField(boolean backwards) {
+        if (!(focusedElement instanceof TextField from)) return false;
+        var popup = popupOf(from);
+        while (popup != null && popup.element == from) popup = popup.outer();
+        var fields = new ArrayList<TextField>();
+        collectFields(popup == null ? ui.rootElement : popup.element, fields);
+        int at = fields.indexOf(from);
+        if (at < 0 || fields.size() < 2) return false;
+        var next = fields.get(Math.floorMod(at + (backwards ? -1 : 1), fields.size()));
+        next.focus();
+        next.selectAll();
+        for (var parent = next.getParent(); parent != null; parent = parent.getParent()) {
+            if (parent instanceof ScrollerView scroller) scroller.scrollToChild(next);
+        }
+        return true;
+    }
+
+    private static void collectFields(UIElement element, List<TextField> fields) {
+        if (!element.isDisplayed() || !element.isVisible() || !element.isActive()) return;
+        if (element instanceof TextField field) fields.add(field);
+        for (var child : element.getChildren()) {
+            collectFields(child, fields);
+        }
     }
 
     @OnlyIn(Dist.CLIENT)
@@ -1266,6 +1350,7 @@ public class ModularUI {
                 uiDebuggerCache.pickHovered();
                 return true;
             }
+            gesture++;
             lastMouseDownX = (float) mouseX;
             lastMouseDownY = (float) mouseY;
             lastMouseDownButton = button;
@@ -1485,6 +1570,10 @@ public class ModularUI {
                 event.target = focusedElement;
                 UIEventDispatcher.dispatchEvent(event);
                 hasHandler = event.hasHandler;
+                if (keyCode == GLFW.GLFW_KEY_TAB && !event.propagationStopped && !KeyState.isCtrlDown() && !KeyState.isAltDown()
+                        && focusNextField(KeyState.isShiftDown())) {
+                    return true;
+                }
                 // This table is the fallback for UIs with no keymap of their own. Once a keymap has seen
                 // the key it owns the outcome - whether it ran something, or deliberately has nothing
                 // bound to that chord any more - and this table firing as well would either run the

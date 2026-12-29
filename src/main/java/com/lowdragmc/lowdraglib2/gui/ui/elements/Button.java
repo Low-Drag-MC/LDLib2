@@ -202,6 +202,14 @@ public class Button extends UIElement {
         super.drawBackgroundAdditional(guiContext);
     }
 
+    /** Does what a click does, e.g. for a key. */
+    public void press() {
+        var event = UIEvent.create(UIEvents.MOUSE_DOWN);
+        event.target = this;
+        onMouseDown(event);
+        setButtonState(State.DEFAULT);
+    }
+
     protected void setButtonState(State state) {
         this.state = state;
     }

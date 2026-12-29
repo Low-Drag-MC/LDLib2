@@ -3,6 +3,7 @@ package com.lowdragmc.lowdraglib2.gui.ui.elements;
 import com.lowdragmc.lowdraglib2.gui.ColorPattern;
 import com.lowdragmc.lowdraglib2.gui.texture.DynamicTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
+import com.lowdragmc.lowdraglib2.gui.ui.Popup;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.data.ScrollDisplay;
@@ -259,8 +260,7 @@ public class ItemLibraryPanel<T extends ILibraryItem> extends UIElement {
                 descriptionPanel,
                 descriptionZoomBar
         );
-        setFocusable(true);
-        setEnforceFocus(e -> this.hide());
+        Popup.of(this, this::hide);
         addEventListener(UIEvents.LAYOUT_CHANGED, e -> {
             adaptPositionToScreen();
             // only while it's on screen: this fires every frame the popup is dragged or resized
@@ -734,7 +734,6 @@ public class ItemLibraryPanel<T extends ILibraryItem> extends UIElement {
         this.descriptionSidePinned = null;
         setRecommendationRoot(null);
         Style.importantPipeline(getLayout(), l -> l.display(TaffyDisplay.NONE));
-        blur();
         removeSelf();
     }
 

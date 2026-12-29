@@ -119,7 +119,8 @@ text-field, text-area {
 
 text-field:host,
 .__tag-field_text-field__,
-.__search-component_text-field__ {
+.__search-component_text-field__,
+.__selector_filter__ {
   background: sdf(#fffcf7, 5, 1, #1f000000);
   focus-overlay: sdf(#00000000, 5, 1, #c2703f);
   padding-all: 3;
@@ -633,6 +634,10 @@ ToggleSelectorConfigurator .__toggle_button__ {
 
 .__node-graph-view_canvas-view__ {
   color: #d2c8ba;
+}
+
+.__graph-panel__ {
+  background: #e6f5efe6;
 }
 
 .__node-element__ {

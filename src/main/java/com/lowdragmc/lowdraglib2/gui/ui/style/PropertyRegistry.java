@@ -214,7 +214,7 @@ public final class PropertyRegistry {
 
     public static final Property<IGuiTexture> FOCUS_OVERLAY = create("focus-overlay", IGuiTexture.EMPTY);
     public static final Property<Integer> MAX_ITEM = create("max-item", 5).setMin(1);
-    public static final Property<Float> VIEW_HEIGHT = create("view-height", 50f).setMin(1f);
+    public static final Property<Float> VIEW_HEIGHT = create("view-height", 0f).setMin(0f);
     public static final Property<Boolean> SHOW_OVERLAY = create("show-overlay", true);
     public static final Property<Boolean> CLOSE_AFTER_SELECT = create("close-after-select", true);
 

@@ -648,34 +648,13 @@ public class UIElement implements IConfigurable, IPersistedSerializable, ILDLReg
     /**
      * Set the focus enforcement for the element.
      * This will ensure that the element will own the focus when it's children lose focus.
-     * It will lose focus when the element itself loses focus or when the focus is moved to another non child element.
+     * It will lose focus when the element itself loses focus or when the focus is moved to another non child element
+     * that is not in a {@link Popup} opened from inside this one either.
+     * Something that opens on top of the rest is better made with {@link Popup#of}, which also closes it by Esc.
      * @param lostFocusHandler the handler to call when the element loses focus.
      */
     public UIElement setEnforceFocus(Consumer<UIEvent> lostFocusHandler) {
-        setFocusable(true);
-        addEventListener(UIEvents.BLUR, event -> {
-            if (event.relatedTarget != null && this.isAncestorOf(event.relatedTarget)) { // focus on children
-                return;
-            }
-
-            if (event.target == this) { // lose focus
-                if (event.relatedTarget != null && !this.isAncestorOf(event.relatedTarget)) {
-                    lostFocusHandler.accept(event);
-                    return;
-                }
-                if (this.isSelfOrChildHover()) {
-                    this.focus();
-                } else {
-                    lostFocusHandler.accept(event);
-                }
-            } else { // child lose focus
-                if (event.relatedTarget == null && isSelfOrChildHover()) {
-                    this.focus();
-                } else {
-                    lostFocusHandler.accept(event);
-                }
-            }
-        }, true);
+        Popup.scope(this, lostFocusHandler);
         return this;
     }
 
