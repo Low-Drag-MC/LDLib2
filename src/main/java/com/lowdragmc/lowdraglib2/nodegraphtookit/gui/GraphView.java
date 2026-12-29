@@ -10,6 +10,7 @@ import com.lowdragmc.lowdraglib2.gui.sync.bindings.impl.SupplierDataSource;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.texture.SDFRectTexture;
+import com.lowdragmc.lowdraglib2.gui.ui.Popup;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.data.ScrollDisplay;
@@ -20,6 +21,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Menu;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.PopupFrame;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.ScrollerView;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Toggle;
 import com.lowdragmc.lowdraglib2.editor.ClipboardManager;
@@ -178,6 +180,9 @@ public class GraphView extends UIElement {
     protected boolean isWireDragging = false;
     @Getter
     protected HistoryStack historyStack = new HistoryStack();
+    /** The value that was being edited when everything was made anew, by an undo for one. */
+    @Nullable
+    private OpenPopup reopening;
     private List<GraphLogger.Entry> graphLogEntries = List.of();
     /** The worst entry about each model, which its element shows. */
     private final Map<Model, GraphLogger.Level> graphLogLevels = new HashMap<>();
@@ -548,10 +553,28 @@ public class GraphView extends UIElement {
      */
     public void rebuildGraphUI() {
         if (graph == null) return;
+        var rows = popupOwners();
+        var open = rows.stream().filter(row -> row.getPopupFrame().isOpen()).findFirst().orElse(null);
+        if (open != null) reopening = new OpenPopup(rows.indexOf(open), rows.size(), open.getClass());
         clearGraph();
         graph.graphModel.getCurrentGraphChangeDescription().clear();
         buildUITree(graph.graphModel);
         refreshGraphLogger();
+    }
+
+    private record OpenPopup(int row, int rows, Class<?> type) {
+    }
+
+    private List<PopupFrame.Owner> popupOwners() {
+        return selfAndAllChildren().filter(PopupFrame.Owner.class::isInstance).map(PopupFrame.Owner.class::cast).toList();
+    }
+
+    private void reopenPopup() {
+        if (reopening == null) return;
+        var rows = popupOwners();
+        var open = reopening;
+        reopening = null;
+        if (rows.size() == open.rows && rows.get(open.row).getClass() == open.type) rows.get(open.row).show();
     }
 
     /**
@@ -2012,6 +2035,7 @@ public class GraphView extends UIElement {
         // dropped constant
         updateGraphModelChanges();
         super.screenTick();
+        reopenPopup();
         if (dockManager.takeChanged()) {
             panels = dockManager.getLayouts();
             savePreferences();
@@ -2214,9 +2238,7 @@ public class GraphView extends UIElement {
         Style.defaultPipeline(colorSelector.getLayout(), l -> l.positionType(TaffyPosition.ABSOLUTE)
                 .width(150)
                 .paddingAll(4));
-        colorSelector.setFocusable(true);
-        // Close on focus loss — same dismissal model the Menu uses.
-        colorSelector.setEnforceFocus(e -> colorSelector.removeSelf());
+        Popup.of(colorSelector, colorSelector::removeSelf);
         colorSelector.setColor(colored.getElementColor(), false);
         colorSelector.setOnColorChangeListener(newColor ->
                 dispatchCommand(new ElementRenameColorCommands.SetElementColorCommand(target, newColor)));
