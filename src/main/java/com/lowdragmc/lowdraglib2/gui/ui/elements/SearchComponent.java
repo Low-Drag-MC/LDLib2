@@ -30,6 +30,7 @@ import net.minecraft.network.chat.Component;
 import org.appliedenergistics.yoga.*;
 
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.glfw.GLFW;
 
 import javax.annotation.ParametersAreNonnullByDefault;
 import java.lang.reflect.Array;
@@ -151,6 +152,11 @@ public class SearchComponent<T> extends BindableUIElement<T> {
     private final ConcurrentLinkedQueue<T> candidates = new ConcurrentLinkedQueue<>();
     private final AtomicBoolean isCandidatesDirty = new AtomicBoolean(false);
     protected final Map<T, Button> candidateButtons = new HashMap<>();
+    private List<T> shown = List.of();
+    /** The one of {@link #shown} that Enter takes, the best once something was typed. */
+    private int marked = -1;
+    /** Enter came while the search was still at it. */
+    private boolean confirms;
     @Nullable
     protected RPCEmitter searchEvent;
     private int delayedHideGeneration;
@@ -195,6 +201,7 @@ public class SearchComponent<T> extends BindableUIElement<T> {
             hide();
         });
         textField.setTextResponder(this::onSearchWordChanged);
+        textField.addEventListener(UIEvents.KEY_DOWN, this::onKeyDown);
 
         this.dialog
                 .setId("selector#dialog")
@@ -286,6 +293,8 @@ public class SearchComponent<T> extends BindableUIElement<T> {
     protected void onSearchWordChanged(String word) {
         candidates.clear();
         scrollerView.scrollToTop();
+        marked = word.isBlank() ? -1 : 0;
+        confirms = false;
         isCandidatesDirty.set(true);
         if (searchOnServer) {
             if (searchEvent != null) {
@@ -300,13 +309,56 @@ public class SearchComponent<T> extends BindableUIElement<T> {
     }
 
     protected void updateCandidatesUI() {
+        boolean searches = searchEngine.isSearching();
         if (isCandidatesDirty.compareAndSet(true, false)) {
             refreshDialog();
         }
+        if (confirms && !searches) confirm();
+    }
+
+    protected void onKeyDown(UIEvent event) {
+        if (!isOpen()) return;
+        switch (event.keyCode) {
+            case GLFW.GLFW_KEY_DOWN -> mark(marked + 1);
+            case GLFW.GLFW_KEY_UP -> mark(marked - 1);
+            case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
+                if (marked < 0) return;
+                confirms = true;
+                updateCandidatesUI();
+            }
+            default -> {
+                return;
+            }
+        }
+        event.stopPropagation();
+    }
+
+    private void mark(int index) {
+        if (shown.isEmpty()) return;
+        var before = marked;
+        marked = Math.clamp(index, 0, shown.size() - 1);
+        if (scrollerView.isDisplayed()) scrollerView.scrollToItem(marked);
+        if (before >= 0 && before < shown.size()) updateButton(shown.get(before));
+        updateButton(shown.get(marked));
+    }
+
+    private void confirm() {
+        confirms = false;
+        if (marked < 0 || marked >= shown.size()) return;
+        setSelected(shown.get(marked));
+        if (searchStyle.closeAfterSelect()) hide();
+    }
+
+    private void updateButton(@Nullable T candidate) {
+        var button = candidateButtons.get(candidate);
+        if (button == null) return;
+        boolean stands = Objects.equals(candidate, value) || marked >= 0 && marked < shown.size() && Objects.equals(candidate, shown.get(marked));
+        button.buttonStyle(style -> style.baseTexture(stands && searchStyle.showOverlay() ? ColorPattern.T_GRAY.rectTexture() : IGuiTexture.EMPTY));
     }
 
     protected void refreshDialog() {
         var candidates = new ArrayList<>(this.candidates);
+        shown = candidates;
         candidateButtons.clear();
         listView.clearAllChildren();
         scrollerView.setItems(List.of());
@@ -333,7 +385,7 @@ public class SearchComponent<T> extends BindableUIElement<T> {
     private UIElement createItemUI(T candidate) {
         var candidateUI = new UIElement().layout(layout -> layout.widthPercent(100));
         var overlayButton = new Button();
-        overlayButton.buttonStyle(style -> style.baseTexture(Objects.equals(candidate, value) && searchStyle.showOverlay() ? ColorPattern.T_GRAY.rectTexture() : IGuiTexture.EMPTY)
+        overlayButton.buttonStyle(style -> style
                         .hoverTexture(searchStyle.showOverlay() ? ColorPattern.T_GRAY.rectTexture() : IGuiTexture.EMPTY)
                         .pressedTexture(searchStyle.showOverlay() ? ColorPattern.T_GRAY.rectTexture() : IGuiTexture.EMPTY))
                 .setOnClick(e -> {
@@ -351,6 +403,7 @@ public class SearchComponent<T> extends BindableUIElement<T> {
                 .setId("selector#overlayButton");
         candidateUI.addChild(candidateUIProvider.apply(candidate).addChild(overlayButton));
         candidateButtons.put(candidate, overlayButton);
+        updateButton(candidate);
         return candidateUI;
     }
 
@@ -369,16 +422,10 @@ public class SearchComponent<T> extends BindableUIElement<T> {
 
     @Override
     public SearchComponent<T> setValue(@Nullable T value, boolean notify) {
-        // update overlay button style
-        var currentValue = candidateButtons.get(this.value);
-        if (currentValue != null) {
-            currentValue.buttonStyle(style -> style.baseTexture(IGuiTexture.EMPTY));
-        }
+        var before = this.value;
         this.value = value;
-        var button = candidateButtons.get(value);
-        if (button != null) {
-            button.buttonStyle(style -> style.baseTexture(searchStyle.showOverlay() ? ColorPattern.T_GRAY.rectTexture() : IGuiTexture.EMPTY));
-        }
+        updateButton(before);
+        updateButton(value);
 
         // update preview
         this.preview.clearAllChildren();

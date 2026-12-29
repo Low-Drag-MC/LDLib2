@@ -188,6 +188,17 @@ public class VirtualScrollerView<T> extends ScrollerView {
         refreshVisibleItems(0, getCurrentViewportHeight());
     }
 
+    /** Scrolls no further than it takes to see all of an item. */
+    public void scrollToItem(int index) {
+        if (index < 0 || index >= items.size()) return;
+        float top = heightIndex.getOffset(index), bottom = index + 1 < items.size() ? heightIndex.getOffset(index + 1) : heightIndex.getTotalHeight();
+        float height = getCurrentViewportHeight(), room = heightIndex.getTotalHeight() - height;
+        float offset = Math.min(Math.max(lastScrollOffset, bottom - height), top);
+        if (offset == lastScrollOffset || room <= 0) return;
+        verticalScroller.setNormalizedValue(offset / room, false);
+        refreshVisibleItems(offset, height);
+    }
+
     public boolean updateMeasuredItemHeight(int index, float measuredHeight) {
         return updateMeasuredItemHeight(index, measuredHeight, true);
     }

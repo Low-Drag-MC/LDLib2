@@ -602,7 +602,8 @@ public class ItemLibraryPanel<T extends ILibraryItem> extends UIElement {
 
     protected void addVisibleNodes(List<TreeNavigationEntry<T>> entries, TreeList<TreeNode<T, Void>> tree) {
         var root = tree.getRoot();
-        if (root == null || !tree.isDisplayed()) return;
+        // the search tree has just been shown when the first letter is typed, which only the next layout knows
+        if (root == null || tree != searchTree && !tree.isDisplayed()) return;
         // a flattened root has no row of its own, so stepping onto it would be a keypress that
         // selects nothing and looks like the arrow key being ignored
         if (tree.isFlattenRoot()) {

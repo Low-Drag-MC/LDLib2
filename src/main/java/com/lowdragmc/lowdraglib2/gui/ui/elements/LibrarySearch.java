@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.Function;
 import java.util.stream.Stream;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * What typed text finds in an {@link ItemLibraryPanel}, the best first. Every word has to be found somewhere: in
@@ -36,6 +37,11 @@ public final class LibrarySearch {
         });
         found.sort(Comparator.<Found<T>>comparingInt(Found::rank).thenComparingInt(Found::length));
         return found.stream().map(Found::item).toList();
+    }
+
+    /** How well something with an id fits a word, in lower case, that somebody looks for: the lower the better, negative for not at all. */
+    public static int rank(String word, String name, ResourceLocation id) {
+        return word.equals(id.getPath()) || word.equals(id.toString()) ? SAME : rank(word.split("\\s+"), name.toLowerCase(Locale.ROOT), id.toString(), "");
     }
 
     static int rank(String[] words, String name, String keywords, String folder) {
