@@ -539,6 +539,15 @@ public class GraphView extends UIElement {
         return this;
     }
 
+    /**
+     * A wire from {@code port} was let go where there is nothing to connect it to.
+     *
+     * @return whether that was dealt with; otherwise the nodes that fit are offered
+     */
+    protected boolean dropWireOutside(PortModel port, Vector2f worldPosition) {
+        return false;
+    }
+
     public void clearGraph() {
         this.modelElements.clear();
         this.modelElementsByID.clear();
