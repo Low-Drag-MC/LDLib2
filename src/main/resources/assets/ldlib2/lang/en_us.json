@@ -483,6 +483,7 @@
   "allowEmpty": "Allow Empty",
   "configurator.item": "Item",
   "configurator.fluid": "Fluid",
+  "configurator.block_properties": "Properties",
   "configurator.data_component": "Data Component",
   "configurator.reset_prototype": "reset prototype",
   "configurator.additional": "Additional",

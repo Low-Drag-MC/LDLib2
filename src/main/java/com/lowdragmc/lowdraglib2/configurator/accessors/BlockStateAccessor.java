@@ -53,7 +53,7 @@ public class BlockStateAccessor extends TypesAccessor<BlockState> {
             group.write(() -> consumer.accept(safeState));
         };
         var lastBlock = new Block[]{safeState(supplier).getBlock()};
-        var propertiesGroup = new ConfiguratorGroup("properties") {
+        var propertiesGroup = new ConfiguratorGroup("configurator.block_properties") {
             @Override
             public void screenTick() {
                 super.screenTick();
