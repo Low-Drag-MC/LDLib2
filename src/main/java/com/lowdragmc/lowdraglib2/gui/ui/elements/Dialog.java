@@ -92,6 +92,7 @@ public class Dialog extends UIElement {
     @Nullable
     @Setter @Accessors(chain = true)
     private Runnable onClose;
+    private boolean closing;
     private boolean windowMode = false;
     private boolean isResizing;
     private float windowWidth, windowHeight;
@@ -206,6 +207,7 @@ public class Dialog extends UIElement {
     }
 
     protected void onBlur(UIEvent event) {
+        if (closing) return;
         if (popup.contains(event.relatedTarget) && !isInOtherWindow(event.relatedTarget)) { // focus on children, or on what they opened
             return;
         }
@@ -286,11 +288,16 @@ public class Dialog extends UIElement {
      * Closes the dialog and removes it from its parent if it has one.
      */
     public void close(){
-        if (this.getParent() != null) {
+        // leaving takes the focus away, which would close it once more
+        if (this.getParent() == null || closing) return;
+        closing = true;
+        try {
             this.getParent().removeChild(this);
-            if (onClose != null) {
-                onClose.run();
-            }
+        } finally {
+            closing = false;
+        }
+        if (onClose != null) {
+            onClose.run();
         }
     }
 

@@ -140,6 +140,9 @@ public class CurveCanvas extends UIElement {
     private Hit grabbed;
     @Nullable
     private State start, typing;
+    /** Where Esc goes back to: before a key that the press added. */
+    @Nullable
+    private State pressed;
     private float panX, panY;
     private boolean additive;
     private long lastNudge;
@@ -616,7 +619,7 @@ public class CurveCanvas extends UIElement {
     private void begin(Drag kind) {
         drag = kind;
         moved = false;
-        start = state();
+        start = pressed = state();
         startDrag(null, null);
     }
 
@@ -624,18 +627,20 @@ public class CurveCanvas extends UIElement {
         if (drag == Drag.MARQUEE) selectWithin();
         drag = Drag.NONE;
         grabbed = null;
-        start = null;
+        start = pressed = null;
     }
 
     /** Everything back to where the mouse button was pressed. */
     private void cancelDrag() {
-        if (start != null && (drag == Drag.KEYS || drag == Drag.IN || drag == Drag.OUT)) {
-            restore(start);
+        if (pressed != null && (drag == Drag.KEYS || drag == Drag.IN || drag == Drag.OUT)) {
+            restore(pressed);
+            selection.clear();
+            selection.addAll(pressed.selection);
             changed();
         }
         drag = Drag.NONE;
         grabbed = null;
-        start = null;
+        start = pressed = null;
     }
 
     private void onDrag(UIEvent event) {

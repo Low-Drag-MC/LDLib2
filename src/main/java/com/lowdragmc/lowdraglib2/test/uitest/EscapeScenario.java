@@ -1,0 +1,87 @@
+package com.lowdragmc.lowdraglib2.test.uitest;
+
+import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
+import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
+import com.lowdragmc.lowdraglib2.gui.ui.Popup;
+import com.lowdragmc.lowdraglib2.gui.ui.UI;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.CurveCanvas;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
+import com.lowdragmc.lowdraglib2.math.curve.ExplicitCubicBezierCurve2;
+import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
+import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
+import com.lowdragmc.lowdraglib2.uitest.ElementBounds;
+import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
+import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
+import com.lowdragmc.lowdraglib2.uitest.TestContext;
+import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.lowdraglib2.uitest.input.Keys;
+import org.joml.Vector2f;
+import org.lwjgl.glfw.GLFW;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Esc closes a dialog once, and takes back the key that a press on a curve has added. */
+@LDLRegisterClient(name = "escape", group = "ldlib2", registry = UIScenario.REGISTRY,
+        environment = RegistrationEnvironment.DEV_ONLY)
+public class EscapeScenario implements UIScenario {
+    @Override
+    public void configure(ScenarioOptions options) {
+        options.defaultSettleMs(60).tags("dialog", "curve");
+    }
+
+    @Override
+    public void define(ScenarioBuilder s) {
+        var closed = new int[1];
+        s.openModularUI("a field and a curve", ctx -> {
+                    var segments = new ArrayList<>(List.of(new ExplicitCubicBezierCurve2(new Vector2f(0, 0.5f), new Vector2f(0.3f, 0.5f), new Vector2f(0.7f, 0.5f), new Vector2f(1, 0.5f))));
+                    ctx.put("segments", segments);
+                    var canvas = new CurveCanvas(() -> List.of(segments));
+                    canvas.setId("canvas").layout(layout -> layout.width(200).height(100));
+                    // or the screen would take the key
+                    Popup.of(canvas, () -> { });
+                    return new ModularUI(UI.of(new UIElement().layout(layout -> layout.widthPercent(100).heightPercent(100))
+                            .addChildren(new TextField().setId("field").layout(layout -> layout.width(100)), canvas)), ctx.player());
+                })
+                .awaitScreen(ModularUIScreen.class)
+                .awaitModularUI()
+                .focus("#field")
+                .step("a dialog", ctx -> {
+                    closed[0] = 0;
+                    Dialog.stringEditorDialog("title", "text", text -> true, text -> { })
+                            .setOnClose(() -> closed[0]++).show(ctx.query("#field").one().element().getModularUI());
+                })
+                .waitUntil("it is open", ctx -> ctx.query().type(Dialog.class).count() == 1)
+                .key(GLFW.GLFW_KEY_ESCAPE)
+                .step("is closed", ctx -> {
+                    ctx.check("gone", ctx.query().type(Dialog.class).count() == 0);
+                    ctx.check("once", closed[0] == 1, 1, closed[0]);
+                    ctx.check("the field has the focus again", ctx.query("#field").one().element().isFocused());
+                })
+                .step("press on the curve", ctx -> {
+                    var at = ElementBounds.of(ctx.query("#canvas").one().element());
+                    ctx.input().moveTo(at.centerX(), at.centerY());
+                    ctx.input().mouseDown(at.centerX(), at.centerY(), Keys.MOUSE_LEFT);
+                })
+                .step("has added a key", ctx -> ctx.check("two segments", segments(ctx).size() == 2, 2, segments(ctx).size()))
+                .step("drag it", ctx -> {
+                    var at = ElementBounds.of(ctx.query("#canvas").one().element());
+                    ctx.input().dragTo(at.centerX() + 20, at.centerY() - 20, Keys.MOUSE_LEFT);
+                })
+                .check("it has the focus", ctx -> ctx.query("#canvas").one().element().isFocused())
+                .key(GLFW.GLFW_KEY_ESCAPE)
+                .step("is gone again", ctx -> ctx.check("one segment", segments(ctx).size() == 1, 1, segments(ctx).size()))
+                .step("let go", ctx -> {
+                    var at = ElementBounds.of(ctx.query("#canvas").one().element());
+                    ctx.input().mouseUp(at.centerX() + 20, at.centerY() - 20, Keys.MOUSE_LEFT);
+                    ctx.check("still one", segments(ctx).size() == 1, 1, segments(ctx).size());
+                })
+                .closeScreen();
+    }
+
+    private static List<ExplicitCubicBezierCurve2> segments(TestContext ctx) {
+        return ctx.get("segments");
+    }
+}
