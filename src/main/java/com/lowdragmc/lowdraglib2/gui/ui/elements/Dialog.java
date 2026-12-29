@@ -98,6 +98,9 @@ public class Dialog extends UIElement {
     private String sizeKey;
     private boolean resized;
 
+    @Nullable
+    private UIElement firstFocus;
+
     public Dialog() {
         this.titleBar = new UIElement().addClass("__dialog_title__");
         this.contentContainer = new UIElement().addClass("__dialog_content-container__");
@@ -311,7 +314,21 @@ public class Dialog extends UIElement {
         titleBar.setDisplay(!titleBar.getChildren().isEmpty());
 
         parent.addChild(this);
-        focus();
+        if (firstFocus == null) {
+            focus();
+        } else {
+            firstFocus.focus();
+            if (firstFocus instanceof TextField field) {
+                field.setCursor(field.getText().length());
+                field.setSelection(0, field.getText().length());
+            }
+        }
+        return this;
+    }
+
+    /** What has the keyboard once the dialog shows, rather than the dialog itself. */
+    public Dialog setFirstFocus(@Nullable UIElement element) {
+        firstFocus = element;
         return this;
     }
 
@@ -487,11 +504,18 @@ public class Dialog extends UIElement {
         var dialog = new Dialog();
         dialog.setTitle(title);
         dialog.addContent(textField.layout(layout -> layout.widthPercent(100)));
+        Runnable confirm = () -> {
+            result.accept(textField.getText());
+            dialog.close();
+        };
+        dialog.setFirstFocus(textField);
+        textField.addEventListener(UIEvents.KEY_DOWN, e -> {
+            if (e.keyCode != GLFW.GLFW_KEY_ENTER && e.keyCode != GLFW.GLFW_KEY_KP_ENTER) return;
+            e.stopPropagation();
+            confirm.run();
+        }, true);
         dialog.addButton(new Button()
-                .setOnClick(e -> {
-                    result.accept(textField.getText());
-                    dialog.close();
-                })
+                .setOnClick(e -> confirm.run())
                 .setText("ldlib.gui.tips.confirm")
                 .addClass("__confirm-button__"));
         dialog.addButton(new Button()
