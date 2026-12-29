@@ -518,11 +518,7 @@ ToggleSelectorConfigurator toggle {
 }
 
 .__node-graph-view_log-footer__ {
-  background:built-in(ui-mc:RECT_THIN);
-}
-
-.__node-graph-view_log-count__ {
-  text-color:#222;
+  background:built-in(ui-mc:RECT_THIN) color(#555);
 }
 
 .__item-library_description-panel__ {

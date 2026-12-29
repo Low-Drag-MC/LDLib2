@@ -707,6 +707,11 @@ ToggleSelectorConfigurator .__toggle_button__ {
   padding-all: 3;
 }
 
+// stays dark, for the colors of the levels to be read
+.__node-graph-view_log-count__ {
+  text-color: #bbbbbb;
+}
+
 .__item-library__ {
   background: sdf(#fcf5efe6, 7, 1, #c2703f);
 }

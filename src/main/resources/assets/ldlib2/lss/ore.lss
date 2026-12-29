@@ -663,12 +663,8 @@ ToggleSelectorConfigurator toggle {
 }
 
 .__node-graph-view_log-footer__ {
-  background:built-in(ui-ore:BTN_DEFAULT);
+  background:built-in(ui-ore:BTN_DEFAULT) color(#444);
   padding-bottom: 5;
-}
-
-.__node-graph-view_log-count__ {
-  text-color:#222;
 }
 
 .__item-library_resize-button__ {
