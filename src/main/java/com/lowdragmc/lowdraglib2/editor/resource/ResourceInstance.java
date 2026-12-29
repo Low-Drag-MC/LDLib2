@@ -541,7 +541,8 @@ public class ResourceInstance<T> implements INBTSerializable<CompoundTag> {
             }
         });
         var dialog = new Dialog()
-                .windowMode(mouseX, mouseY)
+                // enough for the names of the providers and a few rows of resources
+                .windowMode(mouseX, mouseY, 330, 210)
                 // one size for every resource type's selector
                 .rememberSize("resource_selector")
                 .setTitle("resource.selector.select_resource")
