@@ -16,6 +16,7 @@
 def ldTestOutDir = layout.buildDirectory.dir('ldlib2-uitest').get().asFile.absolutePath
 // Recordings get a directory of their own: a test run wipes ldlib2-uitest, and must not take videos with it.
 def ldRecordOutDir = layout.buildDirectory.dir('ldlib2-recordings').get().asFile.absolutePath
+def ldLiveOutDir = layout.buildDirectory.dir('ldlib2-live').get().asFile.absolutePath
 
 // FML's early loading window has to be off in a client the harness launches. It is shown and takes the keyboard
 // focus before any mod exists, so nothing in LDLib2 could stop it, and where there is no monitor it kills the
@@ -31,7 +32,7 @@ def ldEarlyWindow = project.hasProperty('ldTestEarlyWindow')
 // The first two are asked for on the command line, the other two by what this build is launched for: a shard of
 // runParTest and a client of runMpTest are builds of their own.
 def ldHarnessRun = { String taskName ->
-    taskName == 'runClient' && (project.hasProperty('ldTest') || project.hasProperty('ldRecord')) ||
+    taskName == 'runClient' && ['ldTest', 'ldRecord', 'ldTestLive'].any { project.hasProperty(it) } ||
             taskName.startsWith('runUiTestShard') ||
             taskName.startsWith('runMpClient') && project.hasProperty('ldMpHub')
 }
@@ -60,8 +61,8 @@ if (project.hasProperty('ldTestHeadless')) {
     runs.configureEach { run -> run.systemProperty 'ldlib2.uitest.headless', 'true' }
 }
 
-if (project.hasProperty('ldTest') && project.hasProperty('ldRecord')) {
-    throw new GradleException("-PldTest runs tests and -PldRecord makes recordings; pass one or the other.")
+if (['ldTest', 'ldRecord', 'ldTestLive'].count { project.hasProperty(it) } > 1) {
+    throw new GradleException("-PldTest runs tests, -PldRecord makes recordings and -PldTestLive waits to be told; pass one of them.")
 }
 
 // Settings shared by test runs and recording runs. System properties rather than program arguments:
@@ -109,6 +110,41 @@ if (project.hasProperty('ldRecord')) {
         run.systemProperty 'ldlib2.uitest.recordings', selection.isEmpty() ? 'all' : selection
         run.systemProperty 'ldlib2.uitest.exclude', project.findProperty('ldTestExclude') ?: ''
         ldConfigureHarnessRun(run, ldRecordOutDir)
+    }
+}
+
+// -PldTestLive[=<port>]: a client that stays up and runs scenarios when asked over HTTP, after taking over changed
+// classes and resources. It writes the port it listens on, any free one by default, to build/ldlib2-live/port.
+if (project.hasProperty('ldTestLive')) {
+    runs.matching { it.name == 'client' }.configureEach { run ->
+        run.systemProperty 'ldlib2.uitest.live', project.property('ldTestLive').toString().trim() ?: '0'
+        ldConfigureHarnessRun(run, ldLiveOutDir)
+        // The client redefines its own classes, for which it loads an agent into itself. A JetBrains Runtime also takes
+        // over new methods and fields when told to; other JVMs do not know that option and ignore it.
+        run.jvmArguments.addAll '-Djdk.attach.allowAttachSelf=true', '-XX:+EnableDynamicAgentLoading',
+                '-XX:+IgnoreUnrecognizedVMOptions', '-XX:+AllowEnhancedClassRedefinition'
+    }
+}
+
+// Clears what the last live client left. Not while one is running: its caller would lose the port, and it its files.
+tasks.register('ldlib2CleanLive') {
+    onlyIf { project.hasProperty('ldTestLive') }
+    doLast {
+        def portFile = new File(ldLiveOutDir, 'port')
+        if (portFile.exists()) {
+            def answers = false
+            try {
+                new Socket(InetAddress.loopbackAddress, portFile.text.trim() as int).close()
+                answers = true
+            } catch (IOException | NumberFormatException ignored) {
+                // a client that was killed leaves its port behind
+            }
+            if (answers) {
+                throw new GradleException("A live client of this project is running already, on http://localhost:${portFile.text.trim()}.\n" +
+                        "Use that one, or end it with: curl -d '' http://localhost:${portFile.text.trim()}/quit")
+            }
+        }
+        new File(ldLiveOutDir).deleteDir()
     }
 }
 
@@ -218,6 +254,9 @@ tasks.configureEach { task ->
         task.dependsOn 'ldlib2CleanUiTestReport'
         task.finalizedBy 'verifyUiRecording'
         task.dependsOn 'ldlib2CleanRecordingReport'
+    }
+    if (task.name == 'runClient' && project.hasProperty('ldTestLive')) {
+        task.dependsOn 'ldlib2CleanLive'
     }
     if (!ldEarlyWindow && ldHarnessRun(task.name)) {
         task.finalizedBy 'ldlib2RestoreEarlyWindow'

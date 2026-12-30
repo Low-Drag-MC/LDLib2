@@ -601,6 +601,90 @@ public final class ScenarioBuilder {
 
     // endregion
 
+    // region camera & time
+
+    /**
+     * Shows the world from somewhere else than the player's eyes, from the next frame until {@link #cameraBack} or the
+     * end of the scenario. The step ends once the chunks in view are drawn. The player stays where they are, and only
+     * what is around them is loaded.
+     *
+     * @param fov vertical field of view in degrees, {@code 0} for the player's own
+     */
+    public ScenarioBuilder camera(Vec3 position, float yaw, float pitch, double fov) {
+        return camera(new HarnessCamera.View(position, yaw, pitch, fov));
+    }
+
+    /** {@link #camera} at {@code from} with {@code to} in the middle of the view. */
+    public ScenarioBuilder cameraBetween(Vec3 from, Vec3 to) {
+        return camera(HarnessCamera.View.between(from, to, 0));
+    }
+
+    public ScenarioBuilder camera(HarnessCamera.View view) {
+        var frames = new int[1];
+        var at = view.position();
+        return add("camera (%.1f %.1f %.1f)".formatted(at.x, at.y, at.z), StepKind.WORLD, ctx -> {
+            HarnessCamera.set(view);
+            // what is visible from a new place is worked out over a few frames
+            if (frames[0]++ < 4 || !ctx.mc().levelRenderer.hasRenderedAllSections()) {
+                ctx.repeat("the chunks in view to be drawn");
+            } else {
+                frames[0] = 0;
+            }
+        });
+    }
+
+    /** Gives the view back to the player. */
+    public ScenarioBuilder cameraBack() {
+        return add("camera back", StepKind.WORLD, ctx -> HarnessCamera.set(null));
+    }
+
+    /**
+     * Stops the game's time from the next frame on: nothing ticks, partial ticks and {@link Util#getNanos()} stand
+     * still, on the integrated server too, while frames are still rendered. {@link #stepTime} lets a chosen amount
+     * pass, so screenshots show the same moments in every run. Lasts until {@link #resumeTime} or the end of the
+     * scenario. Not inside a {@link #take}, which has {@link #gameSpeed(double) gameSpeed(0)} for that.
+     *
+     * <p>It stops right after a tick of the client, and the ticks from there fall on the same moments every time.
+     * Those of the integrated server are its own, up to a tick apart from the client's.
+     *
+     * <p>Waiting for the game while time is held times out. {@link #frames} and {@link #server} still work.
+     */
+    public ScenarioBuilder holdTime() {
+        return add("hold time", StepKind.WAIT, ctx -> {
+            ctx.runner().holdTime();
+            if (ctx.runner().steppedTime().isStepping()) ctx.repeat("the client's next tick");
+        });
+    }
+
+    /**
+     * Lets exactly {@code millis} of game time pass, a sixtieth of a second or a little less per rendered frame, and
+     * holds it again. {@link #holdTime Holds time} first if it is running.
+     */
+    public ScenarioBuilder stepTime(double millis) {
+        var started = new boolean[1];
+        add("step time " + millis + " ms", StepKind.WAIT, ctx -> {
+            ctx.runner().holdTime();
+            var time = ctx.runner().steppedTime();
+            if (!started[0] && !time.isStepping()) {
+                time.step(millis);
+                started[0] = true;
+            }
+            if (time.isStepping()) {
+                ctx.repeat("time to pass");
+            } else {
+                started[0] = false;
+            }
+        });
+        return onVideoTime((long) Math.ceil(millis));
+    }
+
+    /** Lets time run by itself again, from where it was held. */
+    public ScenarioBuilder resumeTime() {
+        return add("resume time", StepKind.WAIT, ctx -> ctx.runner().resumeTime());
+    }
+
+    // endregion
+
     // region open / close UI
 
     /**

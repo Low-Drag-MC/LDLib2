@@ -95,6 +95,7 @@ public class FurnaceUiScenario implements UIScenario {
 | `-PldTestWindow=1280x720` | pin the window (default: maximise; 1920x1080 when headless) |
 | `-PldTestGuiScale=3` | run-wide GUI scale (default 2; scenarios can override) |
 | `-PldTestInputMode=REAL` | drive the real OS cursor instead of the logical one (**foreground only**) |
+| `-PldTestLive` | keep one client up and run scenarios when asked, in seconds (see [Iterating](#iterating)) |
 | `-PldTestHeadless` | no visible window; works with no monitor attached (see [Headless runs](#headless-runs)) |
 | `-PldRecord=<selection>` | run `UIRecording`s instead of tests and encode their takes to video (see [Recording video](#recording-video)) |
 
@@ -447,11 +448,117 @@ and says which, with ffmpeg's exit code and where its log is; the video up to th
 ### Iterating
 
 A cold run spends most of its wall clock on Gradle, mod loading and world creation — none of which
-changes between attempts. While working on a scenario:
+changes between attempts. A **live client** stays up, takes over what you changed and runs what you ask for:
 
 ```
-gradlew runClient -PldTest=my_scenario -PldTestKeepOpen
-# then, in the running game, as many times as you like:
+gradlew runClient -PldTestLive -PldTestHeadless            # once, in the background
+PORT=$(cat build/ldlib2-live/port)                         # there as soon as it takes requests
+
+gradlew classes                                            # after a change to code or resources
+curl -sN localhost:$PORT/run -d scenarios=my_scenario
+```
+```
+{"job":4,"state":"accepted","request":"run"}
+{"job":4,"state":"reloaded","classes":["my.mod.Furnace"],"resources":[],"packs":false,"millis":271}
+{"job":4,"state":"running","scenario":"my_scenario"}
+{"job":4,"state":"passed","seconds":4.8,"scenarios":"1/1","checks":"13/13","report":".../jobs/4/report.json"}
+```
+
+The answer is one JSON object per line, as things happen; the last line is the outcome. Without
+`-PldTestHeadless` the window is visible and stays in the background, like that of any other run.
+
+| Request | |
+|---|---|
+| `POST /run` | `scenarios=<selection>` as in `-PldTest`, or `recordings=<selection>` as in `-PldRecord`; `exclude=` |
+| `POST /shots` | screenshots of the world from several cameras at several moments, see below |
+| `POST /screenshot` | the frame on screen now; `name=` |
+| `POST /reload` | takes over changes without running anything; `all=true` reloads every resource whether it changed or not |
+| `POST /quit` | ends the client |
+| `GET /` | what it is doing, what it can take over, and whether it still renders frames |
+| `GET /jobs/<id>` | the answer to an earlier request again |
+
+Parameters go in the URL or the body, as a form or as JSON. Requests are carried out one after the other;
+`wait=false` answers right after `accepted`.
+
+| Last `state` | |
+|---|---|
+| `passed` / `failed` | the scenarios ran. `failed` lists `failures`, and `captures` has the screenshots |
+| `restart_needed` | **nothing ran**, because of a change only a restart takes over; `reasons` says which and why |
+| `done` | for requests that run no scenario |
+| `error` | the request could not be carried out, see `error` |
+
+If the connection ends without one of these, the client is gone. A client that hangs answers `failed` with status
+`HUNG` when the watchdog (`-PldTestWatchdogSec`, 90 by default) ends it.
+
+**Every run starts clean**: no screen open, the options of a fresh run, no input held, and a new world. With
+`world=keep` it reuses the loaded world, which saves a few seconds and leaves in it what the last run did.
+
+**Before every run the client takes over what is different on disk**, or refuses to run. The classes and resources
+of every mod that runs from folders are compared by content; mods in jars are not looked at.
+
+- *Classes* are redefined with what the game's class loader makes of the new file, mixins included. On a JetBrains
+  Runtime that covers new methods and fields; any other JVM only takes over changed code inside methods. `GET /`
+  says which it is (`takesOver`).
+- *New scenarios and recordings* are registered, and new classes load when they are used.
+- *Resources* are reloaded with the resource packs. A change under `data/` also gets the run a new world.
+- *A restart is needed* for a changed static initializer (static fields keep their values), a mixin, a class in a new
+  package, a new class that is registered by annotation, changed `@SubscribeEvent` methods, a file under `META-INF`,
+  and on an ordinary JVM any new or removed method or field.
+
+`force=true` goes ahead anyway with what can be taken over. The answer then lists the rest under `stale`, and so does
+every later one until the client restarts or the change is put back.
+
+A build while a run is going on is not taken over until the next one. The answer then has `changedDuringRun` with the
+classes and files that changed: a class loads when it is first used, so the result may be of old and new code mixed. Run
+it again.
+
+What the client cannot see is state that was made from the old code: a map filled while the game started, an object
+that exists already, a lambda registered as a listener. If a result makes no sense, restart before you doubt the code.
+
+**Caches of your own** that do not follow a resource reload get an event, on the game bus and the render thread, after
+classes were redefined and before the packs are reloaded:
+
+```java
+@SubscribeEvent
+public static void onLiveReload(LiveReloadEvent event) {
+    MyShaders.dropAll();
+    event.changedResources().stream().filter(path -> path.startsWith("assets/mymod/shaders/")).forEach(event::handle);
+}
+```
+
+`handle` says that the listener has taken care of a file. If every changed file is taken care of, the packs are not
+reloaded, which is a matter of milliseconds instead of five seconds or so.
+
+#### Shots
+
+`/shots` runs commands in an empty world and takes a screenshot from each camera at each moment:
+
+```
+curl -sN localhost:$PORT/shots -d '{
+  "commands": ["summon minecraft:lightning_bolt 8 -60 8"],
+  "at": [0, 100, 250],
+  "player": [8, -60, 0],
+  "cameras": [
+    {"name": "front", "from": [8, -57, 16], "to": [8, -58, 8]},
+    {"name": "top",   "from": [8, -45, 8.1], "to": [8, -60, 8], "fov": 50}
+  ]}'
+```
+
+`at` is milliseconds of game time after the commands. Time is held in between, so all cameras see the same instant,
+and whatever the client animates without random numbers looks the same every time. The commands are run by the player
+with all permissions, client commands too, and one that fails fails the request with what it said. `player` matters
+because only the chunks around the player are loaded; a flat test world has its surface at y = -60. A camera takes
+`yaw` and `pitch` instead of `to`. Without `cameras` the shots show what the player sees. Blocks a command places
+arrive with the next server tick, so not yet at 0.
+
+A scenario does the same with `holdTime()`, `stepTime(ms)`, `resumeTime()`, `camera(...)`, `cameraBetween(from, to)`
+and `cameraBack()`.
+
+#### By hand
+
+In a client kept open with `-PldTestKeepOpen`, or a visible live one:
+
+```
 /ldlib2_autotest run my_scenario
 /ldlib2_autotest list
 ```
@@ -474,7 +581,9 @@ s.step("anything on the client thread", ctx -> { ... })   // TestContext
 **Open UI** — `openScreenTest` `openScreen` `openModularUI` `useBlock` `awaitScreen`
 `awaitModularUI` `awaitElement` `closeScreen`
 
-**Player** — `turnTo` `turnBy` `lookAt`
+**View** — `turnTo` `turnBy` `lookAt` `camera` `cameraBetween` `cameraBack`
+
+**Time** — `holdTime` `stepTime` `resumeTime`
 
 **Input** — `hover` `click` `rightClick` `middleClick` `shiftClick` `doubleClick` `clickAt` `scroll`
 `drag` `dragTo` `focus` `blur` `key` `keyDown` `keyUp` `type` `typeInto`
@@ -770,6 +879,7 @@ Adopting it downstream mirrors the solo harness: write `MPScenario`s in `src/mai
 | `...uitest.target` | selector validation, stable element paths, text extraction |
 | `...uitest.capture` | framebuffer readback and cropping |
 | `...uitest.record` | video takes: the stepped clock, GPU YUV conversion, ffmpeg encoding |
+| `...uitest.live` | the live client: HTTP requests, class and resource reloading, `LiveReloadEvent` |
 | `...uitest.report` | report model and writer |
 | `com.lowdragmc.lowdraglib2.gui.ui.utils` | the seams a run installs itself into: `KeyState`, `CursorState`, `RawInputGate` |
 | `com.lowdragmc.lowdraglib2.test.uitest` | LDLib2's own scenarios and recordings (dev only) |

@@ -129,7 +129,7 @@ public final class VideoClock {
     }
 
     static void beginStepping(int framesPerSecond) {
-        if (stepping) throw new IllegalStateException("a take is already stepping the clock");
+        if (stepping) throw new IllegalStateException("something is stepping the clock already");
         if (!installed) {
             var previous = Util.timeSource;
             gameOffset = previous.getAsLong() - System.nanoTime();

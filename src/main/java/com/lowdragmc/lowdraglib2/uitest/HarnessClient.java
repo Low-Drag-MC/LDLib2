@@ -27,7 +27,7 @@ public final class HarnessClient {
     }
 
     private static boolean isLaunchedByHarness() {
-        return isSet(RunConfig.PROP_RUN) || isSet(RunConfig.PROP_RECORDINGS)
+        return isSet(RunConfig.PROP_RUN) || isSet(RunConfig.PROP_RECORDINGS) || isSet(RunConfig.PROP_LIVE)
                 || isSet(MPRunConfig.PROP_ROLE) && isSet(MPRunConfig.PROP_HUB);
     }
 
