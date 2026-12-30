@@ -2390,25 +2390,27 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
         // reattachment instead).
         var copyData = copyElements(elementsToCopy, provider);
 
-        // Variables inside the subgraph that mirror each crossing wire
+        // Variables inside the subgraph that mirror the crossing wires: one for all wires that carry the same
+        // value, named after the port inside
+        record Crossed(PortModel from, TypeHandle type) {}
         var crossingVars = new HashMap<CrossingWire, VariableDeclarationModel>();
-        int inCounter = 0, outCounter = 0;
+        var mirrored = new HashMap<Crossed, VariableDeclarationModel>();
+        var names = new HashSet<String>();
         for (var c : crossing) {
-            ModifierFlags mod;
-            String varName;
-            TypeHandle type = c.fromSelected
-                    ? c.wire.getFromPort().getDataTypeHandle()
-                    : c.wire.getToPort().getDataTypeHandle();
-            if (c.fromSelected) {
-                mod = ModifierFlags.WRITE;
-                varName = "out" + (++outCounter);
-            } else {
-                mod = ModifierFlags.READ;
-                varName = "in" + (++inCounter);
+            var inside = c.fromSelected ? c.wire.getFromPort() : c.wire.getToPort();
+            var key = new Crossed(c.wire.getFromPort(), inside.getDataTypeHandle());
+            var vdm = mirrored.get(key);
+            if (vdm == null) {
+                var title = inside.getTitle().getString();
+                var stem = title.isBlank() ? c.fromSelected ? "out" : "in" : title;
+                var varName = stem;
+                for (int i = 2; !names.add(varName); i++) varName = stem + " " + i;
+                vdm = sub.createGraphVariableDeclaration(key.type, varName, c.fromSelected ? ModifierFlags.WRITE : ModifierFlags.READ,
+                        VariableScope.LOCAL, null, Integer.MAX_VALUE, null, null, null);
+                if (vdm == null) continue;
+                mirrored.put(key, vdm);
             }
-            var vdm = sub.createGraphVariableDeclaration(type, varName, mod,
-                    VariableScope.LOCAL, null, Integer.MAX_VALUE, null, null, null);
-            if (vdm != null) crossingVars.put(c, vdm);
+            crossingVars.put(c, vdm);
         }
 
         // Paste copy into subgraph; offset positions so the cluster sits around (0,0) inside
@@ -2416,9 +2418,10 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
         var oldToNew = pasted.oldToNewNodeMap();
 
         // Wire each variable's VariableNodeModel to its pasted internal port
+        var written = new HashSet<VariableDeclarationModel>();
         for (var c : crossing) {
             var vdm = crossingVars.get(c);
-            if (vdm == null) continue;
+            if (vdm == null || c.fromSelected && !written.add(vdm)) continue;
             var internalOldNode = c.fromSelected
                     ? c.wire.getFromPort().getNodeModel()
                     : c.wire.getToPort().getNodeModel();
