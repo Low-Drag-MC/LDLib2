@@ -228,4 +228,22 @@ public abstract class InputDriver {
         double physicalY = guiY * window.getScreenHeight() / (double) Math.max(1, window.getGuiScaledHeight());
         GLFW.glfwSetCursorPos(window.getWindow(), physicalX, physicalY);
     }
+
+    /**
+     * Turns the player's view at once, the way moving the mouse does: the view jumps with this frame instead of
+     * being interpolated over the tick. To turn smoothly, call it every frame with a small angle, or use
+     * {@code ScenarioBuilder#turnTo}. Setting {@code yRot} from a tick handler instead moves the view 20 times
+     * a second, which shows as stutter in a 60 fps video.
+     *
+     * @param yawDegrees   to the right
+     * @param pitchDegrees down; the view stops at straight up and down
+     */
+    public void turnPlayer(double yawDegrees, double pitchDegrees) {
+        var player = Minecraft.getInstance().player;
+        if (player == null) throw new IllegalStateException("there is no player to turn");
+        player.turn(yawDegrees / DEGREES_PER_TURN, pitchDegrees / DEGREES_PER_TURN);
+    }
+
+    /** What {@code Entity#turn} scales its arguments by. */
+    private static final double DEGREES_PER_TURN = 0.15;
 }

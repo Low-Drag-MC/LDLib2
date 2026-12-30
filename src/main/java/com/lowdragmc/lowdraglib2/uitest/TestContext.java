@@ -6,7 +6,6 @@ import com.lowdragmc.lowdraglib2.gui.ui.window.ModularUIWindow;
 import com.lowdragmc.lowdraglib2.uitest.input.InputDriver;
 import com.lowdragmc.lowdraglib2.uitest.input.WindowInput;
 import com.lowdragmc.lowdraglib2.uitest.report.RunReport;
-import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -350,9 +349,9 @@ public final class TestContext {
         return run.attempt();
     }
 
-    /** Milliseconds since this step's first attempt. */
+    /** Milliseconds of game time since this step's first attempt. */
     public long elapsedMs() {
-        return run.waitedNanos(Util.getNanos()) / 1_000_000L;
+        return run.waitedNanos() / 1_000_000L;
     }
 
     // endregion

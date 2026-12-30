@@ -3,6 +3,7 @@ package com.lowdragmc.lowdraglib2.core.mixins.ui;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.CursorState;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.RawInputGate;
+import com.lowdragmc.lowdraglib2.uitest.HarnessClient;
 import net.minecraft.client.MouseHandler;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -41,7 +42,8 @@ public class MouseHandlerMixin {
     }
 
     /**
-     * A synthetic pointer and a captured physical one are mutually exclusive by definition.
+     * A synthetic pointer and a captured physical one are mutually exclusive by definition, and a client
+     * the harness launched leaves the mouse alone outside a scenario too.
      *
      * <p>{@code Minecraft#setScreen(null)} calls this, and an automated run closes the screen between
      * every scenario, so without this it hides and captures the pointer of whoever is using the
@@ -51,7 +53,7 @@ public class MouseHandlerMixin {
      */
     @Inject(method = "grabMouse()V", at = @At("HEAD"), cancellable = true)
     private void ldlib2$doNotGrabMouse(CallbackInfo ci) {
-        if (CursorState.getSource() != null) {
+        if (!HarnessClient.mayTakeMouse()) {
             ci.cancel();
         }
     }

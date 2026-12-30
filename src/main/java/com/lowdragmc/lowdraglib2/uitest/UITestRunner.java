@@ -13,11 +13,11 @@ import com.lowdragmc.lowdraglib2.uitest.record.Pacing;
 import com.lowdragmc.lowdraglib2.uitest.record.RecordSettings;
 import com.lowdragmc.lowdraglib2.uitest.record.Take;
 import com.lowdragmc.lowdraglib2.uitest.record.TakeOptions;
+import com.lowdragmc.lowdraglib2.uitest.record.VideoClock;
 import com.lowdragmc.lowdraglib2.uitest.report.ReportWriter;
 import com.lowdragmc.lowdraglib2.uitest.report.RunReport;
 import com.lowdragmc.lowdraglib2.uitest.target.ElementPath;
 import com.mojang.blaze3d.platform.NativeImage;
-import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
 import net.minecraft.client.gui.screens.ConnectScreen;
@@ -284,7 +284,7 @@ public final class UITestRunner {
             return;
         }
 
-        if (Util.getNanos() < settleUntilNanos) return;
+        if (VideoClock.videoNanos() < settleUntilNanos) return;
 
         switch (phase) {
             case WAIT_GAME_READY -> {
@@ -515,7 +515,6 @@ public final class UITestRunner {
         }
 
         long now = System.nanoTime();
-        long clockNow = Util.getNanos();
         // a recording can run slower than real time, and its budget is wall-clock time
         long budgetMs = run.options.scenarioTimeoutMs() * (config.recordings() ? 4 : 1);
         if (run.elapsedNanos(now) > budgetMs * 1_000_000L && !run.isInTeardown()) {
@@ -545,7 +544,7 @@ public final class UITestRunner {
             stepStartedNanos = now;
             if (take != null) take.step(step.name);
         }
-        run.startAttempt(step, clockNow);
+        run.startAttempt(step);
         ctx.bindStep(currentStepReport);
 
         inStep = true;
@@ -563,9 +562,10 @@ public final class UITestRunner {
         takeFailure = null;
 
         if (failure == null && run.repeatRequested) {
-            if (run.waitedNanos(clockNow) > run.effectiveTimeoutMs(step) * 1_000_000L) {
+            if (run.isOverdue(step)) {
                 failure = new IllegalStateException("timed out after " + run.effectiveTimeoutMs(step)
-                        + " ms waiting for: " + run.waitingFor);
+                        + " ms waiting for: " + run.waitingFor
+                        + (VideoClock.gameSpeed() == 0 && !step.videoTime ? " (the take has the game frozen, gameSpeed(0))" : ""));
                 currentStepReport.waitingFor = run.waitingFor;
             } else {
                 // Same step again next frame. No settle: a wait should poll as fast as frames allow.
@@ -798,9 +798,7 @@ public final class UITestRunner {
         closingTake = null;
         ctx.log("take '" + takeName + "': " + closing.summary());
         LDLib2.LOGGER.info("[uitest] take '{}': {}", takeName, closing.summary());
-        if (closing.exitCode() != 0) {
-            throw new IllegalStateException("ffmpeg exited with " + closing.exitCode() + ", see " + closing.log());
-        }
+        if (closing.failure() != null) throw new UncheckedIOException(closing.failure());
         if (closing.posterMissing()) {
             ctx.log("take '" + takeName + "' wrote no poster: its time is past the end of the video");
         }
@@ -835,7 +833,7 @@ public final class UITestRunner {
             take = null;
             takeFailure = t;
             restoreCursorOverlay();
-            // keep what was recorded playable: drain and close normally, unless the encoder is what failed
+            // keep what was recorded playable: close normally whatever failed, and only then give up on it
             try {
                 recording.finish();
                 closingTake = recording;
@@ -854,7 +852,7 @@ public final class UITestRunner {
         restoreCursorOverlay();
         try {
             open.finish();
-            long deadline = System.nanoTime() + 10_000_000_000L;
+            long deadline = System.nanoTime() + 30_000_000_000L;
             while (!open.isDone() && System.nanoTime() < deadline) {
                 Thread.sleep(20);
             }
@@ -1016,7 +1014,7 @@ public final class UITestRunner {
     }
 
     private void settle(long millis) {
-        settleUntilNanos = Util.getNanos() + Math.max(0, millis) * 1_000_000L;
+        settleUntilNanos = VideoClock.videoNanos() + Math.max(0, millis) * 1_000_000L;
     }
 
     private static long elapsedMsSince(long startNanos) {
@@ -1033,15 +1031,8 @@ public final class UITestRunner {
         var window = minecraft.getWindow();
         var mayTakeFocus = mayTakeFocus();
         if (config.headless()) {
-            // Hide rather than move off-screen: an off-screen window still belongs to a desktop that
-            // may not exist here. The frame is unaffected either way - the game renders into the main
-            // render target and FrameCapture downloads that texture, never the swap chain - so the
-            // only thing lost is the ability of a human to watch, which is the point.
-            //
-            // It has to be hidden after creation, not with a GLFW_VISIBLE hint: the handle comes from
-            // FML's early loading window via ImmediateWindowHandler#setupMinecraftWindow, so
-            // Minecraft never passes hints of ours to glfwCreateWindow.
-            GLFW.glfwHideWindow(window.getWindow());
+            // Hidden since it was created, see BackgroundWindow. The frame is unaffected: the game renders
+            // into the main render target and FrameCapture downloads that texture, never the swap chain.
             GLFW.glfwSetWindowSize(window.getWindow(), config.windowWidth(), config.windowHeight());
         } else if (!config.maximizeWindow()) {
             GLFW.glfwSetWindowSize(window.getWindow(), config.windowWidth(), config.windowHeight());

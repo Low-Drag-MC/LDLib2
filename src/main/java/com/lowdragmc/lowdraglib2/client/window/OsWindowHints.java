@@ -1,5 +1,6 @@
 package com.lowdragmc.lowdraglib2.client.window;
 
+import com.lowdragmc.lowdraglib2.uitest.HarnessClient;
 import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
@@ -23,8 +24,13 @@ public final class OsWindowHints {
     private OsWindowHints() {
     }
 
+    /** Whether a window may take the operating system's focus right now, by being shown or by asking for it. */
+    static boolean mayTakeFocus() {
+        return focusOnShow && HarnessClient.mayTakeFocus();
+    }
+
     /**
-     * Whether a child window takes the operating system's focus when it is shown.
+     * Whether a child window takes the operating system's focus when it is shown or asked to.
      *
      * <p>Turned off for the duration of an automated run: a scenario can tear a view out into a real
      * window halfway through, and with focus-on-show that window takes the keyboard away from
@@ -75,7 +81,7 @@ public final class OsWindowHints {
     public static void applyChildWindowHints(boolean decorated) {
         applyGameContextHints();
         GLFW.glfwWindowHint(GLFW.GLFW_VISIBLE, GLFW.GLFW_FALSE);
-        GLFW.glfwWindowHint(GLFW.GLFW_FOCUS_ON_SHOW, focusOnShow ? GLFW.GLFW_TRUE : GLFW.GLFW_FALSE);
+        GLFW.glfwWindowHint(GLFW.GLFW_FOCUS_ON_SHOW, mayTakeFocus() ? GLFW.GLFW_TRUE : GLFW.GLFW_FALSE);
         GLFW.glfwWindowHint(GLFW.GLFW_DECORATED, decorated ? GLFW.GLFW_TRUE : GLFW.GLFW_FALSE);
         GLFW.glfwWindowHint(GLFW.GLFW_RESIZABLE, GLFW.GLFW_TRUE);
     }

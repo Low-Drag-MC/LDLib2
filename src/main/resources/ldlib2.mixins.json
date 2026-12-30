@@ -50,7 +50,10 @@
     "ui.render.RenderTypeMixin",
     "ui.render.ShaderInstanceRenderMixin",
     "ui.render.TextureManagerMixin",
-    "ui.render.VertexBufferMixin"
+    "ui.render.VertexBufferMixin",
+    "uitest.DeltaTrackerTimerMixin",
+    "uitest.InputConstantsMixin",
+    "uitest.WindowMixin"
   ],
   "mixins": [
     "BlockEntityMixin",

@@ -1,6 +1,7 @@
 package com.lowdragmc.lowdraglib2.client.window;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
+import com.lowdragmc.lowdraglib2.uitest.HarnessClient;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -277,8 +278,9 @@ public final class OsWindow {
         GLFW.glfwSetWindowSize(handle, Math.max(1, width), Math.max(1, height));
     }
 
+    /** Shows the window. In a headless test run it stays hidden, and is drawn all the same. */
     public void show() {
-        if (destroyed) return;
+        if (destroyed || HarnessClient.isHidden()) return;
         GLFW.glfwShowWindow(handle);
     }
 
@@ -287,8 +289,9 @@ public final class OsWindow {
         GLFW.glfwHideWindow(handle);
     }
 
+    /** Brings the window to the front and gives it the keyboard; does nothing during a test run. */
     public void focus() {
-        if (destroyed) return;
+        if (destroyed || !OsWindowHints.mayTakeFocus()) return;
         GLFW.glfwFocusWindow(handle);
     }
 
