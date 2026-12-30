@@ -16,85 +16,39 @@
 def ldTestOutDir = layout.buildDirectory.dir('ldlib2-uitest').get().asFile.absolutePath
 // Recordings get a directory of their own: a test run wipes ldlib2-uitest, and must not take videos with it.
 def ldRecordOutDir = layout.buildDirectory.dir('ldlib2-recordings').get().asFile.absolutePath
+def ldLiveOutDir = layout.buildDirectory.dir('ldlib2-live').get().asFile.absolutePath
+
+// FML's early loading window has to be off in a client the harness launches. It is shown and takes the keyboard
+// focus before any mod exists, so nothing in LDLib2 could stop it, and where there is no monitor it kills the
+// client behind a dialog nobody is there to dismiss. LDLib2 then opens the game window itself, in the background
+// (BackgroundWindow), and asks for the newest OpenGL just as FML does, so a client gets the GL context of a real one.
+//
+// It is a setting in the run directory's config/fml.toml, which NeoForge reads from nowhere else, so it is turned
+// off right before a run task starts and back on when it ends. -PldTestInputMode=REAL wants the focus and keeps
+// the window; -PldTestEarlyWindow=true keeps it for any run.
+def ldEarlyWindow = project.hasProperty('ldTestEarlyWindow')
+        ? Boolean.parseBoolean(project.property('ldTestEarlyWindow').toString().trim())
+        : 'REAL'.equalsIgnoreCase(project.findProperty('ldTestInputMode')?.toString())
+// The first two are asked for on the command line, the other two by what this build is launched for: a shard of
+// runParTest and a client of runMpTest are builds of their own.
+def ldHarnessRun = { String taskName ->
+    taskName == 'runClient' && ['ldTest', 'ldRecord', 'ldTestLive'].any { project.hasProperty(it) } ||
+            taskName.startsWith('runUiTestShard') ||
+            taskName.startsWith('runMpClient') && project.hasProperty('ldMpHub')
+}
+
+// NeoGradle derives a run's task name from the run's name, which is all a task hook has to go on, so this map is
+// how a task finds its own working directory.
+def ldRunDirs = [:]
+runs.configureEach { run -> ldRunDirs['run' + run.name.capitalize()] = run.workingDirectory }
+
+// The fml.toml files this build actually turned the early window off in, so that only those are put back.
+def ldEarlyWindowOff = [] as Set
 
 // -PldTestHeadless: run without a visible window, on a machine that need not have a monitor at all.
-// For a display-less build box, a locked console, or a run triggered over SSH.
 //
-// Applied to every run rather than just the client's: headless is a property of the machine, so a
-// box that cannot show one window cannot show a shard's or a multi-process client's either. The
-// property is inert in a run that has no UI test runner in it.
-//
-// Keyed by task name because that is all the hook below has to go on; NeoGradle derives a run's task
-// name from the run's name, so this map is how a task finds its own working directory.
-def ldHeadlessRunDirs = [:]
-
-// The fml.toml files this build actually turned the early window off in, so the restore below puts
-// back only what it took away. A developer who disabled the early window for their own reasons keeps
-// it disabled.
-def ldHeadlessFlipped = [] as Set
-
-// ⚠️ Whether this machine can put a window on a screen at all — which decides whether the FML early
-// window may stay on, and that decides WHICH GL CONTEXT the test client gets.
-//
-// FML's early window is what negotiates the context: it asks for 4.6 and falls back
-// ("Trying GL version 4.6 / Requested GL version 4.6 got version 4.6"), and Minecraft then adopts
-// that window and its context. Turn it off and Minecraft creates its own with its own hints — 3.2
-// core — so LWJGL loads no GL 3.3 entry points at all. A library that uses instanced rendering then
-// calls a null function pointer and LWJGL asks the JVM to abort: no exception, no crash report, the
-// process simply disappears. That is what took every multi-process client down, and it made the test
-// clients disagree with the game a player actually runs, which is the worse half of the bug.
-//
-// So the early window is only turned off where it genuinely cannot work: FML calls
-// glfwGetPrimaryMonitor and treats NULL as fatal, behind a modal dialog nobody is there to dismiss,
-// so the run hangs rather than fails.
-//
-// ⚠️ There are TWO overrides, and each exists for a reason the other cannot serve.
-//
-// The environment variable is for a HUMAN at a shell: the parallel and multi-process harnesses launch
-// their clients from child Gradle builds, which inherit this build's environment and none of its
-// properties, so a property typed on the outer command line would be obeyed by the build that prints
-// the message and ignored by the one that actually starts the client. The detection below propagates
-// for the same reason — a child sees the same SSH_* variables and the same graphics environment.
-//
-//     LDLIB2_TEST_EARLY_WINDOW=false ./gradlew runParTest ...
-//
-// The project property is for an ORCHESTRATOR spawning a child build directly, which is the only
-// caller that can put it on the child's own command line. ⚠️ It must not use the environment for
-// this: a Gradle client whose environment differs from the running daemon's makes Gradle stop that
-// daemon, and the orchestrator is running inside it — the parent build dies with "Gradle build
-// daemon disappeared unexpectedly" the instant the child is spawned. That is measured, not feared.
-//
-// ⚠️⚠️ And the machine's own answer, from last time: AWT is wrong exactly where it matters — on a
-// disconnected remote desktop it reports one screen while GLFW finds no monitor at all, and FML then
-// dies before a line of test code runs. Only GLFW knows, and the first thing it does with the answer
-// is abort the process, so the parallel orchestrator writes `build/ldlib2-uitest-no-monitor` when it
-// sees that death and this leaves the early window off from then on. One failed run per machine,
-// once — retrying the shard from inside the running build is not an option, because spawning a
-// second Gradle build kills the parent daemon (see ParallelTestOrchestrator.rememberIfNoMonitor).
-// Delete the file when a display comes back; `clean` deletes it too.
-def ldHasDisplay = {
-    if (project.hasProperty('ldTestEarlyWindow')) {
-        return Boolean.parseBoolean(project.property('ldTestEarlyWindow').toString().trim())
-    }
-    def forced = System.getenv('LDLIB2_TEST_EARLY_WINDOW')
-    if (forced != null && !forced.isBlank()) {
-        return Boolean.parseBoolean(forced.trim())
-    }
-    if (new File(project.layout.buildDirectory.get().asFile, 'ldlib2-uitest-no-monitor').isFile()) {
-        return false
-    }
-    // A session over SSH has no desktop to draw on even though the machine has a monitor attached.
-    if (System.getenv('SSH_CLIENT') || System.getenv('SSH_CONNECTION') || System.getenv('SSH_TTY')) {
-        return false
-    }
-    try {
-        return !java.awt.GraphicsEnvironment.isHeadless() &&
-                java.awt.GraphicsEnvironment.localGraphicsEnvironment.screenDevices.length > 0
-    } catch (Throwable ignored) {
-        return false   // no graphics environment to ask is an answer
-    }
-}()
-
+// Applied to every run rather than just the client's: a shard's or a multi-process client's build sees the same
+// property. It is inert in a run that has no UI test runner in it.
 if (project.hasProperty('ldTestHeadless')) {
     // Rejected here rather than in RunConfig so it costs nothing: the runner only reads its config
     // from a frame hook, so the same guard down there turns a typo into a crash report several
@@ -104,20 +58,11 @@ if (project.hasProperty('ldTestHeadless')) {
         throw new GradleException("-PldTestInputMode=REAL cannot be combined with -PldTestHeadless: " +
                 "real input drives the OS cursor and needs the window focused.")
     }
-    logger.lifecycle(ldHasDisplay
-            ? "LDLib2 UI test: headless, and this machine has a display — FML's early window stays on, "
-                    + "so the client gets the same GL context a player's does."
-            : "LDLib2 UI test: headless with no display — disabling FML's early window. ⚠️ The client "
-                    + "then runs on Minecraft's own GL 3.2 core context, where GL 3.3 entry points "
-                    + "(instanced rendering) are absent.")
-    runs.configureEach { run ->
-        run.systemProperty 'ldlib2.uitest.headless', 'true'
-        ldHeadlessRunDirs['run' + run.name.capitalize()] = run.workingDirectory
-    }
+    runs.configureEach { run -> run.systemProperty 'ldlib2.uitest.headless', 'true' }
 }
 
-if (project.hasProperty('ldTest') && project.hasProperty('ldRecord')) {
-    throw new GradleException("-PldTest runs tests and -PldRecord makes recordings; pass one or the other.")
+if (['ldTest', 'ldRecord', 'ldTestLive'].count { project.hasProperty(it) } > 1) {
+    throw new GradleException("-PldTest runs tests, -PldRecord makes recordings and -PldTestLive waits to be told; pass one of them.")
 }
 
 // Settings shared by test runs and recording runs. System properties rather than program arguments:
@@ -165,6 +110,41 @@ if (project.hasProperty('ldRecord')) {
         run.systemProperty 'ldlib2.uitest.recordings', selection.isEmpty() ? 'all' : selection
         run.systemProperty 'ldlib2.uitest.exclude', project.findProperty('ldTestExclude') ?: ''
         ldConfigureHarnessRun(run, ldRecordOutDir)
+    }
+}
+
+// -PldTestLive[=<port>]: a client that stays up and runs scenarios when asked over HTTP, after taking over changed
+// classes and resources. It writes the port it listens on, any free one by default, to build/ldlib2-live/port.
+if (project.hasProperty('ldTestLive')) {
+    runs.matching { it.name == 'client' }.configureEach { run ->
+        run.systemProperty 'ldlib2.uitest.live', project.property('ldTestLive').toString().trim() ?: '0'
+        ldConfigureHarnessRun(run, ldLiveOutDir)
+        // The client redefines its own classes, for which it loads an agent into itself. A JetBrains Runtime also takes
+        // over new methods and fields when told to; other JVMs do not know that option and ignore it.
+        run.jvmArguments.addAll '-Djdk.attach.allowAttachSelf=true', '-XX:+EnableDynamicAgentLoading',
+                '-XX:+IgnoreUnrecognizedVMOptions', '-XX:+AllowEnhancedClassRedefinition'
+    }
+}
+
+// Clears what the last live client left. Not while one is running: its caller would lose the port, and it its files.
+tasks.register('ldlib2CleanLive') {
+    onlyIf { project.hasProperty('ldTestLive') }
+    doLast {
+        def portFile = new File(ldLiveOutDir, 'port')
+        if (portFile.exists()) {
+            def answers = false
+            try {
+                new Socket(InetAddress.loopbackAddress, portFile.text.trim() as int).close()
+                answers = true
+            } catch (IOException | NumberFormatException ignored) {
+                // a client that was killed leaves its port behind
+            }
+            if (answers) {
+                throw new GradleException("A live client of this project is running already, on http://localhost:${portFile.text.trim()}.\n" +
+                        "Use that one, or end it with: curl -d '' http://localhost:${portFile.text.trim()}/quit")
+            }
+        }
+        new File(ldLiveOutDir).deleteDir()
     }
 }
 
@@ -275,54 +255,37 @@ tasks.configureEach { task ->
         task.finalizedBy 'verifyUiRecording'
         task.dependsOn 'ldlib2CleanRecordingReport'
     }
-    // FML's early loading window calls glfwGetPrimaryMonitor and treats NULL as fatal, so on a
-    // machine with no monitor it dies long before Minecraft is reached - and it dies behind a modal
-    // dialog nobody is there to dismiss, so the run hangs rather than fails. Minecraft's own Window
-    // handles a null monitor, so skipping the early window is all that is needed.
-    //
-    // A config file rather than a system property because NeoForge moved this setting into FMLConfig,
-    // which has no property override. That file is shared with ordinary interactive runs, which is
-    // why ldlib2RestoreEarlyWindow puts it back: leaving it off would silently cost every later
-    // `runClient` its loading window, and the setting also gates the GL features FML sets up.
-    if (project.hasProperty('ldTestHeadless') && !ldHasDisplay && task.name.startsWith('run')) {
+    if (task.name == 'runClient' && project.hasProperty('ldTestLive')) {
+        task.dependsOn 'ldlib2CleanLive'
+    }
+    if (!ldEarlyWindow && ldHarnessRun(task.name)) {
         task.finalizedBy 'ldlib2RestoreEarlyWindow'
         task.doFirst {
-            def workingDir = ldHeadlessRunDirs[task.name]
+            def workingDir = ldRunDirs[task.name]
             if (workingDir == null) return
             def dir = workingDir instanceof File ? workingDir : workingDir.get().asFile
             def toml = new File(dir, 'config/fml.toml')
             if (!toml.exists()) {
-                // A fresh run directory: FML writes this file during startup, so there is nothing to
-                // patch yet and the default (true) would take the client down. Seed just this one
-                // key - FML fills in every other default around it and leaves ours alone.
+                // A fresh run directory: FML has not written the file yet. Seed this one key; it fills in the
+                // others around it.
                 toml.parentFile.mkdirs()
                 toml.text = "earlyWindowControl = false\n"
-                ldHeadlessFlipped << toml
-                logger.lifecycle("LDLib2 UI test: seeded ${toml} with earlyWindowControl = false")
+                ldEarlyWindowOff << toml
             } else if (toml.text.contains('earlyWindowControl = true')) {
                 toml.text = toml.text.replace('earlyWindowControl = true', 'earlyWindowControl = false')
-                ldHeadlessFlipped << toml
-                logger.lifecycle("LDLib2 UI test: disabled the FML early window in ${toml}")
+                ldEarlyWindowOff << toml
             }
         }
     }
 }
 
-// Undoes the doFirst above, so -PldTestHeadless leaves nothing behind for the next interactive run.
-//
-// A finalizer rather than a doLast: finalizers run even when the finalized task fails, and a client
-// that crashed is exactly when the setting must still be restored. It cannot cover Gradle itself
-// being killed; the next headless run flips and restores again, so the worst case is one interactive
-// `runClient` without its loading window in between.
-//
-// Only ever reached as a finalizer of a run task, and only when -PldTestHeadless was given - nothing
-// else attaches it, and with no recorded flips it does nothing.
+// A finalizer rather than a doLast: it runs even when the client crashed. It cannot cover Gradle itself being
+// killed; the worst case then is an ordinary `runClient` without its loading window until the next harness run.
 tasks.register('ldlib2RestoreEarlyWindow') {
     doLast {
-        ldHeadlessFlipped.each { toml ->
+        ldEarlyWindowOff.each { toml ->
             if (toml.exists() && toml.text.contains('earlyWindowControl = false')) {
                 toml.text = toml.text.replace('earlyWindowControl = false', 'earlyWindowControl = true')
-                logger.lifecycle("LDLib2 UI test: restored the FML early window in ${toml}")
             }
         }
     }

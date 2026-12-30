@@ -19,8 +19,18 @@ import dev.vfyjxf.taffy.style.AlignContent;
 import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.common.NeoForge;
 
-/** Checks the recorder itself: video time is stepped per frame inside a take, and client and server ticks keep pace with it. */
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Checks the recorder itself: video time is stepped per frame inside a take, client and server ticks keep pace with
+ * it, also in slow motion, and the view turns every frame rather than every tick.
+ */
 @LDLRegisterClient(name = "video_clock", group = "ldlib2", registry = UIRecording.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
 public class VideoClockRecording implements UIRecording {
@@ -28,6 +38,7 @@ public class VideoClockRecording implements UIRecording {
     private static final int TRACK_WIDTH = 320;
     private static final int BOX = 16;
     private static final long CLIP_MS = 3000;
+    private static final double SLOW = 0.1;
 
     @Override
     public void configure(ScenarioOptions options) {
@@ -59,7 +70,87 @@ public class VideoClockRecording implements UIRecording {
                         .step("mark", VideoClockRecording::mark)
                         .waitMs(CLIP_MS)
                         .step("measure", VideoClockRecording::measure))
-                .closeScreen();
+                .closeScreen()
+                .take("slow", take -> take
+                        .gameSpeed(SLOW)
+                        .step("watch every frame", VideoClockRecording::watch)
+                        .step("mark", VideoClockRecording::mark)
+                        .hold(CLIP_MS)
+                        .step("measure slow motion", VideoClockRecording::measure)
+                        .step("mark the view", ctx -> samples(ctx).clear())
+                        .turnBy(90, 10, 1000)
+                        .step("the view turned with every frame", VideoClockRecording::checkTurn)
+                        .gameSpeed(0, 200)
+                        .step("mark the freeze", ctx -> {
+                            ctx.put("frozenAt", Util.getNanos());
+                            samples(ctx).clear();
+                        })
+                        .hold(500)
+                        .step("the freeze stopped the game", ctx -> {
+                            ctx.check("game time stood still", Util.getNanos() == ctx.<Long>get("frozenAt"));
+                            ctx.check("partial ticks stood still",
+                                    samples(ctx).stream().mapToDouble(Sample::time).distinct().count() == 1);
+                        })
+                        .gameSpeed(1, 200))
+                .teardown("stop watching", ctx -> {
+                    if (ctx.state().get("watcher") instanceof Watcher watcher) NeoForge.EVENT_BUS.unregister(watcher);
+                });
+    }
+
+    /** What one rendered frame showed: the client's time in ticks, and where the player looked. */
+    private record Sample(double time, float yaw) {
+    }
+
+    private static final class Watcher {
+        private final List<Sample> samples = new ArrayList<>();
+
+        @SubscribeEvent
+        public void onFrame(RenderFrameEvent.Pre event) {
+            var player = Minecraft.getInstance().player;
+            if (player == null) return;
+            float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(true);
+            samples.add(new Sample(player.tickCount + partialTick, player.getViewYRot(partialTick)));
+        }
+    }
+
+    private static void watch(TestContext ctx) {
+        var watcher = new Watcher();
+        ctx.put("watcher", watcher);
+        NeoForge.EVENT_BUS.register(watcher);
+    }
+
+    private static List<Sample> samples(TestContext ctx) {
+        return ctx.<Watcher>get("watcher").samples;
+    }
+
+    private static void checkTurn(TestContext ctx) {
+        var samples = samples(ctx);
+        double timeStep = SLOW * 20 / ctx.runner().recordSettings().fps();
+        double unevenest = 0;
+        float largestTurn = 0;
+        int still = 0;
+        int turns = 0;
+        int stillSinceLastTurn = 0;
+        for (int i = 1; i < samples.size(); i++) {
+            unevenest = Math.max(unevenest, Math.abs(samples.get(i).time - samples.get(i - 1).time - timeStep));
+            float turned = Math.abs(samples.get(i).yaw - samples.get(i - 1).yaw);
+            largestTurn = Math.max(largestTurn, turned);
+            // frames before the first turn and after the last one are the steps around it
+            if (turned == 0) {
+                stillSinceLastTurn++;
+            } else {
+                if (turns++ > 0) still += stillSinceLastTurn;
+                stillSinceLastTurn = 0;
+            }
+        }
+        ctx.log("%d frames; time step %.5f ticks, off by at most %.6f; %d turns, the largest %.3f degrees, %d frames without one in between"
+                .formatted(samples.size(), timeStep, unevenest, turns, largestTurn, still));
+        ctx.check("slow motion advances every frame by the same time", unevenest < timeStep * 0.02, timeStep, unevenest);
+        ctx.check("the view turned in every frame of that second", turns >= ctx.runner().recordSettings().fps() - 1 && still == 0,
+                "every frame", turns + " turns, " + still + " frames without");
+        // minimum jerk peaks at 1.875 times the average speed
+        double peak = 90 * 1.875 / ctx.runner().recordSettings().fps();
+        ctx.check("no frame jumps", largestTurn < peak * 1.05, peak, largestTurn);
     }
 
     private static void mark(TestContext ctx) {
@@ -79,8 +170,8 @@ public class VideoClockRecording implements UIRecording {
                 .formatted(seconds, wall, clientTicks, serverTicks));
 
         long frames = VideoClock.frames() - ctx.<Long>get("frames");
-        double expected = frames / (double) ctx.runner().recordSettings().fps();
-        ctx.check("game time advanced exactly one video frame per rendered frame",
+        double expected = frames * VideoClock.gameSpeed() / ctx.runner().recordSettings().fps();
+        ctx.check("game time advanced by one video frame at the game's speed per rendered frame",
                 Math.abs(seconds - expected) < 1e-6, expected, seconds);
         ctx.check("client ticked at 20 per second of game time",
                 Math.abs(clientTicks - seconds * 20) <= 2, Math.round(seconds * 20), clientTicks);

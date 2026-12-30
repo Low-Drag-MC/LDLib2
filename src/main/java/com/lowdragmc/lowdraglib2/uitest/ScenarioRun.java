@@ -1,8 +1,10 @@
 package com.lowdragmc.lowdraglib2.uitest;
 
 import com.lowdragmc.lowdraglib2.uitest.record.Pacing;
+import com.lowdragmc.lowdraglib2.uitest.record.VideoClock;
 import com.lowdragmc.lowdraglib2.uitest.report.RunReport;
 import io.netty.channel.Channel;
+import net.minecraft.Util;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -32,7 +34,8 @@ public final class ScenarioRun {
     private int cursor;
     private Step current;
     private int attempt;
-    private long firstAttemptAtNanos;
+    private long firstAttemptGameNanos;
+    private long firstAttemptVideoNanos;
     private long startedAtNanos;
     private boolean teardownStarted;
 
@@ -107,11 +110,12 @@ public final class ScenarioRun {
         return current;
     }
 
-    public void startAttempt(Step step, long nowNanos) {
+    public void startAttempt(Step step) {
         if (current != step) {
             current = step;
             attempt = 0;
-            firstAttemptAtNanos = nowNanos;
+            firstAttemptGameNanos = Util.getNanos();
+            firstAttemptVideoNanos = VideoClock.videoNanos();
         }
         attempt++;
         repeatRequested = false;
@@ -121,8 +125,17 @@ public final class ScenarioRun {
         return attempt;
     }
 
-    public long waitedNanos(long nowNanos) {
-        return nowNanos - firstAttemptAtNanos;
+    /** Game time since the current step's first attempt. */
+    public long waitedNanos() {
+        return Util.getNanos() - firstAttemptGameNanos;
+    }
+
+    /** Whether the current step has kept asking to run again for longer than it may. */
+    boolean isOverdue(Step step) {
+        // game time stands still while a take has the game frozen, and a wait for it would never give up
+        long waited = step.videoTime || VideoClock.gameSpeed() == 0
+                ? VideoClock.videoNanos() - firstAttemptVideoNanos : waitedNanos();
+        return waited > effectiveTimeoutMs(step) * 1_000_000L;
     }
 
     public long effectiveSettleMs(Step step) {
@@ -133,7 +146,7 @@ public final class ScenarioRun {
     }
 
     public long effectiveTimeoutMs(Step step) {
-        return step.timeoutMs >= 0 ? step.timeoutMs : options.defaultTimeoutMs();
+        return step.timeoutMs >= 0 ? step.timeoutMs : step.expectedMs + options.defaultTimeoutMs();
     }
 
     /** Seeded by the scenario's name, so a scenario recorded twice moves the same way both times. */

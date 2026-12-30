@@ -38,6 +38,11 @@ public final class RunConfig {
     public static final String PROP_RECORDINGS = "ldlib2.uitest.recordings";
     /** Where recordings go, whichever kind of run launched the game; used by in-game {@code record}. */
     public static final String PROP_RECORDINGS_OUT = "ldlib2.uitest.recordingsOut";
+    /**
+     * Keeps the client running to take requests from outside, see
+     * {@link com.lowdragmc.lowdraglib2.uitest.live.LiveSession}. The value is the port to listen on, {@code 0} for any.
+     */
+    public static final String PROP_LIVE = "ldlib2.uitest.live";
     public static final String PROP_RECORD_FPS = "ldlib2.uitest.recordFps";
     public static final String PROP_RECORD_FFMPEG = "ldlib2.uitest.recordFfmpeg";
     public static final String PROP_RECORD_CODEC = "ldlib2.uitest.recordCodec";
@@ -99,11 +104,22 @@ public final class RunConfig {
         }
         if (selection.isEmpty() && recordings.isEmpty()) return null;
         boolean recording = !recordings.isEmpty();
-        if (recording) selection = recordings;
+        return fromLaunch(recording ? recordings : selection, System.getProperty(PROP_EXCLUDE, "").trim(), launchOutDir(),
+                Boolean.getBoolean(PROP_KEEP_OPEN), recording);
+    }
 
+    /** The output directory the client was launched with. */
+    public static Path launchOutDir() {
         var out = System.getProperty(PROP_OUT, "").trim();
-        var outDir = out.isEmpty() ? Path.of("ldlib2-uitest").toAbsolutePath() : Path.of(out).toAbsolutePath();
+        return out.isEmpty() ? Path.of("ldlib2-uitest").toAbsolutePath() : Path.of(out).toAbsolutePath();
+    }
 
+    /** A run asked for while the client is up, with the window, GUI scale and recording settings it was launched with. */
+    public static RunConfig live(String selection, String exclusion, boolean recordings, Path outDir) {
+        return fromLaunch(selection, exclusion, outDir, true, recordings);
+    }
+
+    private static RunConfig fromLaunch(String selection, String exclusion, Path outDir, boolean keepOpen, boolean recording) {
         // Maximised by default: a default-sized window makes a multi-pane UI unreadable in the
         // screenshots, which are the main thing a run produces. An explicit WxH pins the size
         // instead, which is what you want once captures are being compared between machines.
@@ -168,7 +184,7 @@ public final class RunConfig {
 
         return new RunConfig(
                 selection,
-                System.getProperty(PROP_EXCLUDE, "").trim(),
+                exclusion,
                 outDir,
                 // The vanilla default, and deliberately not auto: auto picks the largest scale the
                 // window supports, which on a maximised 4K window is 8 - a 480x257 logical viewport
@@ -180,7 +196,7 @@ public final class RunConfig {
                 windowHeight,
                 inputMode,
                 intProperty(PROP_WATCHDOG_SEC, 90),
-                Boolean.getBoolean(PROP_KEEP_OPEN),
+                keepOpen,
                 headless,
                 shardIndex,
                 shardCount,

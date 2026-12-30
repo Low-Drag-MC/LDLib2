@@ -188,12 +188,15 @@ public final class VideoRecorder {
         collectNanos += System.nanoTime() - started;
     }
 
-    /** Drains the frames still in flight and closes ffmpeg's input. Poll {@link #isDone()} afterwards. */
+    /**
+     * Drains the frames still in flight and closes ffmpeg's input. Poll {@link #isDone()} afterwards. An ffmpeg
+     * that stopped taking frames is not an error here: the file is finished with the frames it did take.
+     */
     public void finish() throws IOException {
         if (finished) return;
         VideoClock.endStepping();
         try {
-            while (collected < issued) {
+            while (collected < issued && encoder.failure() == null) {
                 collectOldest();
             }
         } finally {
@@ -204,7 +207,7 @@ public final class VideoRecorder {
         }
     }
 
-    /** Stops without draining, for a take that cannot complete. The file is left however ffmpeg leaves it. */
+    /** Stops without draining, for a take that cannot complete. What ffmpeg had written stays, as {@code <name>.recording.mp4}. */
     public void abort() {
         VideoClock.endStepping();
         if (!finished) {
@@ -215,13 +218,15 @@ public final class VideoRecorder {
         encoder.kill();
     }
 
-    /** Whether ffmpeg has exited. Only meaningful after {@link #finish()}. */
+    /** Whether the file is written and ffmpeg is gone. Only meaningful after {@link #finish()}. */
     public boolean isDone() {
         return encoder.isFinished();
     }
 
-    public int exitCode() {
-        return encoder.exitCode();
+    /** Why the video is not what was recorded, or {@code null}. Final once {@link #isDone()}. */
+    @Nullable
+    public IOException failure() {
+        return encoder.failure();
     }
 
     public Path output() {
