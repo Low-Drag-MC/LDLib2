@@ -30,7 +30,12 @@
     "ui.ScreenRectangleMixin",
     "accessor.MouseHandlerAccessor",
     "accessor.PictureInPictureRendererPoolAccessor",
-    "accessor.ObjGeometryAccessor"
+    "accessor.ObjGeometryAccessor",
+    "uitest.CameraMixin",
+    "uitest.DeltaTrackerTimerMixin",
+    "uitest.InputConstantsMixin",
+    "uitest.MinecraftMixin",
+    "uitest.WindowMixin"
   ],
   "mixins": [
     "BlockEntityMixin",

@@ -104,6 +104,7 @@ tasks.register('runMpTest', JavaExec) {
             '--selection', (project.findProperty('ldMpTest') ?: 'all').toString(),
             '--clients', (project.findProperty('ldMpClients') ?: 'A,B').toString(),
             // Not inherited by the child builds this spawns; see MPTestOrchestrator#spawnChild.
+            '--earlyWindow', (project.findProperty('ldTestEarlyWindow') ?: '').toString(),
             '--headless', project.hasProperty('ldTestHeadless').toString(),
             '--graphicsBackend', ldMpGraphicsBackend
     // The exit code is informative only; verifyMpTest below is authoritative - it also catches the

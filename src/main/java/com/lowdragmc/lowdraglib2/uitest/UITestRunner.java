@@ -2,6 +2,7 @@ package com.lowdragmc.lowdraglib2.uitest;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.client.LDLib2ClientRegistries;
+import com.lowdragmc.lowdraglib2.client.window.BackgroundWindow;
 import com.lowdragmc.lowdraglib2.client.window.OsWindowHints;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.UISurface;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.CursorOverlay;
@@ -11,13 +12,14 @@ import com.lowdragmc.lowdraglib2.uitest.input.InputDriver;
 import com.lowdragmc.lowdraglib2.uitest.mp.MPRunConfig;
 import com.lowdragmc.lowdraglib2.uitest.record.Pacing;
 import com.lowdragmc.lowdraglib2.uitest.record.RecordSettings;
+import com.lowdragmc.lowdraglib2.uitest.record.SteppedTime;
 import com.lowdragmc.lowdraglib2.uitest.record.Take;
 import com.lowdragmc.lowdraglib2.uitest.record.TakeOptions;
+import com.lowdragmc.lowdraglib2.uitest.record.VideoClock;
 import com.lowdragmc.lowdraglib2.uitest.report.ReportWriter;
 import com.lowdragmc.lowdraglib2.uitest.report.RunReport;
 import com.lowdragmc.lowdraglib2.uitest.target.ElementPath;
 import com.mojang.blaze3d.platform.NativeImage;
-import net.minecraft.util.Util;
 import net.minecraft.client.InactivityFpsLimit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
@@ -54,6 +56,8 @@ public final class UITestRunner {
     private enum Phase {
         WAIT_GAME_READY,
         PIN_OPTIONS,
+        /** Live only: close the world an earlier run left loaded. */
+        LEAVE_WORLD,
         CREATE_WORLD,
         AWAIT_WORLD,
         PIN_WORLD,
@@ -79,6 +83,13 @@ public final class UITestRunner {
     /** Present when this client is one process of a multi-process run. */
     @Nullable
     private final MPClientSession mpSession;
+    /** Present when something else in this client asked for the run, see {@link #startLive}. */
+    @Nullable
+    private RunListener listener;
+    /** What to run instead of a selection of registered scenarios. */
+    @Nullable
+    private UIScenario unregistered;
+    private boolean freshWorld;
 
     private Phase phase = Phase.WAIT_GAME_READY;
     private long settleUntilNanos;
@@ -109,6 +120,10 @@ public final class UITestRunner {
     /** Why the open take stopped recording, raised as the failure of the step that was running. */
     @Nullable
     private Throwable takeFailure;
+    @Nullable
+    private SteppedTime steppedTime;
+    private Runnable restoreFramePace = () -> {
+    };
     /** Read by the watchdog thread, hence volatile. */
     private volatile boolean shuttingDown;
     /** When the finished run began to wind down, 0 before that (and for keepOpen); read by the watchdog. */
@@ -210,6 +225,25 @@ public final class UITestRunner {
         return null;
     }
 
+    /**
+     * Starts a run in a client that is up, in a world of its own and with the options every run starts from.
+     * Returns at once; {@code listener} hears the rest. The client stays up afterwards.
+     *
+     * @param freshWorld   create a new world even when one is loaded; {@code false} reuses it as it was left
+     * @param unregistered run this instead of what {@code config} selects
+     * @throws IllegalStateException while another run is in progress
+     */
+    public static void startLive(RunConfig config, String runId, boolean freshWorld, @Nullable UIScenario unregistered,
+                                 RunListener listener) {
+        if (isRunning()) throw new IllegalStateException("a UI test run is already in progress");
+        var runner = new UITestRunner(config, runId, null);
+        runner.freshWorld = freshWorld;
+        runner.unregistered = unregistered;
+        runner.listener = listener;
+        active = runner;
+        runner.begin();
+    }
+
     /** Registered scenario names, for command completion and {@code /ldlib2_autotest list}. */
     public static List<String> registeredScenarioNames() {
         var registry = LDLib2ClientRegistries.UI_SCENARIOS;
@@ -255,6 +289,7 @@ public final class UITestRunner {
      */
     public void onFrame() {
         captureVideoFrame();
+        if (steppedTime != null) steppedTime.frame();
         if (inStep) return;
         inStep = true;
         try {
@@ -284,40 +319,15 @@ public final class UITestRunner {
             return;
         }
 
-        if (Util.getNanos() < settleUntilNanos) return;
+        if (VideoClock.videoNanos() < settleUntilNanos) return;
 
         switch (phase) {
             case WAIT_GAME_READY -> {
                 var screen = minecraft.gui.screen();
-                if (screen instanceof TitleScreen) {
+                if (listener != null || isGameReady(minecraft)) {
                     phase = Phase.PIN_OPTIONS;
-                } else if (screen instanceof AccessibilityOnboardingScreen) {
-                    // A fresh game directory (an mp client's first launch, a clean checkout) boots
-                    // into accessibility onboarding, not the title. Dismiss it the way its button
-                    // would, or the run sits here forever without a single log line.
-                    LDLib2.LOGGER.info("[uitest] dismissing first-launch accessibility onboarding");
-                    minecraft.options.onboardAccessibility = false;
-                    minecraft.options.save();
-                    minecraft.gui.setScreen(new TitleScreen());
-                } else if (screen instanceof LoadingErrorScreen) {
-                    // NeoForge parks here until somebody presses Continue, so neither branch below
-                    // gains anything by waiting out the timeout first.
-                    //
-                    // The issues are named either way, and that matters more than it looks: this
-                    // screen is the only place they are ever shown — `showLoadWarnings` being on is
-                    // exactly what stops ClientModLoader logging them — and a headless run has no
-                    // screen for anyone to read.
-                    if (ModLoader.hasErrors()) {
-                        fatal("mod loading failed: " + loadingIssues());
-                    } else {
-                        // Warnings only, and a dev runtime is full of other people's mods: any one of
-                        // them raising a warning would otherwise wedge every automated run before the
-                        // first scenario. Continued the way the onboarding screen above is, rather
-                        // than by driving the screen's own Continue button, whose action is private.
-                        LDLib2.LOGGER.warn("[uitest] continuing past mod loading warnings: {}",
-                                loadingIssues());
-                        minecraft.gui.setScreen(new TitleScreen());
-                    }
+                } else if (screen instanceof LoadingErrorScreen && ModLoader.hasErrors()) {
+                    fatal("mod loading failed: " + loadingIssues());
                 } else if (elapsedMsSince(runStartedNanos) > 180_000) {
                     fatal("never reached the title screen (stuck on "
                             + (screen == null ? "no screen" : screen.getClass().getName()) + ")");
@@ -371,12 +381,16 @@ public final class UITestRunner {
                     }
                     phase = Phase.FINISH;
                 } else {
-                    phase = queue.stream().anyMatch(ScenarioEntry::needsWorld)
-                            ? Phase.CREATE_WORLD
-                            : Phase.NEXT_SCENARIO;
+                    phase = minecraft.level == null ? phaseWithNoWorldLoaded()
+                            : freshWorld ? Phase.LEAVE_WORLD
+                            : Phase.PIN_WORLD;
                 }
                 // One frame for the resize to take effect before anything measures the viewport.
                 settle(50);
+            }
+            case LEAVE_WORLD -> {
+                phase = phaseWithNoWorldLoaded();
+                WorldBootstrap.leaveLevel(minecraft);
             }
             case CREATE_WORLD -> {
                 WorldBootstrap.deleteStaleWorlds(minecraft);
@@ -458,6 +472,33 @@ public final class UITestRunner {
         }
     }
 
+    private Phase phaseWithNoWorldLoaded() {
+        return queue.stream().anyMatch(ScenarioEntry::needsWorld) ? Phase.CREATE_WORLD : Phase.NEXT_SCENARIO;
+    }
+
+    /**
+     * Whether the client has finished starting and shows the title screen. A fresh game directory (an mp client's
+     * first launch, a clean checkout) boots into accessibility onboarding instead; that is dismissed the way its
+     * button would, or a run would wait forever without a single log line.
+     */
+    public static boolean isGameReady(Minecraft minecraft) {
+        var screen = minecraft.gui.screen();
+        if (screen instanceof AccessibilityOnboardingScreen) {
+            LDLib2.LOGGER.info("[uitest] dismissing first-launch accessibility onboarding");
+            minecraft.options.onboardAccessibility = false;
+            minecraft.options.save();
+            minecraft.gui.setScreen(new TitleScreen());
+            return false;
+        }
+        if (screen instanceof LoadingErrorScreen && !ModLoader.hasErrors()) {
+            // NeoForge waits here for somebody to press Continue, and logs the warnings nowhere else
+            LDLib2.LOGGER.warn("[uitest] continuing past mod loading warnings: {}", loadingIssues());
+            minecraft.gui.setScreen(new TitleScreen());
+            return false;
+        }
+        return screen instanceof TitleScreen;
+    }
+
     private void startNextScenario(Minecraft minecraft) {
         // Whatever the previous scenario left open must not leak into the next one.
         if (minecraft.player != null) minecraft.player.closeContainer();
@@ -521,6 +562,7 @@ public final class UITestRunner {
         currentRun.begin(System.nanoTime());
         currentContext = new TestContext(currentRun, this);
         phase = Phase.RUN_SCENARIO;
+        if (listener != null) listener.scenarioStarted(entry.name());
         LDLib2.LOGGER.info("[uitest] --- scenario '{}' ({} steps)", entry.name(), builder.steps().size());
     }
 
@@ -538,7 +580,6 @@ public final class UITestRunner {
         }
 
         long now = System.nanoTime();
-        long clockNow = Util.getNanos();
         // a recording can run slower than real time, and its budget is wall-clock time
         long budgetMs = run.options.scenarioTimeoutMs() * (config.recordings() ? 4 : 1);
         if (run.elapsedNanos(now) > budgetMs * 1_000_000L && !run.isInTeardown()) {
@@ -551,10 +592,16 @@ public final class UITestRunner {
             run.abortToTeardown();
         }
 
+        boolean cleaningUp = run.isInTeardown();
         var step = run.peek();
         if (step == null) {
             finishScenario(run);
             return;
+        }
+        if (!cleaningUp && run.isInTeardown()) {
+            // a scenario that failed with time held or frozen must not hold up its own cleanup
+            resumeTime();
+            VideoClock.setGameSpeed(1);
         }
 
         if (run.current() != step) {
@@ -568,7 +615,7 @@ public final class UITestRunner {
             stepStartedNanos = now;
             if (take != null) take.step(step.name);
         }
-        run.startAttempt(step, clockNow);
+        run.startAttempt(step);
         ctx.bindStep(currentStepReport);
 
         inStep = true;
@@ -586,9 +633,12 @@ public final class UITestRunner {
         takeFailure = null;
 
         if (failure == null && run.repeatRequested) {
-            if (run.waitedNanos(clockNow) > run.effectiveTimeoutMs(step) * 1_000_000L) {
+            if (run.isOverdue(step)) {
                 failure = new IllegalStateException("timed out after " + run.effectiveTimeoutMs(step)
-                        + " ms waiting for: " + run.waitingFor);
+                        + " ms waiting for: " + run.waitingFor
+                        + (step.videoTime || VideoClock.gameSpeed() != 0 ? ""
+                        : steppedTime != null ? " (the scenario holds time; stepTime lets some pass)"
+                        : " (the take has the game frozen, gameSpeed(0))"));
                 currentStepReport.waitingFor = run.waitingFor;
             } else {
                 // Same step again next frame. No settle: a wait should poll as fast as frames allow.
@@ -644,6 +694,8 @@ public final class UITestRunner {
 
     private void finishScenario(ScenarioRun run) {
         abortOpenTake(run);
+        resumeTime();
+        HarnessCamera.set(null);
         run.restoreNetwork();
         takeFailure = null;
         run.report.durationMs = run.elapsedNanos(System.nanoTime()) / 1_000_000L;
@@ -654,6 +706,7 @@ public final class UITestRunner {
             // processes' barriers fail fast instead of waiting out their own timeouts.
             mpSession.onScenarioFinished(run.name, run.report.status);
         }
+        if (listener != null) listener.scenarioFinished(run.report);
         currentRun = null;
         currentContext = null;
         currentStepReport = null;
@@ -778,6 +831,9 @@ public final class UITestRunner {
         if (take != null || closingTake != null) {
             throw new IllegalStateException("take '" + name + "' started while take '" + takeName + "' is still open");
         }
+        if (steppedTime != null) {
+            throw new IllegalStateException("take '" + name + "' started while the scenario holds time; resumeTime() first");
+        }
         float[] target = null;
         if (options.regionSelector() != null) {
             var bounds = ctx.el(options.regionSelector()).bounds();
@@ -821,12 +877,7 @@ public final class UITestRunner {
         closingTake = null;
         ctx.log("take '" + takeName + "': " + closing.summary());
         LDLib2.LOGGER.info("[uitest] take '{}': {}", takeName, closing.summary());
-        if (closing.exitCode() != 0) {
-            throw new IllegalStateException("ffmpeg exited with " + closing.exitCode() + ", see " + closing.log());
-        }
-        if (closing.failure() != null) {
-            throw new UncheckedIOException("take '" + takeName + "' is missing frames", closing.failure());
-        }
+        if (closing.failure() != null) throw new UncheckedIOException(closing.failure());
         if (closing.posterMissing()) {
             ctx.log("take '" + takeName + "' wrote no poster: its time is past the end of the video");
         }
@@ -861,7 +912,7 @@ public final class UITestRunner {
             take = null;
             takeFailure = t;
             restoreCursorOverlay();
-            // keep what was recorded playable: drain and close normally, unless the encoder is what failed
+            // keep what was recorded playable: close normally whatever failed, and only then give up on it
             try {
                 recording.finish();
                 closingTake = recording;
@@ -883,7 +934,7 @@ public final class UITestRunner {
             // Nothing renders while this waits, and on Vulkan only rendered frames complete the reads still in
             // flight: close with what has come back - all but the last frame or two - rather than wait for them.
             open.closeNow();
-            long deadline = System.nanoTime() + 10_000_000_000L;
+            long deadline = System.nanoTime() + 30_000_000_000L;
             while (!open.isDone() && System.nanoTime() < deadline) {
                 Thread.sleep(20);
             }
@@ -904,12 +955,37 @@ public final class UITestRunner {
 
     // endregion
 
+    // region held time
+
+    void holdTime() {
+        if (take != null) {
+            throw new IllegalStateException("take '" + takeName + "' owns time while it records; use gameSpeed(0) in it");
+        }
+        if (steppedTime == null) steppedTime = new SteppedTime();
+    }
+
+    @Nullable
+    SteppedTime steppedTime() {
+        return steppedTime;
+    }
+
+    void resumeTime() {
+        if (steppedTime == null) return;
+        steppedTime.end();
+        steppedTime = null;
+    }
+
+    // endregion
+
     private void finish(Minecraft minecraft) {
         shuttingDown = true;
         if (currentRun != null) {
             abortOpenTake(currentRun);
             currentRun.restoreNetwork();
         }
+        resumeTime();
+        HarnessCamera.set(null);
+        restoreFramePace.run();
         inputDriver.uninstall();
         uninstallBackgroundMode();
         report.finishedAt = System.currentTimeMillis();
@@ -931,6 +1007,7 @@ public final class UITestRunner {
         if (config.keepOpen()) {
             LDLib2.LOGGER.info("[uitest] keepOpen is set - leaving the game running");
             phase = Phase.EXITING;
+            if (listener != null) listener.runFinished(report);
             return;
         }
 
@@ -1026,17 +1103,20 @@ public final class UITestRunner {
     /** Called by the watchdog when no frame has arrived for too long. */
     void reportHang(String threadDump) {
         report.status = RunReport.Status.HUNG;
-        var scenarioReport = new RunReport.ScenarioReport();
-        scenarioReport.name = currentRun == null ? "<no scenario>" : currentRun.name;
+        var scenarioReport = currentRun == null ? new RunReport.ScenarioReport() : currentRun.report;
+        if (currentRun == null) {
+            scenarioReport.name = "<no scenario>";
+            report.scenarios.add(scenarioReport);
+        }
         scenarioReport.status = RunReport.Status.HUNG;
         scenarioReport.error = new RunReport.ErrorInfo();
         scenarioReport.error.type = "Hang";
         scenarioReport.error.message = "no rendered frame for " + config.watchdogSeconds() + "s";
         scenarioReport.error.stackTrace = threadDump;
-        report.scenarios.add(scenarioReport);
         report.finishedAt = System.currentTimeMillis();
         ReportWriter.finalise(report);
         ReportWriter.write(report, config.outDir());
+        if (listener != null) listener.runFinished(report);
     }
 
     long lastHeartbeatNanos() {
@@ -1063,7 +1143,7 @@ public final class UITestRunner {
     }
 
     private void settle(long millis) {
-        settleUntilNanos = Util.getNanos() + Math.max(0, millis) * 1_000_000L;
+        settleUntilNanos = VideoClock.videoNanos() + Math.max(0, millis) * 1_000_000L;
     }
 
     private static long elapsedMsSince(long startNanos) {
@@ -1083,15 +1163,8 @@ public final class UITestRunner {
             windowResizeDeadlineNanos = System.nanoTime() + WINDOW_RESIZE_TIMEOUT_NANOS;
             var mayTakeFocus = mayTakeFocus();
             if (config.headless()) {
-                // Hide rather than move off-screen: an off-screen window still belongs to a desktop that
-                // may not exist here. The frame is unaffected either way - the game renders into the main
-                // render target and FrameCapture downloads that texture, never the swap chain - so the
-                // only thing lost is the ability of a human to watch, which is the point.
-                //
-                // It has to be hidden after creation, not with a GLFW_VISIBLE hint: the handle comes from
-                // FML's early loading window via ImmediateWindowHandler#setupMinecraftWindow, so
-                // Minecraft never passes hints of ours to glfwCreateWindow.
-                GLFW.glfwHideWindow(window.handle());
+                // Hidden since it was created, see BackgroundWindow. The frame is unaffected: the game renders
+                // into the main render target and FrameCapture downloads that texture, never the swap chain.
                 GLFW.glfwSetWindowSize(window.handle(), config.windowWidth(), config.windowHeight());
             } else if (!config.maximizeWindow()) {
                 GLFW.glfwSetWindowSize(window.handle(), config.windowWidth(), config.windowHeight());
@@ -1102,7 +1175,7 @@ public final class UITestRunner {
                 // as much a focus theft as glfwFocusWindow, and one that fires on the default path.
                 // Filling the monitor's work area gives the same big, readable frame; glfwSetWindowPos and
                 // glfwSetWindowSize both pass SWP_NOACTIVATE.
-                fillWorkArea(window.handle());
+                BackgroundWindow.fillWorkArea(window.handle());
             }
             if (mayTakeFocus) {
                 // Without focus, GLFW never delivers cursor callbacks, so real-mode input goes nowhere.
@@ -1143,6 +1216,12 @@ public final class UITestRunner {
         }
         if (config.record() != null) {
             // A take steps video time per frame, so a frame cap only slows the recording down.
+            boolean vsync = options.enableVsync().get();
+            int frameLimit = options.framerateLimit().get();
+            restoreFramePace = () -> {
+                options.enableVsync().set(vsync);
+                options.framerateLimit().set(frameLimit);
+            };
             options.enableVsync().set(false);
             options.framerateLimit().set(Options.UNLIMITED_FRAMERATE_CUTOFF);
         }
@@ -1220,25 +1299,6 @@ public final class UITestRunner {
         OsWindowHints.setFocusOnShow(true);
     }
 
-    /**
-     * Sizes the window to the monitor's work area, as maximising would, but without activating it.
-     * Leaves the window alone if the platform cannot say how big that area is.
-     */
-    private static void fillWorkArea(long handle) {
-        var monitor = GLFW.glfwGetPrimaryMonitor();
-        if (monitor == 0L) return;
-        int[] areaX = new int[1], areaY = new int[1], areaWidth = new int[1], areaHeight = new int[1];
-        GLFW.glfwGetMonitorWorkarea(monitor, areaX, areaY, areaWidth, areaHeight);
-        // The frame - title bar and borders - sits outside the content area the size below applies to.
-        int[] left = new int[1], top = new int[1], right = new int[1], bottom = new int[1];
-        GLFW.glfwGetWindowFrameSize(handle, left, top, right, bottom);
-        var width = areaWidth[0] - left[0] - right[0];
-        var height = areaHeight[0] - top[0] - bottom[0];
-        if (width <= 0 || height <= 0) return;
-        GLFW.glfwSetWindowPos(handle, areaX[0] + left[0], areaY[0] + top[0]);
-        GLFW.glfwSetWindowSize(handle, width, height);
-    }
-
     private void collectEnvironment(Minecraft minecraft) {
         var window = minecraft.getWindow();
         var environment = report.environment;
@@ -1269,6 +1329,12 @@ public final class UITestRunner {
             LDLib2.LOGGER.info("[mptest] role '{}' participates in {} scenario(s): {}",
                     mpSession.role(), queue.size(),
                     queue.stream().map(ScenarioEntry::name).toList());
+            return;
+        }
+        if (unregistered != null) {
+            var options = new ScenarioOptions();
+            unregistered.configure(options);
+            queue.add(new ScenarioEntry(config.selection(), "", unregistered, options, unregistered.getClass()));
             return;
         }
         var selected = new ArrayList<ScenarioEntry>();

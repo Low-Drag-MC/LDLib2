@@ -2,7 +2,9 @@ package com.lowdragmc.lowdraglib2.uitest;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.util.DirectoryLock;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
@@ -12,6 +14,7 @@ import net.minecraft.world.level.levelgen.presets.WorldPresets;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
@@ -39,17 +42,31 @@ public final class WorldBootstrap {
      * <p>The single biggest source of flakiness. A run killed part-way through leaves a half-written
      * save or a held session lock, and every later run then fails with "Failed to access world" — a
      * failure that looks like a bug in whatever is being tested rather than leftover state. Each run
-     * also gets a unique world name so two runs cannot collide even if a sweep misses something.
+     * also gets a unique world name so two runs cannot collide even if a sweep misses something. A world
+     * that another client has open, such as a live one started from the same directory, is left alone.
      */
     public static void deleteStaleWorlds(Minecraft minecraft) {
         var saves = new File(minecraft.gameDirectory, "saves").toPath();
         if (!Files.isDirectory(saves)) return;
         try (Stream<Path> entries = Files.list(saves)) {
-            entries.filter(path -> path.getFileName().toString().startsWith(WORLD_PREFIX))
+            entries.filter(path -> path.getFileName().toString().startsWith(WORLD_PREFIX) && !isOpen(path))
                     .forEach(WorldBootstrap::deleteRecursively);
         } catch (IOException e) {
             LDLib2.LOGGER.warn("[uitest] could not scan the saves directory for stale test worlds", e);
         }
+    }
+
+    private static boolean isOpen(Path world) {
+        try {
+            return Files.exists(world.resolve("session.lock")) && DirectoryLock.isLocked(world);
+        } catch (IOException | OverlappingFileLockException e) {
+            return true;
+        }
+    }
+
+    /** Saves and closes the loaded world, as the button in the pause menu does, and ends on the title screen. */
+    public static void leaveLevel(Minecraft minecraft) {
+        minecraft.disconnectFromWorld(ClientLevel.DEFAULT_QUIT_MESSAGE);
     }
 
     private static void deleteRecursively(Path root) {
