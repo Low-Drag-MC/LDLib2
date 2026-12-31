@@ -26,6 +26,13 @@ public final class Step {
     public long timeoutMs = -1;
     /** The least the scenario default may give this step: a wait for a number of frames, not for a time. */
     public long minTimeoutMs;
+    /** How long the step takes by design, in milliseconds; its default timeout starts counting after that. */
+    public long expectedMs;
+    /**
+     * Whether the step is timed for the viewer of a recording rather than for the game, see
+     * {@link com.lowdragmc.lowdraglib2.uitest.record.VideoClock}. Such a step still ends while the game is frozen.
+     */
+    public boolean videoTime;
     /** Label of the enclosing {@code group(..)} block, or {@code null}. */
     public String group;
     /** A gesture step that keeps its own rhythm while a take records, so no settle applies to it then. */

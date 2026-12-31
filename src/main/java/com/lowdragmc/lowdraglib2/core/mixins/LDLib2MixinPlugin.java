@@ -28,6 +28,8 @@ public class LDLib2MixinPlugin implements IMixinConfigPlugin, MixinPluginShared 
             return IS_EMI_LOADED;
         } else if (mixinClassName.contains("com.lowdragmc.lowdraglib2.core.mixins.kjs")) {
             return IS_KJS_LOAD;
+        } else if (mixinClassName.contains("com.lowdragmc.lowdraglib2.core.mixins.uitest")) {
+            return IS_DEVELOPMENT;
         }
         return true;
     }

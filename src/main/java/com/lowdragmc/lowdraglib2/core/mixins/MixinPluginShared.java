@@ -21,5 +21,7 @@ public interface MixinPluginShared {
 	boolean IS_IRIS_LOAD = isModLoaded("iris");
 	boolean IS_OCULUS_LOAD = IS_IRIS_LOAD || isModLoaded("oculus");
 	boolean IS_KJS_LOAD = isModLoaded("kubejs");
+	/** The test harness only runs in a development environment, so its mixins stay out of players' games. */
+	boolean IS_DEVELOPMENT = !FMLLoader.getCurrent().isProduction();
 
 }
