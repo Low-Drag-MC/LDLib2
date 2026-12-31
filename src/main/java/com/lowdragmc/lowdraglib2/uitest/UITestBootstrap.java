@@ -2,10 +2,12 @@ package com.lowdragmc.lowdraglib2.uitest;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.Platform;
+import com.lowdragmc.lowdraglib2.uitest.live.LiveSession;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.client.event.ViewportEvent;
 
 /**
  * The frame pump, plus a watchdog so a hung game still produces a report.
@@ -32,13 +34,22 @@ public final class UITestBootstrap {
         if (!Platform.isDevEnv()) return;
         if (!bootstrapped) {
             bootstrapped = true;
-            UITestRunner.bootstrapIfRequested();
+            LiveSession.startIfRequested();
+            if (LiveSession.active() == null) UITestRunner.bootstrapIfRequested();
             startWatchdog();
         }
+        var live = LiveSession.active();
+        if (live != null) live.onFrame();
         var runner = UITestRunner.active();
         if (runner != null) {
             runner.onFrame();
         }
+    }
+
+    @SubscribeEvent
+    public static void onComputeFov(ViewportEvent.ComputeFov event) {
+        var view = HarnessCamera.view();
+        if (view != null && view.fov() > 0) event.setFOV((float) view.fov());
     }
 
     /**
@@ -47,9 +58,11 @@ public final class UITestBootstrap {
      * produces nothing at all; with it, there is a report naming the last step and a full thread dump.
      */
     private static void startWatchdog() {
+        var live = LiveSession.active();
         var runner = UITestRunner.active();
-        if (runner == null || watchdog != null) return;
-        long timeoutNanos = runner.config().watchdogSeconds() * 1_000_000_000L;
+        if (runner == null && live == null || watchdog != null) return;
+        int timeoutSeconds = runner != null ? runner.config().watchdogSeconds() : live.watchdogSeconds();
+        long timeoutNanos = timeoutSeconds * 1_000_000_000L;
         watchdog = new Thread(() -> {
             while (true) {
                 try {
@@ -58,6 +71,16 @@ public final class UITestBootstrap {
                     return;
                 }
                 var active = UITestRunner.active();
+                if (live != null && (active == null || active.isShuttingDown())) {
+                    // between runs, reloading, or on the way out
+                    if (System.nanoTime() - live.lastFrameNanos() > timeoutNanos) {
+                        var dump = dumpThreads();
+                        LDLib2.LOGGER.error("[uitest] no rendered frame for {}s - the live client appears hung.\n{}", timeoutSeconds, dump);
+                        live.reportHang(timeoutSeconds);
+                        Runtime.getRuntime().halt(live.isQuitting() ? 0 : 3);
+                    }
+                    continue;
+                }
                 if (active == null) return;
                 // Shutdown legitimately stops producing frames. Without this the watchdog fires at
                 // the end of every successful run and overwrites a good report with a hang report.
@@ -67,7 +90,7 @@ public final class UITestBootstrap {
                     long stopAt = active.stopRequestedNanos();
                     if (stopAt != 0 && System.nanoTime() - stopAt > timeoutNanos) {
                         LDLib2.LOGGER.error("[uitest] still running {}s after the run finished - halting.\n{}",
-                                runner.config().watchdogSeconds(), dumpThreads());
+                                timeoutSeconds, dumpThreads());
                         Runtime.getRuntime().halt(active.exitCode());
                     }
                     continue;
@@ -75,12 +98,13 @@ public final class UITestBootstrap {
                 if (System.nanoTime() - active.lastHeartbeatNanos() > timeoutNanos) {
                     var dump = dumpThreads();
                     LDLib2.LOGGER.error("[uitest] no rendered frame for {}s - the game appears hung.\n{}",
-                            runner.config().watchdogSeconds(), dump);
+                            timeoutSeconds, dump);
                     try {
                         active.reportHang(dump);
                     } catch (Throwable t) {
                         LDLib2.LOGGER.error("[uitest] could not write the hang report", t);
                     }
+                    if (live != null) live.reportHang(timeoutSeconds);
                     // halt, not exit: shutdown hooks would join threads that are exactly what is stuck.
                     Runtime.getRuntime().halt(3);
                 }

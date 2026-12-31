@@ -235,7 +235,8 @@ public final class VideoRecorder {
     /**
      * Ends the take: no more frames are taken, and ffmpeg's input closes once the frames still in flight have
      * come back, which takes the render loop a frame or two to complete. Poll {@link #isDone()} once a frame
-     * afterwards, and {@link #failure()} once it is done.
+     * afterwards, and {@link #failure()} once it is done. An ffmpeg that stopped taking frames is not an error
+     * here: the file is finished with the frames it did take.
      */
     public void finish() throws IOException {
         if (finished) return;
@@ -247,7 +248,7 @@ public final class VideoRecorder {
         if (!inputClosed && collected >= issued) {
             closeInput();
         }
-        throwIfFailed();
+        if (encoder.failure() == null) throwIfFailed();
     }
 
     /**
@@ -269,7 +270,7 @@ public final class VideoRecorder {
         release();
     }
 
-    /** Stops without draining, for a take that cannot complete. The file is left however ffmpeg leaves it. */
+    /** Stops without draining, for a take that cannot complete. What ffmpeg had written stays, as {@code <name>.recording.mp4}. */
     public void abort() {
         VideoClock.endStepping();
         finished = true;
@@ -298,14 +299,13 @@ public final class VideoRecorder {
         return encoder.isFinished();
     }
 
-    /** Why frames are missing from the video, if any are: a read that failed or never completed. */
+    /**
+     * Why the video is not what was recorded, or {@code null}: ffmpeg failed, or a read failed or never completed.
+     * Final once {@link #isDone()}.
+     */
     @Nullable
     public IOException failure() {
-        return readbackFailure;
-    }
-
-    public int exitCode() {
-        return encoder.exitCode();
+        return encoder.failure() != null ? encoder.failure() : readbackFailure;
     }
 
     public Path output() {

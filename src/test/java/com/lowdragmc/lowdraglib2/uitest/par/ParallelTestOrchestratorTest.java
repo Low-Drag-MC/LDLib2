@@ -50,13 +50,14 @@ class ParallelTestOrchestratorTest {
     void theEnvironmentIsForwarded() {
         List<String> properties = of("selection", "all", "exclude", "slow_one",
                 "window", "3840x2160", "guiScale", "2",
-                "inputMode", "SYNTHETIC", "watchdogSec", "180");
+                "inputMode", "SYNTHETIC", "watchdogSec", "180", "earlyWindow", "true");
 
         assertTrue(properties.contains("-PldTestExclude=slow_one"), properties.toString());
         assertTrue(properties.contains("-PldTestWindow=3840x2160"), properties.toString());
         assertTrue(properties.contains("-PldTestGuiScale=2"), properties.toString());
         assertTrue(properties.contains("-PldTestInputMode=SYNTHETIC"), properties.toString());
         assertTrue(properties.contains("-PldTestWatchdogSec=180"), properties.toString());
+        assertTrue(properties.contains("-PldTestEarlyWindow=true"), properties.toString());
     }
 
     /**

@@ -24,7 +24,6 @@ import net.minecraft.client.renderer.state.gui.GuiRenderState;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.Util;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -40,7 +39,8 @@ import java.util.function.Supplier;
  * <p>The pointer and ripples live in screen space, so a camera zoom magnifies them with the UI. The key
  * display and caption live in the camera's frame and keep their size in the video. Sizes follow the
  * height of the recorded region, within bounds in GUI pixels so they stay in proportion to the UI, and
- * everything animates on video time, so it is identical every time the take is recorded.
+ * everything animates on video time, so it is identical every time the take is recorded, and keeps its pace
+ * while the game is in slow motion or frozen.
  *
  * <p>The game's gui rendering is deferred, so drawing here is two passes, as everywhere else LDLib2 renders a
  * UI off-screen ({@code ModularUIWindow} for one): the overlay is recorded into a {@link GuiRenderState} of
@@ -141,7 +141,7 @@ public final class RecordingOverlay implements InputListener, AutoCloseable {
     @Override
     public void mouseDown(float x, float y, int button) {
         buttonsDown |= 1 << button;
-        long now = Util.getNanos();
+        long now = VideoClock.videoNanos();
         ripples.add(new Ripple(x, y, button, now));
         keys.mouseDown(button, now);
     }
@@ -153,12 +153,12 @@ public final class RecordingOverlay implements InputListener, AutoCloseable {
 
     @Override
     public void scroll(float x, float y, double amount) {
-        keys.scroll(amount, Util.getNanos());
+        keys.scroll(amount, VideoClock.videoNanos());
     }
 
     @Override
     public void keyDown(int keyCode, int modifiers) {
-        keys.keyDown(keyCode, Util.getNanos());
+        keys.keyDown(keyCode, VideoClock.videoNanos());
     }
 
     @Override
@@ -168,7 +168,7 @@ public final class RecordingOverlay implements InputListener, AutoCloseable {
 
     @Override
     public void charTyped(char codePoint) {
-        keys.charTyped(codePoint, Util.getNanos());
+        keys.charTyped(codePoint, VideoClock.videoNanos());
     }
 
     // endregion
@@ -189,7 +189,7 @@ public final class RecordingOverlay implements InputListener, AutoCloseable {
         if (regionWidth <= 0 || regionHeight <= 0) setRegion(0, 0, width, height);
         float screenUnit = Framing.keyHeight(baseHeight);
         float frameUnit = screenUnit * regionHeight / baseHeight;
-        long now = Util.getNanos();
+        long now = VideoClock.videoNanos();
         float dt = lastDrawNanos == 0 ? 0 : (now - lastDrawNanos) / 1e9f;
         lastDrawNanos = now;
 

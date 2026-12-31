@@ -2,6 +2,7 @@ package com.lowdragmc.lowdraglib2.client.window;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.core.mixins.accessor.RenderSystemAccessor;
+import com.lowdragmc.lowdraglib2.uitest.HarnessClient;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
 import it.unimi.dsi.fastutil.ints.Int2LongMap;
@@ -78,6 +79,8 @@ public final class OsWindow {
     private double cursorY;
     @Getter
     private boolean destroyed;
+    /** Position and size to restore, while maximized without the platform's help. */
+    private int @Nullable [] unmaximized;
 
     private OsWindow(long handle) {
         this.handle = handle;
@@ -85,7 +88,7 @@ public final class OsWindow {
     }
 
     /**
-     * Whether a window takes keyboard focus when it is shown.
+     * Whether a window takes keyboard focus when it is shown or asked to.
      *
      * <p>Turned off for the duration of an automated run: a scenario can tear a view out into a real
      * window halfway through, and a window that activates on show takes the keyboard away from
@@ -94,6 +97,11 @@ public final class OsWindow {
      */
     public static void setActivateOnShow(boolean activateOnShow) {
         OsWindow.activateOnShow = activateOnShow;
+    }
+
+    /** Whether a window may take the operating system's focus right now, by being shown or by asking for it. */
+    private static boolean mayTakeFocus() {
+        return activateOnShow && HarnessClient.mayTakeFocus();
     }
 
     /**
@@ -389,7 +397,7 @@ public final class OsWindow {
     }
 
     public boolean isMaximized() {
-        return !destroyed && (SDLVideo.SDL_GetWindowFlags(handle) & SDLVideo.SDL_WINDOW_MAXIMIZED) != 0;
+        return !destroyed && (unmaximized != null || (SDLVideo.SDL_GetWindowFlags(handle) & SDLVideo.SDL_WINDOW_MAXIMIZED) != 0);
     }
 
     public boolean isAlwaysOnTop() {
@@ -427,13 +435,16 @@ public final class OsWindow {
         SDLVideo.SDL_SetWindowSize(handle, Math.max(1, width), Math.max(1, height));
     }
 
+    /** Shows the window. In a headless test run it stays hidden, and is drawn all the same. */
     public void show() {
-        if (destroyed) return;
-        SDLHints.SDL_SetHint(SDLHints.SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, activateOnShow ? "1" : "0");
+        if (destroyed || HarnessClient.isHidden()) return;
+        var before = SDLHints.SDL_GetHint(SDLHints.SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN);
+        SDLHints.SDL_SetHint(SDLHints.SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, mayTakeFocus() ? "1" : "0");
         try {
             SDLVideo.SDL_ShowWindow(handle);
         } finally {
-            SDLHints.SDL_ResetHint(SDLHints.SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN);
+            if (before == null) SDLHints.SDL_ResetHint(SDLHints.SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN);
+            else SDLHints.SDL_SetHint(SDLHints.SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, before);
         }
     }
 
@@ -442,8 +453,9 @@ public final class OsWindow {
         SDLVideo.SDL_HideWindow(handle);
     }
 
+    /** Brings the window to the front and gives it the keyboard; does nothing during a test run. */
     public void focus() {
-        if (destroyed) return;
+        if (destroyed || !mayTakeFocus()) return;
         SDLVideo.SDL_RaiseWindow(handle);
     }
 
@@ -463,15 +475,31 @@ public final class OsWindow {
      * Fills the monitor's work area. Works on an undecorated window too — the platform's window
      * manager handles it, so this behaves natively on each of them rather than guessing at monitor
      * bounds ourselves.
+     *
+     * <p>It also shows and activates the window, and so does restoring it. In a client that may not take the focus the
+     * window is resized instead.
      */
     public void maximize() {
         if (destroyed) return;
-        SDLVideo.SDL_MaximizeWindow(handle);
+        if (mayTakeFocus()) {
+            SDLVideo.SDL_MaximizeWindow(handle);
+        } else if (!isMaximized()) {
+            refreshGeometry();
+            unmaximized = new int[]{positionX, positionY, windowWidth, windowHeight};
+            BackgroundWindow.fillWorkArea(handle);
+        }
     }
 
     public void restore() {
         if (destroyed) return;
-        SDLVideo.SDL_RestoreWindow(handle);
+        if (unmaximized != null) {
+            var bounds = unmaximized;
+            unmaximized = null;
+            setPosition(bounds[0], bounds[1]);
+            setSize(bounds[2], bounds[3]);
+        } else if (mayTakeFocus()) {
+            SDLVideo.SDL_RestoreWindow(handle);
+        }
     }
 
     /**

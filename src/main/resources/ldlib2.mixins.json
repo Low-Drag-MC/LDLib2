@@ -28,7 +28,12 @@
     "ui.SDLEventHandlerMixin",
     "accessor.MouseHandlerAccessor",
     "accessor.PictureInPictureRendererPoolAccessor",
-    "accessor.ObjGeometryAccessor"
+    "accessor.ObjGeometryAccessor",
+    "uitest.CameraMixin",
+    "uitest.DeltaTrackerTimerMixin",
+    "uitest.EarlyWindowHandoffMixin",
+    "uitest.InputConstantsMixin",
+    "uitest.WindowMixin"
   ],
   "mixins": [
     "BlockEntityMixin",
