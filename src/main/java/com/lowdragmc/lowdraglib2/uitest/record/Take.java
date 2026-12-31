@@ -6,7 +6,6 @@ import com.google.gson.JsonObject;
 import com.lowdragmc.lowdraglib2.uitest.input.InputDriver;
 import com.lowdragmc.lowdraglib2.uitest.input.InputListener;
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
 
@@ -122,17 +121,17 @@ public final class Take implements InputListener {
 
     // region per frame
 
-    /** Records the frame just rendered, then lets the integrated server catch up with the video's clock. */
+    /** Records the frame just rendered, then lets the integrated server catch up with the game's clock. */
     public void captureFrame(RenderTarget source) throws IOException {
         moveCamera();
         recorder.captureFrame(source);
         var minecraft = Minecraft.getInstance();
-        serverPace.await(minecraft.getSingleplayerServer(), minecraft.isPaused(), recorder.videoSeconds());
+        serverPace.await(minecraft.getSingleplayerServer(), minecraft.isPaused(), VideoClock.gameSeconds());
     }
 
     private void moveCamera() {
         if (cameraNanos <= 0) return;
-        float t = Math.min(1f, (Util.getNanos() - cameraStart) / (float) cameraNanos);
+        float t = Math.min(1f, (VideoClock.videoNanos() - cameraStart) / (float) cameraNanos);
         float s = t * t * t * (10 - 15 * t + 6 * t * t);
         for (int i = 0; i < 4; i++) {
             camera[i] = cameraFrom[i] + (cameraTo[i] - cameraFrom[i]) * s;
@@ -170,7 +169,7 @@ public final class Take implements InputListener {
     private void glide(float[] to, long millis) {
         System.arraycopy(camera, 0, cameraFrom, 0, 4);
         System.arraycopy(to, 0, cameraTo, 0, 4);
-        cameraStart = Util.getNanos();
+        cameraStart = VideoClock.videoNanos();
         cameraNanos = Math.max(1, millis) * 1_000_000L;
     }
 
@@ -275,7 +274,7 @@ public final class Take implements InputListener {
         }
     }
 
-    /** Stops without draining, for a take that cannot complete: ffmpeg is killed and the video is lost. */
+    /** Stops without draining, for a take that cannot complete. See {@link VideoRecorder#abort()}. */
     public void abort() {
         finished = true;
         release();
@@ -291,8 +290,10 @@ public final class Take implements InputListener {
         return recorder.isDone();
     }
 
-    public int exitCode() {
-        return recorder.exitCode();
+    /** See {@link VideoRecorder#failure()}. */
+    @Nullable
+    public IOException failure() {
+        return recorder.failure();
     }
 
     public Path video() {

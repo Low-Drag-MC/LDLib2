@@ -60,9 +60,27 @@ class VideoClockTest {
     }
 
     @Test
+    void holdingTimeStopsTheGameButNotTheClockOfThoseWhoWatch() throws InterruptedException {
+        long video = VideoClock.videoNanos();
+        VideoClock.beginHolding(60);
+        long game = Util.getNanos();
+        for (int i = 0; i < 600; i++) VideoClock.advanceFrame();
+        assertEquals(game, Util.getNanos());
+        VideoClock.setGameSpeed(1);
+        for (int i = 0; i < 6; i++) VideoClock.advanceFrame();
+        assertEquals(100_000_000L, Util.getNanos() - game);
+        Thread.sleep(20);
+        long passed = VideoClock.videoNanos() - video;
+        assertTrue(passed >= 20_000_000L && passed < 5_000_000_000L, "606 frames are not 10 s: " + passed);
+        VideoClock.endStepping();
+        assertTrue(VideoClock.videoNanos() - video < 5_000_000_000L);
+    }
+
+    @Test
     void takesDoNotNest() {
         VideoClock.beginStepping(60);
         assertThrows(IllegalStateException.class, () -> VideoClock.beginStepping(60));
+        assertThrows(IllegalStateException.class, () -> VideoClock.beginHolding(60));
     }
 
     @Test
@@ -71,5 +89,95 @@ class VideoClockTest {
         assertEquals(0, VideoClock.frames());
         VideoClock.advanceFrame();
         assertEquals(0, VideoClock.frames());
+    }
+
+    @Test
+    void slowMotionSlowsTheGameAndNotTheVideo() {
+        VideoClock.beginStepping(60);
+        long game = Util.getNanos();
+        long video = VideoClock.videoNanos();
+        VideoClock.setGameSpeed(0.1);
+        for (int i = 0; i < 60; i++) VideoClock.advanceFrame();
+        assertEquals(100_000_000L, Util.getNanos() - game);
+        assertEquals(1_000_000_000L, VideoClock.videoNanos() - video);
+        assertEquals(0.1, VideoClock.gameSeconds(), 1e-9);
+    }
+
+    @Test
+    void slowMotionStepsEvenly() {
+        VideoClock.beginStepping(60);
+        VideoClock.setGameSpeed(0.1);
+        long last = Util.getNanos();
+        for (int i = 0; i < 100; i++) {
+            VideoClock.advanceFrame();
+            long step = Util.getNanos() - last;
+            last = Util.getNanos();
+            assertEquals(1_666_667, step, 1.0, "frame " + i);
+        }
+    }
+
+    @Test
+    void aFreezeStopsTheGameUntilItIsLifted() {
+        VideoClock.beginStepping(60);
+        VideoClock.setGameSpeed(0);
+        long frozen = Util.getNanos();
+        long video = VideoClock.videoNanos();
+        for (int i = 0; i < 30; i++) VideoClock.advanceFrame();
+        assertEquals(frozen, Util.getNanos());
+        assertEquals(500_000_000L, VideoClock.videoNanos() - video);
+        VideoClock.setGameSpeed(1);
+        for (int i = 0; i < 60; i++) VideoClock.advanceFrame();
+        assertEquals(1_000_000_000L, Util.getNanos() - frozen);
+    }
+
+    @Test
+    void aRampCoversTheAverageOfBothSpeeds() {
+        VideoClock.beginStepping(60);
+        long start = Util.getNanos();
+        VideoClock.rampGameSpeed(0, 1000);
+        for (int i = 0; i < 60; i++) {
+            assertTrue(VideoClock.isGameSpeedChanging(), "frame " + i);
+            VideoClock.advanceFrame();
+        }
+        assertEquals(500_000_000L, Util.getNanos() - start, 1_000);
+        VideoClock.advanceFrame();
+        assertFalse(VideoClock.isGameSpeedChanging());
+        assertEquals(0, VideoClock.gameSpeed());
+        assertEquals(500_000_000L, Util.getNanos() - start, 1_000);
+    }
+
+    @Test
+    void everyTakeStartsAndEndsAtFullSpeed() {
+        VideoClock.setGameSpeed(0.5);
+        assertEquals(1, VideoClock.gameSpeed(), "nothing to slow down outside a take");
+        VideoClock.beginStepping(60);
+        VideoClock.setGameSpeed(0);
+        VideoClock.endStepping();
+        assertEquals(1, VideoClock.gameSpeed());
+        VideoClock.beginStepping(60);
+        long start = Util.getNanos();
+        VideoClock.advanceFrame();
+        assertEquals(1_000_000_000L / 60, Util.getNanos() - start);
+    }
+
+    @Test
+    void neitherClockJumpsAfterAFreeze() {
+        long video = VideoClock.videoNanos();
+        VideoClock.beginStepping(1);
+        VideoClock.setGameSpeed(0);
+        long game = Util.getNanos();
+        for (int i = 0; i < 10; i++) VideoClock.advanceFrame();
+        VideoClock.endStepping();
+        long gameJump = Util.getNanos() - game;
+        long videoJump = VideoClock.videoNanos() - video - 10_000_000_000L;
+        assertTrue(gameJump >= 0 && gameJump < 50_000_000L, "game jumped " + gameJump + "ns");
+        assertTrue(videoJump >= 0 && videoJump < 50_000_000L, "video jumped " + videoJump + "ns");
+    }
+
+    @Test
+    void aSpeedHasToBeAUsableNumber() {
+        for (double speed : new double[]{-1, Double.NaN, Double.POSITIVE_INFINITY}) {
+            assertThrows(IllegalArgumentException.class, () -> VideoClock.setGameSpeed(speed));
+        }
     }
 }

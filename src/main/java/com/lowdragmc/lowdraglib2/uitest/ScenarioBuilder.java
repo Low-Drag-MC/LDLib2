@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib2.uitest.input.Keys;
 import com.lowdragmc.lowdraglib2.uitest.record.CursorPath;
 import com.lowdragmc.lowdraglib2.uitest.record.Pacing;
 import com.lowdragmc.lowdraglib2.uitest.record.TakeOptions;
+import com.lowdragmc.lowdraglib2.uitest.record.VideoClock;
 import com.lowdragmc.lowdraglib2.uitest.report.RunReport;
 import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
@@ -33,8 +34,10 @@ import org.lwjgl.glfw.GLFW;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.ToLongFunction;
 
@@ -180,9 +183,10 @@ public final class ScenarioBuilder {
      *
      * <p>While a take records, time is stepped: every rendered frame is one video frame and advances
      * Minecraft's clock ({@code Util.getNanos()}) by exactly {@code 1/fps} seconds, however long the
-     * frame really took. Ticks, transitions, {@link #waitMs} and {@link #hold} all follow it, so the
-     * video plays at the right speed even when 4K readback and encoding run far slower than real time.
-     * Code that reads {@code System.nanoTime()} directly is not slowed with it.
+     * frame really took, or by less in the slow motion {@link #gameSpeed(double)} asks for. Ticks, transitions,
+     * {@link #waitMs} and {@link #hold} all follow it, so the video plays at the right speed even when 4K
+     * readback and encoding run far slower than real time. Code that reads {@code System.nanoTime()} directly
+     * is not slowed with it.
      *
      * <p>The video covers the first frame rendered after the take opens up to the last one before its
      * closing step. That step waits for ffmpeg to finish the file, then adds the video to the report as
@@ -317,7 +321,7 @@ public final class ScenarioBuilder {
      */
     public ScenarioBuilder zoomTo(String description, Function<TestContext, float[]> rect, long millis) {
         var started = new boolean[1];
-        return direction("zoom " + description, StepKind.CUSTOM, millis + 5_000, ctx -> {
+        return direction("zoom " + description, StepKind.CUSTOM, -1, ctx -> {
             var take = ctx.runner().currentTake();
             if (take == null) {
                 started[0] = false;
@@ -332,13 +336,13 @@ public final class ScenarioBuilder {
             } else {
                 started[0] = false;
             }
-        });
+        }).onVideoTime(millis);
     }
 
     /** Glides the camera back to the take's own framing; the step ends when it arrives. */
     public ScenarioBuilder zoomOut(long millis) {
         var started = new boolean[1];
-        return direction("zoom out", StepKind.CUSTOM, millis + 5_000, ctx -> {
+        return direction("zoom out", StepKind.CUSTOM, -1, ctx -> {
             var take = ctx.runner().currentTake();
             if (take == null) {
                 started[0] = false;
@@ -353,7 +357,49 @@ public final class ScenarioBuilder {
             } else {
                 started[0] = false;
             }
-        });
+        }).onVideoTime(millis);
+    }
+
+    /** {@link #gameSpeed(double, long)}, from the next frame on. */
+    public ScenarioBuilder gameSpeed(double speed) {
+        return gameSpeed(speed, 0);
+    }
+
+    /**
+     * Sets how many seconds pass in the game per second of video: {@code 0.25} is slow motion, {@code 2} fast
+     * motion, {@code 0} a freeze frame. The change is spread evenly over {@code rampMs} of video, and the step
+     * ends when it is through. It lasts until the next one or the end of the take. Does nothing outside a
+     * recording take.
+     *
+     * <pre>{@code
+     * .gameSpeed(0.1, 400)   // ease into slow motion
+     * .hold(3000)            // three seconds to watch, a third of a second in the game
+     * .gameSpeed(1, 400)
+     * }</pre>
+     *
+     * <p>Whatever is timed for the viewer keeps its pace: {@link #hold}, captions, spotlights, {@link #zoom},
+     * {@link #turnTo} and the click ripples. Whatever the game does slows down with it: ticks, transitions,
+     * {@link #waitMs}, {@link #ticks}, and gestures. In a freeze those last ones never end, and such a step
+     * fails when its timeout is over. A speed that follows a curve of your own can be set every frame with
+     * {@link VideoClock#setGameSpeed}.
+     */
+    public ScenarioBuilder gameSpeed(double speed, long rampMs) {
+        var started = new boolean[1];
+        return direction("gameSpeed " + speed, StepKind.CUSTOM, -1, ctx -> {
+            if (ctx.runner().currentTake() == null) {
+                started[0] = false;
+                return;
+            }
+            if (!started[0]) {
+                VideoClock.rampGameSpeed(speed, rampMs);
+                started[0] = true;
+            }
+            if (VideoClock.isGameSpeedChanging()) {
+                ctx.repeat("the game speed to change");
+            } else {
+                started[0] = false;
+            }
+        }).onVideoTime(rampMs);
     }
 
     private static final int ZOOM_PADDING = 16;
@@ -369,6 +415,18 @@ public final class ScenarioBuilder {
         step.group = currentGroup;
         steps.add(step);
         return this;
+    }
+
+    /** The step just added takes {@code millis} by design, on the clock of the game. */
+    private ScenarioBuilder lasting(long millis) {
+        steps.getLast().expectedMs = millis;
+        return this;
+    }
+
+    /** The step just added takes {@code millis} by design, on the clock of the video. */
+    private ScenarioBuilder onVideoTime(long millis) {
+        steps.getLast().videoTime = true;
+        return lasting(millis);
     }
 
     public ScenarioBuilder repeat(int times, Consumer<ScenarioBuilder> body) {
@@ -404,7 +462,11 @@ public final class ScenarioBuilder {
         return this;
     }
 
-    /** Overrides the wait timeout for the next step only. */
+    /**
+     * Overrides the wait timeout for the next step only. Without it a step may wait for
+     * {@link ScenarioOptions#defaultTimeoutMs}, on top of the time a step like {@link #waitMs} or
+     * {@link #ticks} was asked to take.
+     */
     public ScenarioBuilder timeoutMs(long ms) {
         nextTimeoutMs = ms;
         return this;
@@ -494,7 +556,7 @@ public final class ScenarioBuilder {
             } else {
                 target[0] = -1;
             }
-        });
+        }).lasting(ticks * 50L);
     }
 
     /** {@link #networkDelay(int, int)} without jitter; {@code 0} turns the delay off. */
@@ -535,6 +597,91 @@ public final class ScenarioBuilder {
                 ctx.repeat("client block entity at " + pos.toShortString());
             }
         });
+    }
+
+    // endregion
+
+    // region camera & time
+
+    /**
+     * Shows the world from somewhere else than the player's eyes, from the next frame until {@link #cameraBack} or the
+     * end of the scenario. The step ends once the chunks in view are drawn. The player stays where they are, and only
+     * what is around them is loaded.
+     *
+     * @param fov vertical field of view in degrees, {@code 0} for the player's own
+     */
+    public ScenarioBuilder camera(Vec3 position, float yaw, float pitch, double fov) {
+        return camera(new HarnessCamera.View(position, yaw, pitch, fov));
+    }
+
+    /** {@link #camera} at {@code from} with {@code to} in the middle of the view. */
+    public ScenarioBuilder cameraBetween(Vec3 from, Vec3 to) {
+        return camera(HarnessCamera.View.between(from, to, 0));
+    }
+
+    public ScenarioBuilder camera(HarnessCamera.View view) {
+        var frames = new int[1];
+        var at = view.position();
+        return add("camera (%.1f %.1f %.1f)".formatted(at.x, at.y, at.z), StepKind.WORLD, ctx -> {
+            HarnessCamera.set(view);
+            // what is visible from a new place is worked out over a few frames
+            if (frames[0]++ < 4 || !ctx.mc().levelRenderer.hasRenderedAllSections()) {
+                ctx.repeat("the chunks in view to be drawn");
+            } else {
+                frames[0] = 0;
+            }
+        });
+    }
+
+    /** Gives the view back to the player. */
+    public ScenarioBuilder cameraBack() {
+        return add("camera back", StepKind.WORLD, ctx -> HarnessCamera.set(null));
+    }
+
+    /**
+     * Stops the game's time from the next frame on: nothing ticks, partial ticks and {@link Util#getNanos()} stand
+     * still, on the integrated server too, while frames are still rendered. {@link #stepTime} lets a chosen amount
+     * pass, so screenshots show the same moments in every run. Lasts until {@link #resumeTime} or the end of the
+     * scenario. Not inside a {@link #take}, which has {@link #gameSpeed(double) gameSpeed(0)} for that.
+     *
+     * <p>It stops right after a tick of the client, and the ticks from there fall on the same moments every time.
+     * Those of the integrated server are its own, up to a tick apart from the client's.
+     *
+     * <p>Waiting for the game while time is held times out. {@link #frames} and {@link #server} still work.
+     */
+    public ScenarioBuilder holdTime() {
+        return add("hold time", StepKind.WAIT, ctx -> {
+            ctx.runner().holdTime();
+            if (ctx.runner().steppedTime().isStepping()) ctx.repeat("the client's next tick");
+        });
+    }
+
+    /**
+     * Lets exactly {@code millis} of game time pass, a sixtieth of a second or a little less per rendered frame, and
+     * holds it again. {@link #holdTime Holds time} first if it is running.
+     */
+    public ScenarioBuilder stepTime(double millis) {
+        var started = new boolean[1];
+        add("step time " + millis + " ms", StepKind.WAIT, ctx -> {
+            ctx.runner().holdTime();
+            var time = ctx.runner().steppedTime();
+            if (!started[0] && !time.isStepping()) {
+                time.step(millis);
+                started[0] = true;
+            }
+            if (time.isStepping()) {
+                ctx.repeat("time to pass");
+            } else {
+                started[0] = false;
+            }
+        });
+        // it takes as many frames whatever the frame rate, so the timeout allows for 4 a second
+        return onVideoTime((long) Math.ceil(millis * 15));
+    }
+
+    /** Lets time run by itself again, from where it was held. */
+    public ScenarioBuilder resumeTime() {
+        return add("resume time", StepKind.WAIT, ctx -> ctx.runner().resumeTime());
     }
 
     // endregion
@@ -790,6 +937,73 @@ public final class ScenarioBuilder {
                 rhythm(Pacing::beforePress, NONE, ctx -> ctx.input().mouseDown(at[0], at[1], button)));
         return paced("releaseAt " + description, StepKind.INPUT,
                 rhythm(Pacing::pressHold, Pacing::afterRelease, ctx -> ctx.input().mouseUp(at[0], at[1], button)));
+    }
+
+    /**
+     * Turns the player's view to {@code yaw} and {@code pitch}, in degrees as F3 shows them, the short way round.
+     * While a take records, it swings there over {@code millis} of video, moving every frame as a mouse does and
+     * easing in and out; it goes on turning while {@link #gameSpeed(double) the game is frozen}. Outside a take
+     * it is there at once.
+     *
+     * <p>For a view the script moves by itself, see
+     * {@link com.lowdragmc.lowdraglib2.uitest.input.InputDriver#turnPlayer}.
+     */
+    public ScenarioBuilder turnTo(float yaw, float pitch, long millis) {
+        return turn("turnTo (%.0f, %.0f)".formatted(yaw, pitch), (ctx, from) -> new float[]{yaw, pitch}, true, millis);
+    }
+
+    /** {@link #turnTo} by an angle from wherever the player looks: to the right and down. {@code 360} is once around. */
+    public ScenarioBuilder turnBy(float yaw, float pitch, long millis) {
+        return turn("turnBy (%.0f, %.0f)".formatted(yaw, pitch), (ctx, from) -> new float[]{from[0] + yaw, from[1] + pitch}, false, millis);
+    }
+
+    /**
+     * {@link #turnTo} a point in the world, asked for every frame, so a target that moves meanwhile is in the
+     * middle of the view when the step ends.
+     */
+    public ScenarioBuilder lookAt(String description, Function<TestContext, Vec3> point, long millis) {
+        return turn("lookAt " + description, (ctx, from) -> {
+            var to = point.apply(ctx).subtract(ctx.requirePlayer().getEyePosition());
+            return new float[]{(float) Math.toDegrees(Math.atan2(-to.x, to.z)),
+                    (float) -Math.toDegrees(Math.atan2(to.y, Math.hypot(to.x, to.z)))};
+        }, true, millis);
+    }
+
+    /**
+     * @param target   yaw and pitch to end at, given those the turn started from
+     * @param shortWay whether to turn at most half a circle to reach that yaw
+     */
+    private ScenarioBuilder turn(String name, BiFunction<TestContext, float[], float[]> target, boolean shortWay, long millis) {
+        var from = new float[2];
+        var startedAt = new long[1];
+        var turning = new boolean[1];
+        var lastYaw = new float[1];
+        add(name, StepKind.INPUT, ctx -> {
+            var player = ctx.requirePlayer();
+            long now = VideoClock.videoNanos();
+            if (!turning[0]) {
+                turning[0] = true;
+                startedAt[0] = now;
+                from[0] = player.getYRot();
+                from[1] = player.getXRot();
+                lastYaw[0] = from[0];
+            }
+            var to = target.apply(ctx, from);
+            // measured from the last answer, so a target crossing behind the player does not reverse the turn
+            if (shortWay) to[0] = lastYaw[0] + Mth.wrapDegrees(to[0] - lastYaw[0]);
+            lastYaw[0] = to[0];
+            float t = ctx.runner().currentTake() == null || millis <= 0 ? 1 : Math.min(1, (now - startedAt[0]) / (millis * 1e6f));
+            float s = t * t * t * (10 - 15 * t + 6 * t * t);
+            ctx.input().turnPlayer(from[0] + (to[0] - from[0]) * s - player.getYRot(),
+                    from[1] + (to[1] - from[1]) * s - player.getXRot());
+            if (t < 1) {
+                ctx.repeat("the view to turn");
+            } else {
+                turning[0] = false;
+            }
+        }).onVideoTime(millis);
+        steps.getLast().paced = true;
+        return this;
     }
 
     /** Scrolls over an element. While a take records, a whole-number amount turns the wheel one notch at a time. */
@@ -1195,12 +1409,15 @@ public final class ScenarioBuilder {
             } else {
                 target[0] = -1;
             }
-        });
+        }).lasting(n * 50L);
     }
 
-    /** Waits {@code ms} milliseconds; inside a recorded take, milliseconds of video time. */
+    /**
+     * Waits {@code ms} milliseconds; inside a recorded take, milliseconds of game time, which is video time
+     * unless {@link #gameSpeed(double)} makes them differ.
+     */
     public ScenarioBuilder waitMs(long ms) {
-        return add("waitMs " + ms, StepKind.WAIT, waitBody(ms));
+        return add("waitMs " + ms, StepKind.WAIT, waitBody(ms, Util::getNanos)).lasting(ms);
     }
 
     /**
@@ -1215,21 +1432,25 @@ public final class ScenarioBuilder {
      * @see #take(String, Consumer)
      */
     public ScenarioBuilder hold(long ms) {
-        var wait = waitBody(ms);
+        var wait = waitBody(ms, VideoClock::videoNanos);
         return add("hold " + ms, StepKind.WAIT, ctx -> {
             if (ctx.runner().isRecording()) wait.run(ctx);
-        });
+        }).onVideoTime(ms);
     }
 
-    private static Step.Body waitBody(long ms) {
-        var until = new long[]{-1};
+    private static Step.Body waitBody(long ms, LongSupplier clock) {
+        var started = new boolean[1];
+        var until = new long[1];
         return ctx -> {
-            long now = Util.getNanos();
-            if (until[0] < 0) until[0] = now + ms * 1_000_000L;
+            long now = clock.getAsLong();
+            if (!started[0]) {
+                started[0] = true;
+                until[0] = now + ms * 1_000_000L;
+            }
             if (now < until[0]) {
                 ctx.repeat(ms + "ms");
             } else {
-                until[0] = -1;
+                started[0] = false;
             }
         };
     }

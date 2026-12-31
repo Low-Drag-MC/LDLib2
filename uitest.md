@@ -32,7 +32,7 @@ Not everything here carries the same confidence. Worth knowing before you rely o
 
 | | |
 |---|---|
-| **Proven by real runs** | opening UIs, selector resolution, transform-correct bounds, hover/click/key/type/focus, the hit-test guard, full-frame and per-element screenshots, the report, failure path, exit codes, Gradle wiring, world bootstrap, scenario isolation, watchdog, background runs (window never focused, physical pointer never moved), headless runs (no window shown, no monitor attached, triggered over SSH) |
+| **Proven by real runs** | opening UIs, selector resolution, transform-correct bounds, hover/click/key/type/focus, the hit-test guard, full-frame and per-element screenshots, the report, failure path, exit codes, Gradle wiring, world bootstrap, scenario isolation, watchdog, background runs (no window ever focused, physical pointer never moved or captured), headless runs (no window shown, no monitor attached, triggered over SSH) |
 | **Written, not yet exercised** | `server(...)` and everything server-side (`useBlock`, `waitForSync`, `waitUntilServer`, `setBlock`, `withBlockEntity`, …), `drag`, `scroll`, `doubleClick`, `shiftClick`, `typeInto`, most `ElementQuery` filters, `/ldlib2_autotest` |
 | **Not built** | UI-tree JSON snapshots + baseline diff, golden-image diff, JUnit XML |
 
@@ -95,6 +95,7 @@ public class FurnaceUiScenario implements UIScenario {
 | `-PldTestWindow=1280x720` | pin the window (default: maximise; 1920x1080 when headless) |
 | `-PldTestGuiScale=3` | run-wide GUI scale (default 2; scenarios can override) |
 | `-PldTestInputMode=REAL` | drive the real OS cursor instead of the logical one (**foreground only**) |
+| `-PldTestLive` | keep one client up and run scenarios when asked, in seconds (see [Iterating](#iterating)) |
 | `-PldTestHeadless` | no visible window; works with no monitor attached (see [Headless runs](#headless-runs)) |
 | `-PldRecord=<selection>` | run `UIRecording`s instead of tests and encode their takes to video (see [Recording video](#recording-video)) |
 
@@ -141,19 +142,43 @@ would normally capture and hide the pointer through `MouseHandler#grabMouse`; th
 as long as a virtual cursor is installed. Captures read the main framebuffer, so they are unaffected
 by focus or occlusion.
 
-Two things are worth knowing:
+From launch to exit, no window of the client takes the keyboard focus, and nothing captures, hides or
+moves the real pointer:
 
-- **The window takes focus once, at launch.** It is created by FML's early-loading window, before any
-  mod code exists, so nothing here can prevent that. After the run arms itself, nothing raises or
-  focuses it again — including the real OS windows the floating-view scenarios open.
+- **The game window opens behind your other windows**, and so do the OS windows the floating-view
+  scenarios open. FML's early loading window takes the focus before any mod code exists, so the Gradle
+  wiring turns it off for the clients it launches, and LDLib2 opens the game window in its place. Both ask
+  for OpenGL 3.3, so a test client has the GL context of a normal one.
+- **`MouseHandler#grabMouse` and `InputConstants.grabOrReleaseMouse` do nothing**, whoever calls them.
 - **OS-delivered input is dropped while a run is active.** Vanilla has no focus guard on
   `MouseHandler#onPress` or `KeyboardHandler#keyPress`, so a stray click on the *unfocused* game
   window really does reach the game and lands in the middle of a run. `RawInputGate` closes that for
   the duration; while it is up, the ways to interrupt a run are the window's close button, the
   watchdog, or killing Gradle.
 
+A client kept open with `-PldTestKeepOpen` behaves like any other once you click into it, until you leave
+it again.
+
+**A mod that calls GLFW itself has to ask first.** LWJGL cannot be patched from a mod, so a direct
+`glfwFocusWindow` or `glfwSetInputMode(window, GLFW_CURSOR, ...)` still goes through:
+
+```java
+if (HarnessClient.mayTakeFocus()) GLFW.glfwFocusWindow(window);
+if (HarnessClient.mayTakeMouse()) GLFW.glfwSetInputMode(window, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_DISABLED);
+```
+
+Both are always true in a client the harness did not launch.
+
 `-PldTestInputMode=REAL` is the one exception and is foreground-only by definition: it warps the real
 cursor and waits for the OS to deliver the event, so it focuses the window and moves your mouse.
+
+The early window is a setting in the game directory's `config/fml.toml` (`earlyWindowControl`), which
+NeoForge reads from nowhere else. The wiring writes `false` right before the client starts. Test, recording and
+live clients have a game directory of their own; where a multi-process client shares one with a client launched by
+hand, a marker file beside the setting makes the next ordinary run put it back. `-PldTestEarlyWindow=true` leaves the
+early window on, for `runParTest` and `runMpTest` too; the client then takes the focus once at launch and says so in
+the log. **If your build does not use `gradle/ldlib2-uitest.gradle`**, set `earlyWindowControl = false` in the game
+directory of your test clients yourself.
 
 ### Headless runs
 
@@ -161,9 +186,7 @@ cursor and waits for the OS to deliver the event, so it focuses the window and m
 machine does not need a monitor at all. A run triggered over SSH, on a box with the display unplugged
 and nobody logged in at the console, produces the same report and the same screenshots.
 
-It is opt-in and leaves nothing behind. Without the flag every code path is the one that was there
-before — the window is maximised and shown exactly as it used to be, so a run you want to *watch*
-still behaves like one.
+It is opt-in: without the flag the window is maximised and visible, so you can watch the run.
 
 ```
 gradlew runClient  -PldTest=all   -PldTestHeadless
@@ -180,28 +203,17 @@ place: captures download the main render target's colour texture rather than rea
 and `SYNTHETIC` input dispatches straight into `Screen`. What the flag actually does is stop the
 runner asking the window system for things a display-less machine cannot answer:
 
-- **The window is hidden** (`glfwHideWindow`) instead of maximised, and a size is pinned instead of
-  being read off the monitor — see [Resolution](#resolution) below.
-- **FML's early loading window is disabled.** It calls `glfwGetPrimaryMonitor` and treats `NULL` as
-  fatal, so it dies long before Minecraft is reached — behind a modal dialog nobody is there to
-  dismiss, so the run *hangs* rather than fails. Minecraft's own `Window` handles a null monitor
-  fine. NeoForge keeps this setting in `FMLConfig`, which has no system-property override, so the
-  Gradle wiring writes `earlyWindowControl = false` into the run directory's `config/fml.toml`. That
-  file is shared with ordinary interactive runs, so the flip is recorded in a marker file beside it
-  and undone by the **next run that does not ask for headless** — which puts back exactly what this
-  build turned off, and only that: no marker, no restore, so a developer who disabled the early
-  window for their own reasons keeps it disabled. A marker rather than a finalizer task holding the
-  list in memory, for two reasons: with Gradle's configuration cache on, two tasks are each
-  serialised their own copy of a captured collection, so a finalizer would always find nothing to
-  restore; and a file on disk survives Gradle itself being killed, which a finalizer cannot.
+- **The window is created hidden** and never shown, and so is every OS window a scenario opens. A size
+  is pinned instead of being read off the monitor — see [Resolution](#resolution) below.
+- **FML's early loading window is off**, as in every [background run](#background-runs). Here it would
+  do worse than take the focus: it treats a missing monitor as fatal, behind a modal dialog nobody is
+  there to dismiss, so the run would *hang* rather than fail. Minecraft's own `Window` handles a null
+  monitor fine.
 - **Vsync is off.** The runner advances one step per rendered frame, so the frame rate is the clock
   the whole run keeps, and what a hidden window's swap interval does is a driver decision.
 - **`-PldTestInputMode=REAL` is rejected**, not downgraded, and rejected at Gradle configuration time
   so it costs nothing. Real input needs a focusable window; accepting it here would let a run pass
   while testing nothing.
-
-The bullet above about the window taking focus once at launch does not apply — with the early window
-gone, nothing is ever shown or focused.
 
 #### Resolution
 
@@ -239,8 +251,8 @@ no primary monitor. A malformed `WxH` falls back to it rather than aborting the 
 
 #### When it is not the harness
 
-None of this touches the graphics stack below GLFW. A headless run still needs a real GPU OpenGL 3.2
-core context, and on Windows the ICD is bound to a display device: RDP replaces the console session's
+None of this touches the graphics stack below GLFW. A headless run still needs a real GPU OpenGL 3.3
+or newer core context, and on Windows the ICD is bound to a display device: RDP replaces the console session's
 display driver, and some drivers fall back to GDI Generic (OpenGL 1.1) with nothing attached, which
 Minecraft cannot start on.
 
@@ -358,6 +370,36 @@ Directing steps, all no-ops outside a recording take so they cost a test run not
   video, and `zoomOut(ms)` glides back. The UI and pointer are magnified; captions and keys keep their
   size.
 
+Two more kinds of steps direct what the *game* does. Outside a take the view turns at once and the speed
+stays as it is:
+
+- `turnTo(yaw, pitch, ms)`, `turnBy(yaw, pitch, ms)` and `lookAt(description, ctx -> point, ms)` turn the
+  player's view, starting and stopping gently, a little **every frame**. `lookAt` follows a point that
+  moves. Setting the player's rotation in a `step` or on the server does not do that: it changes the view
+  once a tick, 20 times a second, and the video shows it. For a turn of your own, call
+  `ctx.input().turnPlayer(yawDegrees, pitchDegrees)` from a step that runs every frame.
+- `gameSpeed(factor)` sets how much game time passes per second of video: `0.25` for slow motion, `0`
+  to freeze, `2` for fast forward, `1` for normal. `gameSpeed(factor, ms)` changes it gradually. A take
+  starts and ends at normal speed.
+
+```java
+s.take("impact", t -> t
+    .turnTo(135, 20, 1200)
+    .step("Fire", ctx -> fire(ctx))
+    .gameSpeed(0.1, 400)                        // ease into slow motion
+    .lookAt("the explosion", ctx -> centre, 1500)
+    .gameSpeed(0).hold(1000)                    // a still moment; the camera could move on
+    .gameSpeed(1, 300));
+```
+
+Slow motion is real, not stretched: client and server tick less often and partial ticks fill every frame
+in between, so motion stays smooth at any factor. Captions, spotlights, zooms, view turns, click ripples and
+`hold` run on **video time** and keep their pace; `waitMs`, `ticks`, `serverTicks`, gestures and everything
+the game animates through `Util` run on **game time**, so `waitMs(1000)` at `gameSpeed(0.1)` fills ten seconds of video.
+Waiting for game time while the game is frozen fails when the step times out, and the message says why.
+From code of your own, `VideoClock.setGameSpeed(factor)` can be called every frame, and
+`VideoClock.videoNanos()` is the time to animate on for anything that should ignore slow motion.
+
 Next to `<take>.mp4` a take writes `<take>.png` (poster), one `.vtt` per caption language, and
 `<take>.timeline.json`: the video time of every step, press, key, scroll, caption, spotlight and zoom.
 All of them are listed in the report on the take's closing step.
@@ -384,9 +426,9 @@ point variants resolve their target once, so a click that closes what it clicked
 dropdown candidate) still releases.
 
 **Time is stepped, not sampled.** While a take records, every rendered frame becomes exactly one video
-frame and advances `Util.getNanos()` by exactly `1/fps` seconds, however long that frame took to render,
-read back and encode. Client ticks, the integrated server, transitions, the caret blink, `waitMs` and
-`hold` all run on that clock, so the video never stutters or drops a frame, on any machine and at any
+frame and advances `Util.getNanos()` by exactly `1/fps` seconds (times the game speed), however long that frame took to render,
+read back and encode. Client ticks, the integrated server, transitions, the caret blink and
+`waitMs` all run on that clock, so the video never stutters or drops a frame, on any machine and at any
 resolution. A take renders faster than real time when it can (the run finishes sooner), and slower when
 it must (the video is unaffected). When it runs ahead, it waits each frame for the integrated server to
 tick up to video time, so what the server drives keeps pace in the video. The `video_clock` recording
@@ -421,14 +463,131 @@ Measured on an RTX 4080 SUPER, with headless runs, NVENC and a full-window take:
 The window must not be resized during a take. A take a scenario aborts out of is still closed and keeps
 what it recorded.
 
+While a take records, the video grows in `<take>.recording.mp4`, a file that can be played up to its last
+second whatever happens to the client or to ffmpeg. When the take ends it is repackaged, without encoding
+again, into `<take>.mp4` with its index at the front, for the web. A `.recording.mp4` still there after a
+run is a take that was cut off. If ffmpeg stops during a take, or stops accepting frames, the step fails
+and says which, with ffmpeg's exit code and where its log is; the video up to there is still made.
+
 ### Iterating
 
 A cold run spends most of its wall clock on Gradle, mod loading and world creation — none of which
-changes between attempts. While working on a scenario:
+changes between attempts. A **live client** stays up, takes over what you changed and runs what you ask for:
 
 ```
-gradlew runClient -PldTest=my_scenario -PldTestKeepOpen
-# then, in the running game, as many times as you like:
+gradlew runClient -PldTestLive -PldTestHeadless            # once, in the background
+PORT=$(cat build/ldlib2-live/port)                         # there as soon as it takes requests
+
+gradlew classes                                            # after a change to code or resources
+curl -sN localhost:$PORT/run -d scenarios=my_scenario
+```
+```
+{"job":4,"state":"accepted","request":"run"}
+{"job":4,"state":"reloaded","classes":["my.mod.Furnace"],"resources":[],"packs":false,"millis":271}
+{"job":4,"state":"running","scenario":"my_scenario"}
+{"job":4,"state":"passed","seconds":4.8,"scenarios":"1/1","checks":"13/13","report":".../jobs/4/report.json"}
+```
+
+The answer is one JSON object per line, as things happen; the last line is the outcome. Without
+`-PldTestHeadless` the window is visible and stays in the background, like that of any other run.
+
+| Request | |
+|---|---|
+| `POST /run` | `scenarios=<selection>` as in `-PldTest`, or `recordings=<selection>` as in `-PldRecord`; `exclude=` |
+| `POST /shots` | screenshots of the world from several cameras at several moments, see below |
+| `POST /screenshot` | the frame on screen now; `name=` |
+| `POST /reload` | takes over changes without running anything; `all=true` reloads every resource whether it changed or not |
+| `POST /quit` | ends the client |
+| `GET /` | what it is doing, what it can take over, and whether it still renders frames |
+| `GET /jobs/<id>` | the answer to an earlier request again |
+
+Parameters go in the URL or the body, as a form or as JSON. Requests are carried out one after the other;
+`wait=false` answers right after `accepted`.
+
+| Last `state` | |
+|---|---|
+| `passed` / `failed` | the scenarios ran. `failed` lists `failures`, and `captures` has the screenshots |
+| `restart_needed` | **nothing ran**, because of a change only a restart takes over; `reasons` says which and why |
+| `done` | for requests that run no scenario |
+| `error` | the request could not be carried out, see `error` |
+
+If the connection ends without one of these, the client is gone. A client that hangs answers `failed` with status
+`HUNG` when the watchdog (`-PldTestWatchdogSec`, 90 by default) ends it.
+
+**Every run starts clean**: no screen open, the options of a fresh run, no input held, and a new world. With
+`world=keep` it reuses the loaded world, which saves a few seconds and leaves in it what the last run did.
+
+**Before every run the client takes over what is different on disk**, or refuses to run. The classes and resources
+of every mod that runs from folders are compared by content; mods in jars are not looked at.
+
+- *Classes* are redefined with what the game's class loader makes of the new file, mixins included. On a JetBrains
+  Runtime that covers new methods and fields; any other JVM only takes over changed code inside methods. `GET /`
+  says which it is (`takesOver`).
+- *Scenarios and recordings* are registered when they are new and dropped when they are gone. Other new classes load
+  when they are used.
+- *Resources* are reloaded with the resource packs. A change under `data/` also gets the run a new world.
+- *A restart is needed* for a changed static initializer or Kotlin constant (static fields keep their values), a mixin,
+  a class in a new package, a class whose registration by annotation is new, different or gone, changed
+  `@SubscribeEvent` methods, a file under `META-INF`, and on an ordinary JVM any new or removed method or field.
+
+`force=true` goes ahead anyway with what can be taken over. The answer then lists the rest under `stale`, and so does
+every later one until the client restarts or the change is put back.
+
+If a pack does not load or a listener throws, the request ends in `error`, and the next one tries again.
+
+A build while a run is going on is not taken over until the next one. The answer then has `changedDuringRun` with the
+classes and files that changed: a class loads when it is first used, so the result may be of old and new code mixed. Run
+it again.
+
+What the client cannot see is state that was made from the old code: a map filled while the game started, an object
+that exists already, a lambda registered as a listener. If a result makes no sense, restart before you doubt the code.
+
+**Caches of your own** that do not follow a resource reload get an event, on the game bus and the render thread, after
+classes were redefined and before the packs are reloaded:
+
+```java
+@SubscribeEvent
+public static void onLiveReload(LiveReloadEvent event) {
+    MyShaders.dropAll();
+    event.changedResources().stream().filter(path -> path.startsWith("assets/mymod/shaders/")).forEach(event::handle);
+}
+```
+
+`handle` says that the listener has taken care of a file. If every changed file is taken care of, the packs are not
+reloaded, which is a matter of milliseconds instead of five seconds or so.
+
+#### Shots
+
+`/shots` runs commands in an empty world and takes a screenshot from each camera at each moment:
+
+```
+curl -sN localhost:$PORT/shots -d '{
+  "commands": ["summon minecraft:lightning_bolt 8 -60 8"],
+  "at": [0, 100, 250],
+  "player": [8, -60, 0],
+  "cameras": [
+    {"name": "front", "from": [8, -57, 16], "to": [8, -58, 8]},
+    {"name": "top",   "from": [8, -45, 8.1], "to": [8, -60, 8], "fov": 50}
+  ]}'
+```
+
+`at` is milliseconds of game time after the commands. Time is held in between, so all cameras see the same instant,
+and whatever the client animates without random numbers looks the same every time. The commands are run by the player
+with all permissions, client commands too, and one that fails fails the request with what it said. `player` matters
+because only the chunks around the player are loaded; a flat test world has its surface at y = -60. A camera takes
+`yaw` and `pitch` instead of `to`, and sees the player like anything else in the world. Without `cameras` the shots show
+what the player sees. Blocks a command places
+arrive with the next server tick, so not yet at 0.
+
+A scenario does the same with `holdTime()`, `stepTime(ms)`, `resumeTime()`, `camera(...)`, `cameraBetween(from, to)`
+and `cameraBack()`. While time is held, steps that wait for the game (`ticks`, `waitMs`) time out; `settleMs` and
+`frames` go on as usual.
+
+#### By hand
+
+In a client kept open with `-PldTestKeepOpen`, or a visible live one:
+
+```
 /ldlib2_autotest run my_scenario
 /ldlib2_autotest list
 ```
@@ -451,6 +610,10 @@ s.step("anything on the client thread", ctx -> { ... })   // TestContext
 **Open UI** — `openScreenTest` `openScreen` `openModularUI` `useBlock` `awaitScreen`
 `awaitModularUI` `awaitElement` `closeScreen`
 
+**View** — `turnTo` `turnBy` `lookAt` `camera` `cameraBetween` `cameraBack`
+
+**Time** — `holdTime` `stepTime` `resumeTime`
+
 **Input** — `hover` `click` `rightClick` `middleClick` `shiftClick` `doubleClick` `clickAt` `scroll`
 `drag` `dragTo` `focus` `blur` `key` `keyDown` `keyUp` `type` `typeInto`
 
@@ -465,7 +628,11 @@ s.step("anything on the client thread", ctx -> { ... })   // TestContext
 
 **Structure** — `group` `repeat` `teardown` `teardownServer` `settleMs` `timeoutMs` `log`
 
-**Video** — `take` `hold` `caption` `spotlight` `clearSpotlight` `zoom` `zoomTo` `zoomOut`
+**Video** — `take` `hold` `caption` `spotlight` `clearSpotlight` `zoom` `zoomTo` `zoomOut` `gameSpeed`
+
+`timeoutMs` (5 seconds by default) is how long a step may wait for something that never happens. Steps that
+take a known time - `waitMs`, `hold`, `ticks`, `serverTicks`, `turnTo`, `zoom` - get that time on top of
+it, so `waitMs(14_000)` needs no `timeoutMs` of its own.
 
 ### A slow connection
 
@@ -736,11 +903,12 @@ Adopting it downstream mirrors the solo harness: write `MPScenario`s in `src/mai
 
 | Package | Contents |
 |---|---|
-| `com.lowdragmc.lowdraglib2.uitest` | public API + engine: `UIScenario`, `UIRecording`, `ScenarioBuilder`, `TestContext`, `ServerContext`, `UITestRunner`, and the shard split (`ShardPlan`, `ShardWeights`) |
+| `com.lowdragmc.lowdraglib2.uitest` | public API + engine: `UIScenario`, `UIRecording`, `ScenarioBuilder`, `TestContext`, `ServerContext`, `UITestRunner`, `HarnessClient` for mods that call GLFW, and the shard split (`ShardPlan`, `ShardWeights`) |
 | `...uitest.input` | `InputDriver`, synthetic/real drivers, `Keys`, `WindowInput` (a UI in its own OS window) |
 | `...uitest.target` | selector validation, stable element paths, text extraction |
 | `...uitest.capture` | framebuffer readback and cropping |
 | `...uitest.record` | video takes: the stepped clock, GPU YUV conversion, ffmpeg encoding |
+| `...uitest.live` | the live client: HTTP requests, class and resource reloading, `LiveReloadEvent` |
 | `...uitest.report` | report model and writer |
 | `...uitest.par` | `ParallelTestOrchestrator` (no Minecraft imports); Gradle wiring in `gradle/ldlib2-uitest-par.gradle` |
 | `...uitest.proc` | `ChildBuilds`, shared by both orchestrators for launching and reaping child Gradle builds |
