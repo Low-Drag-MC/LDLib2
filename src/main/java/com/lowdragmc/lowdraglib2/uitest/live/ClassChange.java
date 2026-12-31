@@ -1,20 +1,24 @@
 package com.lowdragmc.lowdraglib2.uitest.live;
 
+import org.jetbrains.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.util.Textifier;
 import org.objectweb.asm.util.TraceMethodVisitor;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -43,9 +47,19 @@ record ClassChange(List<String> members, List<String> launchOnly, List<String> n
     private static final Set<String> LIVE_REGISTRIES = Set.of("ldlib2:ui_scenario", "ldlib2:ui_recording");
 
     /** For a class the client has not loaded, which it will read from the new file when it does. */
-    static ClassChange ofUnloaded(byte[] before, byte[] now) {
+    static ClassChange ofUnloaded(byte @Nullable [] before, byte[] now) {
         var launchOnly = new ArrayList<String>();
         compareRegistration(before == null ? null : read(before), read(now), launchOnly);
+        return new ClassChange(List.of(), launchOnly, List.of());
+    }
+
+    /** For a class whose file was deleted. Nothing asks for it once its users are new, unless the game knows it by itself. */
+    static ClassChange ofDeleted(byte[] before) {
+        var launchOnly = new ArrayList<String>();
+        var old = read(before);
+        if (has(old, MIXIN) || !registrations(old).isEmpty()) {
+            launchOnly.add("it was deleted, but what it did when the game started stays");
+        }
         return new ClassChange(List.of(), launchOnly, List.of());
     }
 
@@ -76,6 +90,13 @@ record ClassChange(List<String> members, List<String> launchOnly, List<String> n
         if (!code(oldMethods.get("<clinit>()V")).equals(code(newMethods.get("<clinit>()V")))) {
             launchOnly.add("its static initializer changed, and that has run already: static fields keep their old values");
         }
+        newFields.forEach((key, field) -> {
+            var oldField = oldFields.get(key);
+            // javac copies a constant to wherever it is used, kotlinc reads the field of a val
+            if (oldField != null && !Objects.equals(oldField.value, field.value) && reads(current, field.name)) {
+                launchOnly.add("the constant " + field.name + " changed, and static fields keep their old values");
+            }
+        });
         if (!subscribers(oldMethods.values()).equals(subscribers(newMethods.values()))) {
             launchOnly.add("its @SubscribeEvent methods changed, and those are registered already");
         }
@@ -89,38 +110,39 @@ record ClassChange(List<String> members, List<String> launchOnly, List<String> n
     }
 
     private static boolean isScenario(ClassNode node) {
-        for (var annotation : annotations(node)) {
-            if (annotation.desc.equals(REGISTER_CLIENT)) {
-                var registry = value(annotation, "registry");
-                return registry instanceof String name && LIVE_REGISTRIES.contains(name);
-            }
-        }
-        return false;
+        return annotations(node).stream().anyMatch(ClassChange::isOfScenario);
     }
 
-    private static void compareRegistration(ClassNode old, ClassNode current, List<String> launchOnly) {
-        if (has(current, MIXIN)) {
+    private static boolean isOfScenario(AnnotationNode annotation) {
+        return annotation.desc.equals(REGISTER_CLIENT) && value(annotation, "registry") instanceof String registry && LIVE_REGISTRIES.contains(registry);
+    }
+
+    private static void compareRegistration(@Nullable ClassNode old, ClassNode current, List<String> launchOnly) {
+        if (has(current, MIXIN) || old != null && has(old, MIXIN)) {
             launchOnly.add("it is a mixin, and mixins are applied while the game loads the class they change");
             return;
         }
-        if (isScenario(current)) return;
         var before = old == null ? Set.<String>of() : registrations(old);
-        for (var registration : registrations(current)) {
-            if (!before.contains(registration)) {
-                launchOnly.add("it is registered by " + registration + ", and those are looked for only at launch");
-            }
-        }
+        var now = registrations(current);
+        if (before.equals(now)) return;
+        launchOnly.add((now.isEmpty() ? "it is no longer registered by " + String.join(", ", before) : "it is registered by " + String.join(", ", now))
+                + ", which is looked for only at launch");
     }
 
     private static Set<String> registrations(ClassNode node) {
-        return annotations(node).stream().filter(annotation -> FOUND_AT_LAUNCH.contains(annotation.desc))
-                .map(annotation -> "@" + annotation.desc.substring(annotation.desc.lastIndexOf('/') + 1, annotation.desc.length() - 1)
-                        + (annotation.values == null ? "" : annotation.values.stream().map(ClassChange::text).collect(Collectors.joining(" ", "(", ")"))))
-                .collect(Collectors.toSet());
+        return annotations(node).stream().filter(annotation -> FOUND_AT_LAUNCH.contains(annotation.desc) && !isOfScenario(annotation))
+                .map(ClassChange::text).collect(Collectors.toCollection(TreeSet::new));
     }
 
     private static String text(Object value) {
-        return value instanceof String[] constant ? constant[1] : String.valueOf(value);
+        return switch (value) {
+            case AnnotationNode annotation -> "@" + annotation.desc.substring(annotation.desc.lastIndexOf('/') + 1, annotation.desc.length() - 1)
+                    + (annotation.values == null ? "" : text(annotation.values));
+            case List<?> values -> values.stream().map(ClassChange::text).collect(Collectors.joining(" ", "(", ")"));
+            // the type and name of an enum constant
+            case String[] constant -> constant[1];
+            default -> value.getClass().isArray() ? Arrays.deepToString(new Object[]{value}) : value.toString();
+        };
     }
 
     private static Object value(AnnotationNode annotation, String name) {
@@ -172,6 +194,16 @@ record ClassChange(List<String> members, List<String> launchOnly, List<String> n
         current.forEach((key, member) -> {
             if (!old.containsKey(key) && !name.apply(member).equals("<clinit>")) out.add("added " + kind + " " + name.apply(member));
         });
+    }
+
+    private static boolean reads(ClassNode node, String staticField) {
+        for (var method : node.methods) {
+            for (var instruction : method.instructions) {
+                if (instruction instanceof FieldInsnNode field && field.getOpcode() == Opcodes.GETSTATIC
+                        && field.owner.equals(node.name) && field.name.equals(staticField)) return true;
+            }
+        }
+        return false;
     }
 
     /** The instructions of a method as text, without line numbers: code that only moved did not change. */

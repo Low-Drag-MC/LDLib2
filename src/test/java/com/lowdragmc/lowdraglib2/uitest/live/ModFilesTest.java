@@ -78,10 +78,29 @@ class ModFilesTest {
     }
 
     @Test
-    void aClassThatWasGoneForAMomentIsComparedWithWhatRuns() throws IOException {
+    void aClassThatIsGoneIsComparedWithWhatRunsWhenItComesBack() throws IOException {
         Files.delete(root.resolve("a/B.class"));
-        assertTrue(files.scan().isEmpty());
+        for (int i = 0; i < 2; i++) {
+            var gone = files.scan().gone();
+            assertEquals(1, gone.size());
+            assertEquals("a/B.class", gone.getFirst().path());
+            assertArrayEquals("old".getBytes(), gone.getFirst().before());
+        }
         write("a/B.class", "new");
-        assertArrayEquals("old".getBytes(), files.scan().classes().getFirst().before());
+        var changes = files.scan();
+        assertTrue(changes.gone().isEmpty());
+        assertArrayEquals("old".getBytes(), changes.classes().getFirst().before());
+    }
+
+    @Test
+    void twoModsCanHaveAFileOfTheSameName(@TempDir Path other) throws IOException {
+        Files.writeString(other.resolve("pack.mcmeta"), "old");
+        write("pack.mcmeta", "old");
+        files = new ModFiles(List.of(root, other));
+        write("pack.mcmeta", "new");
+        Files.writeString(other.resolve("pack.mcmeta"), "new, too");
+        assertEquals(List.of("pack.mcmeta", "pack.mcmeta"), files.scan().resources());
+        files.accept("pack.mcmeta");
+        assertTrue(files.scan().isEmpty());
     }
 }

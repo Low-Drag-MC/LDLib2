@@ -21,16 +21,17 @@ import java.util.zip.CRC32;
  */
 final class ModFiles {
 
-    /** @param before the content taken over last, {@code null} for a file that is new and for anything but a class */
+    /** @param before the content taken over last, {@code null} for a file that is new */
     record Change(String path, byte[] before, byte[] now) {
         boolean isNew() {
             return before == null;
         }
     }
 
-    record Changes(List<Change> classes, List<String> resources) {
+    /** @param gone classes there are no files of any more, with their last content; never accepted */
+    record Changes(List<Change> classes, List<String> resources, List<Change> gone) {
         boolean isEmpty() {
-            return classes.isEmpty() && resources.isEmpty();
+            return classes.isEmpty() && resources.isEmpty() && gone.isEmpty();
         }
     }
 
@@ -46,12 +47,13 @@ final class ModFiles {
     private final Map<Path, Known> known = new HashMap<>();
     /** What the last {@link #scan} read, moved to {@link #known} once it is taken over. */
     private final Map<Path, Known> pending = new HashMap<>();
-    private final Map<String, Path> pendingPaths = new HashMap<>();
+    /** Files by path within their mod; two mods can have one of the same name. */
+    private final Map<String, List<Path>> pendingPaths = new HashMap<>();
 
     ModFiles(Collection<Path> roots) throws IOException {
         this.roots = roots.stream().map(path -> path.toAbsolutePath().normalize()).distinct().filter(Files::isDirectory).toList();
         scan();
-        pending.keySet().forEach(file -> known.put(file, pending.get(file)));
+        known.putAll(pending);
         pending.clear();
         pendingPaths.clear();
     }
@@ -66,6 +68,7 @@ final class ModFiles {
         pendingPaths.clear();
         var classes = new ArrayList<Change>();
         var resources = new ArrayList<String>();
+        var gone = new ArrayList<Change>();
         for (var root : roots) {
             var seen = new HashSet<Path>();
             Files.walkFileTree(root, new SimpleFileVisitor<>() {
@@ -89,7 +92,7 @@ final class ModFiles {
                         return FileVisitResult.CONTINUE;
                     }
                     pending.put(file, now);
-                    pendingPaths.put(path, file);
+                    pendingPaths.computeIfAbsent(path, key -> new ArrayList<>()).add(file);
                     if (isClass) {
                         classes.add(new Change(path, before == null ? null : before.content, content));
                     } else {
@@ -100,26 +103,29 @@ final class ModFiles {
             });
             for (var file : List.copyOf(known.keySet())) {
                 if (!file.startsWith(root) || seen.contains(file)) continue;
-                // A class that is gone still runs where it is loaded, and nothing asks for it once its users are new.
-                // It stays known: in the middle of a build a class is gone for a moment and comes back different.
-                if (known.get(file).content != null) continue;
                 var path = root.relativize(file).toString().replace('\\', '/');
+                var content = known.get(file).content;
+                if (content != null) {
+                    // stays known: it can come back different, and is still loaded as it was
+                    gone.add(new Change(path, content, null));
+                    continue;
+                }
                 resources.add(path);
-                pendingPaths.put(path, file);
+                pendingPaths.computeIfAbsent(path, key -> new ArrayList<>()).add(file);
             }
         }
-        return new Changes(classes, resources);
+        return new Changes(classes, resources, gone);
     }
 
-    /** The client now runs with what the last {@link #scan} found at {@code path}. */
+    /** The client now runs with what the last {@link #scan} found at {@code path}, in every mod that has it. */
     void accept(String path) {
-        var file = pendingPaths.get(path);
-        if (file == null) return;
-        var now = pending.get(file);
-        if (now == null) {
-            known.remove(file);
-        } else {
-            known.put(file, now);
+        for (var file : pendingPaths.getOrDefault(path, List.of())) {
+            var now = pending.get(file);
+            if (now == null) {
+                known.remove(file);
+            } else {
+                known.put(file, now);
+            }
         }
     }
 

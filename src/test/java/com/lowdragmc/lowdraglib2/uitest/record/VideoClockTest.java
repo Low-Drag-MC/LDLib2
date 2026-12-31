@@ -60,9 +60,27 @@ class VideoClockTest {
     }
 
     @Test
+    void holdingTimeStopsTheGameButNotTheClockOfThoseWhoWatch() throws InterruptedException {
+        long video = VideoClock.videoNanos();
+        VideoClock.beginHolding(60);
+        long game = Util.getNanos();
+        for (int i = 0; i < 600; i++) VideoClock.advanceFrame();
+        assertEquals(game, Util.getNanos());
+        VideoClock.setGameSpeed(1);
+        for (int i = 0; i < 6; i++) VideoClock.advanceFrame();
+        assertEquals(100_000_000L, Util.getNanos() - game);
+        Thread.sleep(20);
+        long passed = VideoClock.videoNanos() - video;
+        assertTrue(passed >= 20_000_000L && passed < 5_000_000_000L, "606 frames are not 10 s: " + passed);
+        VideoClock.endStepping();
+        assertTrue(VideoClock.videoNanos() - video < 5_000_000_000L);
+    }
+
+    @Test
     void takesDoNotNest() {
         VideoClock.beginStepping(60);
         assertThrows(IllegalStateException.class, () -> VideoClock.beginStepping(60));
+        assertThrows(IllegalStateException.class, () -> VideoClock.beginHolding(60));
     }
 
     @Test

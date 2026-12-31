@@ -16,19 +16,22 @@ import com.lowdragmc.lowdraglib2.uitest.UITestRunner;
 import com.lowdragmc.lowdraglib2.uitest.capture.FrameCapture;
 import com.lowdragmc.lowdraglib2.uitest.report.RunReport;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.server.IntegratedServer;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.common.NeoForge;
+import org.apache.commons.io.FileUtils;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -46,17 +49,10 @@ import java.util.function.Supplier;
  * any more.
  */
 @OnlyIn(Dist.CLIENT)
-public final class LiveSession {
+public final class LiveSession implements LiveServer.Desk {
 
     /** A hidden client nobody waits for should not keep the graphics card busy. */
     private static final int IDLE_FPS = 10;
-
-    private static final Map<String, Set<String>> PARAMETERS = Map.of(
-            "run", Set.of("scenarios", "recordings", "exclude", "world", "force", "wait"),
-            "shots", Set.of("commands", "at", "cameras", "player", "world", "force", "wait"),
-            "reload", Set.of("all", "force", "wait"),
-            "screenshot", Set.of("name", "wait"),
-            "quit", Set.of("wait"));
 
     @Nullable
     private static LiveSession active;
@@ -78,25 +74,49 @@ public final class LiveSession {
     private volatile LiveJob previous;
     /** What is different on disk and stays so until a restart, by class or file, as of the last request that looked. */
     private volatile Map<String, List<String>> stale = Map.of();
+    /**
+     * What was taken over and still has to be made known to the caches. Kept until that has worked: a listener that
+     * throws or a pack that does not load must not leave the next run with what was made from the old files.
+     */
+    private final Set<String> owedClasses = new LinkedHashSet<>();
+    private final Set<String> owedResources = new LinkedHashSet<>();
+    private final Set<String> owedScenarios = new LinkedHashSet<>();
+    private boolean owedEverything;
+    /** The world that was loaded when a data pack changed. Those are read when a world opens, so it has the old one. */
+    private WeakReference<IntegratedServer> outdatedWorld = new WeakReference<>(null);
     @Nullable
     private CompletableFuture<Void> packReload;
     private Runnable afterPackReload;
 
     private LiveSession(int port) throws IOException {
+        Files.createDirectories(directory);
+        clearOldResults();
         reloader = new ClassReloader(directory);
         server = new LiveServer(this, port);
-        Files.createDirectories(directory);
-        Files.writeString(directory.resolve("port"), String.valueOf(server.port()));
+        // whoever waits for the file must not find it empty
+        var unfinished = directory.resolve("port.new");
+        Files.writeString(unfinished, String.valueOf(server.port()));
+        Files.move(unfinished, directory.resolve("port"), StandardCopyOption.REPLACE_EXISTING);
         Runtime.getRuntime().addShutdownHook(new Thread(this::deletePort, "ldlib2-uitest-live-port"));
         LDLib2.LOGGER.info("[uitest] live client on http://localhost:{} takes over {}; watching {}",
                 server.port(), reloader.capability(), reloader.watched());
     }
 
+    /** Jobs are counted from 1 in every client, so those of the last one would mix with this one's. */
+    private void clearOldResults() throws IOException {
+        FileUtils.deleteQuietly(directory.resolve("jobs").toFile());
+        try (var files = Files.newDirectoryStream(directory, "agent-*.jar")) {
+            files.forEach(jar -> FileUtils.deleteQuietly(jar.toFile()));
+        }
+    }
+
     private void deletePort() {
+        var file = directory.resolve("port");
         try {
-            Files.deleteIfExists(directory.resolve("port"));
+            // a client started since may have written its own
+            if (Files.readString(file).equals(String.valueOf(server.port()))) Files.delete(file);
         } catch (IOException ignored) {
-            // the next live client writes its own
+            // gone already
         }
     }
 
@@ -119,40 +139,24 @@ public final class LiveSession {
 
     // region answering threads
 
-    /** @throws IllegalArgumentException when the request makes no sense, before anything is queued */
-    synchronized LiveJob submit(String kind, JsonObject request) {
+    @Override
+    public synchronized LiveJob submit(LiveRequest request) {
         if (quitting) throw new IllegalStateException("the client is shutting down");
-        for (var name : request.keySet()) {
-            // a misspelt "force" must not go unnoticed
-            if (!PARAMETERS.get(kind).contains(name)) {
-                throw new IllegalArgumentException("/" + kind + " does not know '" + name + "', only " + new TreeSet<>(PARAMETERS.get(kind)));
-            }
-        }
-        List.of("force", "all", "wait").forEach(name -> flag(request, name, false));
-        if (kind.equals("run") && text(request, "scenarios").isEmpty() && text(request, "recordings").isEmpty()) {
-            throw new IllegalArgumentException("say what to run: scenarios=<selection> or recordings=<selection>, as in -PldTest and -PldRecord");
-        }
-        if (kind.equals("run") && !text(request, "scenarios").isEmpty() && !text(request, "recordings").isEmpty()) {
-            throw new IllegalArgumentException("a run is of scenarios or of recordings, not of both");
-        }
-        var world = text(request, "world");
-        if (!world.isEmpty() && !world.equals("fresh") && !world.equals("keep")) {
-            throw new IllegalArgumentException("world is fresh or keep, not " + world);
-        }
-        if (kind.equals("shots")) Shots.of(request);
-        var job = new LiveJob(++lastId, kind, request);
+        var job = new LiveJob(++lastId, request);
         jobs.put(job.id, job);
         jobs.remove(job.id - 50);
         waiting.add(job);
         return job;
     }
 
+    @Override
     @Nullable
-    LiveJob job(String id) {
+    public LiveJob job(String id) {
         return id.matches("\\d{1,9}") ? jobs.get(Integer.parseInt(id)) : null;
     }
 
-    JsonObject status() {
+    @Override
+    public JsonObject status() {
         var status = new JsonObject();
         var running = current;
         status.addProperty("state", quitting ? "quitting" : !ready ? "starting" : running != null ? "busy" : "idle");
@@ -166,19 +170,6 @@ public final class LiveSession {
         status.add("watching", LiveServer.array(reloader.watched().stream().map(Path::toString).toList()));
         addStale(status);
         return status;
-    }
-
-    static boolean flag(JsonObject request, String name, boolean otherwise) {
-        if (!request.has(name)) return otherwise;
-        return switch (request.get(name).getAsString()) {
-            case "true", "1" -> true;
-            case "false", "0" -> false;
-            default -> throw new IllegalArgumentException(name + " is true or false, not " + request.get(name));
-        };
-    }
-
-    private static String text(JsonObject request, String name) {
-        return request.has(name) ? request.get(name).getAsString().trim() : "";
     }
 
     // endregion
@@ -199,7 +190,8 @@ public final class LiveSession {
             continueAfterPackReload();
             return;
         }
-        if (current != null) return;
+        // one started by hand with /ldlib2_autotest is not to have its code changed under it
+        if (current != null || UITestRunner.isRunning()) return;
         var next = waiting.poll();
         if (next == null) {
             if (HarnessClient.isHidden()) minecraft.getWindow().setFramerateLimit(IDLE_FPS);
@@ -215,29 +207,27 @@ public final class LiveSession {
     }
 
     private void begin(LiveJob job) throws IOException {
-        switch (job.kind) {
+        switch (job.request.kind()) {
             case "screenshot" -> screenshot(job);
             case "quit" -> quit(job);
-            case "reload" -> update(job, flag(job.request, "all", false), () -> finish(job, LiveJob.DONE, message -> {
+            case "reload" -> update(job, () -> finish(job, LiveJob.DONE, message -> {
             }));
-            case "run" -> update(job, false, () -> run(job, null));
-            case "shots" -> update(job, false, () -> run(job, Shots.of(job.request)));
-            default -> throw new IllegalArgumentException("unknown request " + job.kind);
+            default -> update(job, () -> run(job));
         }
     }
 
     private void finish(LiveJob job, String state, Consumer<JsonObject> details) {
         current = null;
         previous = job;
-        job.finish(state, (message, self) -> {
+        job.finish(state, message -> {
             details.accept(message);
             if (!state.equals(LiveJob.RESTART_NEEDED)) addStale(message);
         });
-        LDLib2.LOGGER.info("[uitest] live job {} ({}): {}", job.id, job.kind, state);
+        LDLib2.LOGGER.info("[uitest] live job {} ({}): {}", job.id, job.request.kind(), state);
     }
 
     private void fail(LiveJob job, Throwable t) {
-        LDLib2.LOGGER.error("[uitest] live job {} ({}) could not be carried out", job.id, job.kind, t);
+        LDLib2.LOGGER.error("[uitest] live job {} ({}) could not be carried out", job.id, job.request.kind(), t);
         finish(job, LiveJob.ERROR, message -> message.addProperty("error", String.valueOf(t)));
     }
 
@@ -252,70 +242,85 @@ public final class LiveSession {
     }
 
     /** Takes over what changed on disk, then goes on with {@code then} - or ends the job if only a restart would. */
-    private void update(LiveJob job, boolean everything, Runnable then) throws IOException {
+    private void update(LiveJob job, Runnable then) throws IOException {
         long started = System.nanoTime();
-        boolean force = flag(job.request, "force", false);
+        boolean force = job.request.flag("force", false);
         var result = reloader.update(force);
         stale = result.restart();
         if (!result.restart().isEmpty() && !force) {
             finish(job, LiveJob.RESTART_NEEDED, message -> message.add("reasons", reasons(result.restart())));
             return;
         }
-        registerScenarios(result.newScenarios());
-        if (result.classes().isEmpty() && result.resources().isEmpty() && result.newScenarios().isEmpty() && !everything) {
+        owedClasses.addAll(result.classes());
+        owedResources.addAll(result.resources());
+        owedScenarios.addAll(result.newScenarios());
+        result.oldScenarios().forEach(LiveSession::unregisterScenario);
+        owedEverything |= job.request.flag("all", false);
+        if (owedEverything || owedResources.stream().anyMatch(path -> path.startsWith("data/"))) {
+            outdatedWorld = new WeakReference<>(Minecraft.getInstance().getSingleplayerServer());
+        }
+        if (owedClasses.isEmpty() && owedResources.isEmpty() && owedScenarios.isEmpty() && result.oldScenarios().isEmpty() && !owedEverything) {
             then.run();
             return;
         }
-        var event = NeoForge.EVENT_BUS.post(new LiveReloadEvent(new LinkedHashSet<>(result.classes()), new LinkedHashSet<>(result.resources()), everything));
-        boolean reloadPacks = event.needsPackReload();
-        Runnable report = () -> job.say("reloaded", (message, self) -> {
-            message.add("classes", LiveServer.array(result.classes()));
-            message.add("resources", LiveServer.array(result.resources()));
-            if (!result.newScenarios().isEmpty()) message.add("registered", LiveServer.array(result.newScenarios()));
-            message.addProperty("packs", reloadPacks);
-            if (!result.notes().isEmpty()) message.add("notes", LiveServer.array(result.notes()));
-            message.addProperty("millis", (System.nanoTime() - started) / 1_000_000);
-        });
-        // data packs are read when a world opens
-        if (result.resources().stream().anyMatch(path -> path.startsWith("data/"))) job.request.addProperty("world", "fresh");
-        if (!reloadPacks) {
-            report.run();
-            then.run();
-            return;
-        }
-        afterPackReload = () -> {
-            report.run();
+        owedScenarios.forEach(LiveSession::registerScenario);
+        var event = NeoForge.EVENT_BUS.post(new LiveReloadEvent(owedClasses, owedResources, owedEverything));
+        Runnable done = () -> {
+            job.say("reloaded", message -> {
+                message.add("classes", LiveServer.array(owedClasses));
+                message.add("resources", LiveServer.array(owedResources));
+                if (!owedScenarios.isEmpty()) message.add("registered", LiveServer.array(owedScenarios));
+                if (!result.oldScenarios().isEmpty()) message.add("unregistered", LiveServer.array(result.oldScenarios()));
+                message.addProperty("packs", event.needsPackReload());
+                if (!result.notes().isEmpty()) message.add("notes", LiveServer.array(result.notes()));
+                message.addProperty("millis", (System.nanoTime() - started) / 1_000_000);
+            });
+            owedClasses.clear();
+            owedResources.clear();
+            owedScenarios.clear();
+            owedEverything = false;
             then.run();
         };
-        packReload = Minecraft.getInstance().reloadResourcePacks();
+        if (event.needsPackReload()) {
+            afterPackReload = done;
+            packReload = Minecraft.getInstance().reloadResourcePacks();
+        } else {
+            done.run();
+        }
     }
 
     private void continueAfterPackReload() {
         // the overlay is gone by now, so a reload that is not done has failed
         boolean done = packReload.isDone() && !packReload.isCompletedExceptionally();
+        var next = afterPackReload;
         packReload = null;
+        afterPackReload = null;
         var job = current;
         try {
             if (!done) throw new IllegalStateException("the resource packs failed to reload, see the log");
-            afterPackReload.run();
+            next.run();
         } catch (Throwable t) {
             if (job != null) fail(job, t);
         }
     }
 
-    private void registerScenarios(List<String> classNames) {
-        for (var name : classNames) {
-            try {
-                var type = Class.forName(name, false, LDLib2.class.getClassLoader());
-                var annotation = type.getAnnotation(LDLRegisterClient.class);
-                if (UIRecording.REGISTRY.equals(annotation.registry())) {
-                    register(LDLib2Registries.UI_RECORDINGS, annotation, type.asSubclass(UIRecording.class));
-                } else {
-                    register(LDLib2Registries.UI_SCENARIOS, annotation, type.asSubclass(UIScenario.class));
-                }
-            } catch (ClassNotFoundException | ClassCastException e) {
-                throw new IllegalStateException("could not register " + name, e);
+    private static void registerScenario(String className) {
+        try {
+            var type = Class.forName(className, false, LDLib2.class.getClassLoader());
+            var annotation = type.getAnnotation(LDLRegisterClient.class);
+            if (UIRecording.REGISTRY.equals(annotation.registry())) {
+                register(LDLib2Registries.UI_RECORDINGS, annotation, type.asSubclass(UIRecording.class));
+            } else {
+                register(LDLib2Registries.UI_SCENARIOS, annotation, type.asSubclass(UIScenario.class));
             }
+        } catch (ClassNotFoundException | ClassCastException e) {
+            throw new IllegalStateException("could not register " + className, e);
+        }
+    }
+
+    private static void unregisterScenario(String className) {
+        for (var registry : List.of(LDLib2Registries.UI_SCENARIOS, LDLib2Registries.UI_RECORDINGS)) {
+            registry.registry().values().removeIf(holder -> holder.clazz().getName().equals(className));
         }
     }
 
@@ -329,16 +334,19 @@ public final class LiveSession {
         if (frozen) registry.freeze();
     }
 
-    private void run(LiveJob job, @Nullable Shots shots) {
-        var recordings = text(job.request, "recordings");
-        var selection = shots != null ? "shots" : recordings.isEmpty() ? text(job.request, "scenarios") : recordings;
+    private void run(LiveJob job) {
+        var request = job.request;
+        var recordings = request.text("recordings");
+        var selection = request.shots() != null ? "shots" : recordings.isEmpty() ? request.text("scenarios") : recordings;
+        var world = Minecraft.getInstance().getSingleplayerServer();
+        boolean freshWorld = !request.text("world").equals("keep") || world != null && outdatedWorld.refersTo(world);
         var out = directory.resolve("jobs").resolve(String.valueOf(job.id));
-        var config = RunConfig.live(selection, text(job.request, "exclude"), !recordings.isEmpty(), out);
+        var config = RunConfig.live(selection, request.text("exclude"), !recordings.isEmpty(), out);
         UITestRunner.startLive(config, "live" + ProcessHandle.current().pid() + "_" + job.id,
-                !text(job.request, "world").equals("keep"), shots, new RunListener() {
+                freshWorld, request.shots(), new RunListener() {
                     @Override
                     public void scenarioStarted(String name) {
-                        job.say("running", (message, self) -> message.addProperty("scenario", name));
+                        job.say("running", message -> message.addProperty("scenario", name));
                     }
 
                     @Override
@@ -392,7 +400,7 @@ public final class LiveSession {
     }
 
     private void screenshot(LiveJob job) throws IOException {
-        var name = text(job.request, "name").replaceAll("[^A-Za-z0-9._-]+", "_");
+        var name = job.request.text("name").replaceAll("[^A-Za-z0-9._-]+", "_");
         var file = directory.resolve("screenshots").resolve((name.isEmpty() ? "job" + job.id : name) + ".png");
         try (var frame = FrameCapture.grab()) {
             FrameCapture.write(frame, file);
@@ -428,7 +436,7 @@ public final class LiveSession {
         deletePort();
         var job = current;
         if (job != null) {
-            job.finish(LiveJob.ERROR, (message, self) -> message.addProperty("error",
+            job.finish(LiveJob.ERROR, message -> message.addProperty("error",
                     "the client rendered no frame for " + seconds + " s and is being ended; the log has a thread dump"));
         }
         try {

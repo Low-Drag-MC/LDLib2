@@ -25,6 +25,8 @@ public final class VideoClock {
 
     private static boolean installed;
     private static volatile boolean stepping;
+    /** Whether video time is stepped too: only for a take. Without a viewer it stays at the pace of the wall clock. */
+    private static boolean steppingVideo;
     private static volatile long gameOffset;
     private static volatile long gameNanos;
     private static long videoOffset;
@@ -65,7 +67,7 @@ public final class VideoClock {
      * motion and while the game is frozen. Only differences mean anything. Wall-clock pace outside a take.
      */
     public static long videoNanos() {
-        return stepping ? videoNanos : System.nanoTime() + videoOffset;
+        return steppingVideo ? videoNanos : System.nanoTime() + videoOffset;
     }
 
     /** Game time since the current take began, in seconds; {@code 0} outside a take. */
@@ -129,6 +131,16 @@ public final class VideoClock {
     }
 
     static void beginStepping(int framesPerSecond) {
+        begin(framesPerSecond, true);
+    }
+
+    /** Steps game time alone, and holds it to begin with. */
+    static void beginHolding(int framesPerSecond) {
+        begin(framesPerSecond, false);
+        setGameSpeed(0);
+    }
+
+    private static void begin(int framesPerSecond, boolean withVideo) {
         if (stepping) throw new IllegalStateException("something is stepping the clock already");
         if (!installed) {
             var previous = Util.timeSource;
@@ -146,6 +158,7 @@ public final class VideoClock {
         rampFrames = 0;
         segmentFrame = 0;
         segmentNanos = gameStart;
+        steppingVideo = withVideo;
         stepping = true;
     }
 
@@ -158,7 +171,7 @@ public final class VideoClock {
             changeSpeed(t >= 1 ? rampTo : rampFrom + (rampTo - rampFrom) * t);
         }
         frames++;
-        videoNanos = videoStart + framesToNanos(frames);
+        if (steppingVideo) videoNanos = videoStart + framesToNanos(frames);
         long elapsed = framesToNanos(frames - segmentFrame);
         gameNanos = segmentNanos + (speed == 1 ? elapsed : Math.round(elapsed * speed));
     }
@@ -171,9 +184,10 @@ public final class VideoClock {
         if (!stepping) return;
         long now = System.nanoTime();
         gameOffset = gameNanos - now;
-        videoOffset = videoNanos - now;
+        if (steppingVideo) videoOffset = videoNanos - now;
         speed = 1;
         rampFrames = 0;
+        steppingVideo = false;
         stepping = false;
     }
 }

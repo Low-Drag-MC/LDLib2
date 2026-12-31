@@ -2,6 +2,7 @@ package com.lowdragmc.lowdraglib2.uitest;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.LDLib2Registries;
+import com.lowdragmc.lowdraglib2.client.window.BackgroundWindow;
 import com.lowdragmc.lowdraglib2.client.window.OsWindowHints;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.UISurface;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.CursorOverlay;
@@ -119,9 +120,10 @@ public final class UITestRunner {
     /** Why the open take stopped recording, raised as the failure of the step that was running. */
     @Nullable
     private Throwable takeFailure;
-    /** Present while the scenario holds the game's time. */
     @Nullable
     private SteppedTime steppedTime;
+    private Runnable restoreFramePace = () -> {
+    };
     /** Read by the watchdog thread, hence volatile. */
     private volatile boolean shuttingDown;
     /** When the finished run began to wind down, 0 before that (and for keepOpen); read by the watchdog. */
@@ -321,7 +323,7 @@ public final class UITestRunner {
 
         switch (phase) {
             case WAIT_GAME_READY -> {
-                if (isGameReady(minecraft) || listener != null && minecraft.level != null) {
+                if (listener != null || isGameReady(minecraft)) {
                     phase = Phase.PIN_OPTIONS;
                 } else if (elapsedMsSince(runStartedNanos) > 180_000) {
                     fatal("never reached the title screen (stuck on "
@@ -373,8 +375,7 @@ public final class UITestRunner {
                     }
                     phase = Phase.FINISH;
                 } else {
-                    phase = queue.stream().noneMatch(ScenarioEntry::needsWorld) ? Phase.NEXT_SCENARIO
-                            : minecraft.level == null ? Phase.CREATE_WORLD
+                    phase = minecraft.level == null ? phaseWithNoWorldLoaded()
                             : freshWorld ? Phase.LEAVE_WORLD
                             : Phase.PIN_WORLD;
                 }
@@ -382,7 +383,7 @@ public final class UITestRunner {
                 settle(50);
             }
             case LEAVE_WORLD -> {
-                phase = Phase.CREATE_WORLD;
+                phase = phaseWithNoWorldLoaded();
                 WorldBootstrap.leaveLevel(minecraft);
             }
             case CREATE_WORLD -> {
@@ -463,6 +464,10 @@ public final class UITestRunner {
                 // live render thread, and keepOpen leaves the game usable.
             }
         }
+    }
+
+    private Phase phaseWithNoWorldLoaded() {
+        return queue.stream().anyMatch(ScenarioEntry::needsWorld) ? Phase.CREATE_WORLD : Phase.NEXT_SCENARIO;
     }
 
     /**
@@ -574,10 +579,16 @@ public final class UITestRunner {
             run.abortToTeardown();
         }
 
+        boolean cleaningUp = run.isInTeardown();
         var step = run.peek();
         if (step == null) {
             finishScenario(run);
             return;
+        }
+        if (!cleaningUp && run.isInTeardown()) {
+            // a scenario that failed with time held or frozen must not hold up its own cleanup
+            resumeTime();
+            VideoClock.setGameSpeed(1);
         }
 
         if (run.current() != step) {
@@ -612,7 +623,9 @@ public final class UITestRunner {
             if (run.isOverdue(step)) {
                 failure = new IllegalStateException("timed out after " + run.effectiveTimeoutMs(step)
                         + " ms waiting for: " + run.waitingFor
-                        + (VideoClock.gameSpeed() == 0 && !step.videoTime ? " (the take has the game frozen, gameSpeed(0))" : ""));
+                        + (step.videoTime || VideoClock.gameSpeed() != 0 ? ""
+                        : steppedTime != null ? " (the scenario holds time; stepTime lets some pass)"
+                        : " (the take has the game frozen, gameSpeed(0))"));
                 currentStepReport.waitingFor = run.waitingFor;
             } else {
                 // Same step again next frame. No settle: a wait should poll as fast as frames allow.
@@ -935,7 +948,6 @@ public final class UITestRunner {
         if (steppedTime == null) steppedTime = new SteppedTime();
     }
 
-    /** The held time, or {@code null} while time runs by itself. */
     @Nullable
     SteppedTime steppedTime() {
         return steppedTime;
@@ -957,6 +969,7 @@ public final class UITestRunner {
         }
         resumeTime();
         HarnessCamera.set(null);
+        restoreFramePace.run();
         inputDriver.uninstall();
         uninstallBackgroundMode();
         report.finishedAt = System.currentTimeMillis();
@@ -1125,7 +1138,7 @@ public final class UITestRunner {
             // as much a focus theft as glfwFocusWindow, and one that fires on the default path.
             // Filling the monitor's work area gives the same big, readable frame; glfwSetWindowPos and
             // glfwSetWindowSize both pass SWP_NOACTIVATE.
-            fillWorkArea(window.getWindow());
+            BackgroundWindow.fillWorkArea(window.getWindow());
         }
         if (mayTakeFocus) {
             GLFW.glfwFocusWindow(window.getWindow());
@@ -1149,6 +1162,12 @@ public final class UITestRunner {
         }
         if (config.record() != null) {
             // A take steps video time per frame, so a frame cap only slows the recording down.
+            boolean vsync = options.enableVsync().get();
+            int frameLimit = options.framerateLimit().get();
+            restoreFramePace = () -> {
+                options.enableVsync().set(vsync);
+                options.framerateLimit().set(frameLimit);
+            };
             options.enableVsync().set(false);
             options.framerateLimit().set(260);
         }
@@ -1179,25 +1198,6 @@ public final class UITestRunner {
 
     private void uninstallBackgroundMode() {
         OsWindowHints.setFocusOnShow(true);
-    }
-
-    /**
-     * Sizes the window to the monitor's work area, as maximising would, but without activating it.
-     * Leaves the window alone if the platform cannot say how big that area is.
-     */
-    private static void fillWorkArea(long handle) {
-        var monitor = GLFW.glfwGetPrimaryMonitor();
-        if (monitor == 0L) return;
-        int[] areaX = new int[1], areaY = new int[1], areaWidth = new int[1], areaHeight = new int[1];
-        GLFW.glfwGetMonitorWorkarea(monitor, areaX, areaY, areaWidth, areaHeight);
-        // The frame - title bar and borders - sits outside the content area the size below applies to.
-        int[] left = new int[1], top = new int[1], right = new int[1], bottom = new int[1];
-        GLFW.glfwGetWindowFrameSize(handle, left, top, right, bottom);
-        var width = areaWidth[0] - left[0] - right[0];
-        var height = areaHeight[0] - top[0] - bottom[0];
-        if (width <= 0 || height <= 0) return;
-        GLFW.glfwSetWindowPos(handle, areaX[0] + left[0], areaY[0] + top[0]);
-        GLFW.glfwSetWindowSize(handle, width, height);
     }
 
     private void collectEnvironment(Minecraft minecraft) {

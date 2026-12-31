@@ -68,4 +68,23 @@ public final class BackgroundWindow {
         GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MINOR, 2);
         return create.getAsLong();
     }
+
+    /**
+     * Sizes the window to the monitor's work area, as maximising would, but without activating it.
+     * Leaves the window alone if the platform cannot say how big that area is.
+     */
+    public static void fillWorkArea(long handle) {
+        var monitor = GLFW.glfwGetPrimaryMonitor();
+        if (monitor == 0L) return;
+        int[] areaX = new int[1], areaY = new int[1], areaWidth = new int[1], areaHeight = new int[1];
+        GLFW.glfwGetMonitorWorkarea(monitor, areaX, areaY, areaWidth, areaHeight);
+        // The frame - title bar and borders - sits outside the content area the size below applies to.
+        int[] left = new int[1], top = new int[1], right = new int[1], bottom = new int[1];
+        GLFW.glfwGetWindowFrameSize(handle, left, top, right, bottom);
+        var width = areaWidth[0] - left[0] - right[0];
+        var height = areaHeight[0] - top[0] - bottom[0];
+        if (width <= 0 || height <= 0) return;
+        GLFW.glfwSetWindowPos(handle, areaX[0] + left[0], areaY[0] + top[0]);
+        GLFW.glfwSetWindowSize(handle, width, height);
+    }
 }

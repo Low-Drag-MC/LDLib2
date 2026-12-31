@@ -14,8 +14,8 @@ import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -25,6 +25,7 @@ import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
+import java.util.stream.Collectors;
 
 /**
  * Brings the running client up to date with the class and resource files on disk.
@@ -42,9 +43,10 @@ final class ClassReloader {
      * @param restart      what only a restart takes over, with the reasons by class or file; when not empty and not
      *                     forced, nothing was taken over
      * @param newScenarios scenario and recording classes to register
+     * @param oldScenarios those that are none any more
      */
     record Result(List<String> classes, List<String> resources, Map<String, List<String>> restart, List<String> notes,
-                  List<String> newScenarios) {
+                  List<String> newScenarios, List<String> oldScenarios) {
     }
 
     private final ModFiles files;
@@ -54,6 +56,10 @@ final class ClassReloader {
     /** Why classes cannot be redefined at all, or {@code null}. */
     private final String unavailable;
     private final boolean enhanced;
+    /** Classes redefined although they need a restart. When such a file is put back, no change is left to find, but the code has to go back too. */
+    private final Set<String> forced = new HashSet<>();
+    /** Scenarios whose class file is gone. */
+    private final Set<String> deletedScenarios = new HashSet<>();
 
     ClassReloader(Path workDirectory) throws IOException {
         files = new ModFiles(modFolders());
@@ -93,9 +99,16 @@ final class ClassReloader {
         var restart = new LinkedHashMap<String, List<String>>();
         var notes = new ArrayList<String>();
         var newScenarios = new ArrayList<String>();
+        var oldScenarios = new ArrayList<String>();
         var redefine = new LinkedHashMap<String, Class<?>>();
         var impossible = new LinkedHashSet<String>();
-        var loaded = loadedClasses(changes.classes());
+
+        var changed = changes.classes().stream().map(change -> className(change.path())).collect(Collectors.toSet());
+        var gone = changes.gone().stream().map(change -> className(change.path())).collect(Collectors.toSet());
+        var putBack = forced.stream().filter(name -> !changed.contains(name) && !gone.contains(name)).toList();
+        var asked = new HashSet<>(changed);
+        asked.addAll(putBack);
+        var loaded = loadedClasses(asked);
 
         for (var change : changes.classes()) {
             var name = className(change.path());
@@ -109,9 +122,12 @@ final class ClassReloader {
                     reasons.add("it is in a new package, and the game learns the packages of a mod at launch");
                 }
             } else {
-                difference = ClassChange.ofLoaded(change.before() == null ? change.now() : change.before(), change.now());
+                difference = ClassChange.ofLoaded(change.isNew() ? change.now() : change.before(), change.now());
                 if (unavailable != null) {
                     reasons.add("this client cannot redefine classes: " + unavailable);
+                    impossible.add(name);
+                } else if (type.getClassLoader() != gameLoader) {
+                    reasons.add("it was loaded before the game, by " + type.getClassLoader());
                     impossible.add(name);
                 } else if (!enhanced && !difference.members().isEmpty()) {
                     reasons.add("this JVM cannot take over: " + String.join(", ", difference.members()));
@@ -122,14 +138,32 @@ final class ClassReloader {
             if (!reasons.isEmpty()) restart.put(name, reasons);
             difference.notes().forEach(note -> notes.add(name + ": " + note));
             if (type != null && !impossible.contains(name)) redefine.put(name, type);
-            if (ClassChange.isScenario(change.now()) && reasons.isEmpty()) newScenarios.add(name);
+            if (ClassChange.isScenario(change.now())) {
+                if (reasons.isEmpty() || redefine.containsKey(name)) newScenarios.add(name);
+            } else if (!change.isNew() && ClassChange.isScenario(change.before())) {
+                oldScenarios.add(name);
+            }
+        }
+        putBack.forEach(name -> redefine.put(name, loaded.get(name)));
+        for (var change : changes.gone()) {
+            var name = className(change.path());
+            if (!ClassChange.isScenario(change.before())) {
+                var reasons = ClassChange.ofDeleted(change.before()).launchOnly();
+                if (!reasons.isEmpty()) restart.put(name, reasons);
+            } else if (!deletedScenarios.contains(name)) {
+                oldScenarios.add(name);
+            }
+        }
+        for (var name : deletedScenarios) {
+            if (!gone.contains(name) && !changed.contains(name)) newScenarios.add(name);
         }
         for (var path : changes.resources()) {
             if (path.startsWith("META-INF/") || path.endsWith(".mixins.json")) {
                 restart.put(path, List.of("the game reads it only at launch"));
             }
         }
-        var result = new Result(new ArrayList<>(redefine.keySet()), changes.resources(), restart, notes, newScenarios);
+        var resources = changes.resources().stream().filter(path -> !restart.containsKey(path)).toList();
+        var result = new Result(List.copyOf(redefine.keySet()), resources, restart, notes, newScenarios, oldScenarios);
         if (!restart.isEmpty() && !force) return result;
 
         if (!redefine.isEmpty()) {
@@ -139,24 +173,25 @@ final class ClassReloader {
                     definitions.add(new ClassDefinition(entry.getValue(), (byte[]) transformedBytes.invoke(gameLoader, entry.getKey(), "classloading")));
                 }
                 instrumentation.redefineClasses(definitions.toArray(ClassDefinition[]::new));
+                forced.removeAll(redefine.keySet());
+                redefine.keySet().stream().filter(restart::containsKey).forEach(forced::add);
             } catch (Throwable t) {
                 // the JVM redefines all of them or none, so the client is still entirely the old one
                 LDLib2.LOGGER.error("[uitest] could not redefine {}", redefine.keySet(), t);
                 var cause = t.getCause() == null ? t : t.getCause();
                 for (var name : redefine.keySet()) {
                     restart.computeIfAbsent(name, key -> new ArrayList<>()).add("the JVM refused the changed classes: " + cause);
-                    impossible.add(name);
                 }
-                result = new Result(List.of(), changes.resources(), restart, notes, newScenarios);
+                result = new Result(List.of(), resources, restart, notes, newScenarios, oldScenarios);
                 if (!force) return result;
             }
         }
         for (var change : changes.classes()) {
             if (!restart.containsKey(className(change.path()))) files.accept(change.path());
         }
-        for (var path : changes.resources()) {
-            if (!restart.containsKey(path)) files.accept(path);
-        }
+        resources.forEach(files::accept);
+        deletedScenarios.clear();
+        changes.gone().stream().filter(change -> ClassChange.isScenario(change.before())).forEach(change -> deletedScenarios.add(className(change.path())));
         return result;
     }
 
@@ -169,18 +204,21 @@ final class ClassReloader {
         return changed;
     }
 
-    private Map<String, Class<?>> loadedClasses(Collection<ModFiles.Change> changes) {
+    private Map<String, Class<?>> loadedClasses(Set<String> names) {
         var loaded = new HashMap<String, Class<?>>();
-        if (changes.isEmpty()) return loaded;
+        if (names.isEmpty()) return loaded;
         if (instrumentation == null) {
             // cannot tell: treat them all as loaded, which ends in "restart" rather than in an old class
-            changes.forEach(change -> loaded.put(className(change.path()), Object.class));
+            names.forEach(name -> loaded.put(name, Object.class));
             return loaded;
         }
-        var names = new LinkedHashSet<String>();
-        changes.forEach(change -> names.add(className(change.path())));
         for (var type : instrumentation.getAllLoadedClasses()) {
-            if (type.getClassLoader() == gameLoader && names.contains(type.getName())) loaded.put(type.getName(), type);
+            if (!names.contains(type.getName())) continue;
+            if (type.getClassLoader() == gameLoader) {
+                loaded.put(type.getName(), type);
+            } else {
+                loaded.putIfAbsent(type.getName(), type);
+            }
         }
         return loaded;
     }

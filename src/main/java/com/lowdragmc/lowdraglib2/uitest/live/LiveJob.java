@@ -4,7 +4,7 @@ import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * One request to a live client and everything said about it so far. Written by the render thread, followed by the
@@ -29,42 +29,36 @@ final class LiveJob {
     }
 
     final int id;
-    final String kind;
-    final JsonObject request;
+    final LiveRequest request;
     final long createdNanos = System.nanoTime();
 
     private final List<JsonObject> messages = new ArrayList<>();
     private boolean finished;
 
-    LiveJob(int id, String kind, JsonObject request) {
+    LiveJob(int id, LiveRequest request) {
         this.id = id;
-        this.kind = kind;
         this.request = request;
-        say("accepted", (message, job) -> message.addProperty("request", job.kind));
+        say("accepted", message -> message.addProperty("request", request.kind()));
     }
 
-    synchronized void say(String state, BiConsumer<JsonObject, LiveJob> details) {
+    synchronized void say(String state, Consumer<JsonObject> details) {
         if (finished) return;
         var message = new JsonObject();
         message.addProperty("job", id);
         message.addProperty("state", state);
-        details.accept(message, this);
+        details.accept(message);
         messages.add(message);
         notifyAll();
     }
 
-    synchronized void finish(String state, BiConsumer<JsonObject, LiveJob> details) {
+    synchronized void finish(String state, Consumer<JsonObject> details) {
         if (finished) return;
-        say(state, (message, job) -> {
+        say(state, message -> {
             message.addProperty("seconds", Math.round((System.nanoTime() - createdNanos) / 1e8) / 10.0);
-            details.accept(message, job);
+            details.accept(message);
         });
         finished = true;
         notifyAll();
-    }
-
-    synchronized boolean isFinished() {
-        return finished;
     }
 
     synchronized JsonObject last() {

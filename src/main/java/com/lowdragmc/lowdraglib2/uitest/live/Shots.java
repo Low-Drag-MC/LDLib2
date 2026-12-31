@@ -8,15 +8,20 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.ServerContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.mojang.brigadier.context.ContextChain;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.ClientCommandHandler;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -42,7 +47,7 @@ record Shots(List<String> commands, List<Double> times, List<Shot> cameras, @Nul
         for (var time : array(request, "at")) times.add(time.getAsDouble());
         if (times.isEmpty()) times.add(0.0);
         for (int i = 0; i < times.size(); i++) {
-            if (times.get(i) < (i == 0 ? 0 : times.get(i - 1))) throw new IllegalArgumentException("\"at\" must be ascending milliseconds from 0");
+            if (!(times.get(i) >= (i == 0 ? 0 : times.get(i - 1))) || times.get(i).isInfinite()) throw new IllegalArgumentException("\"at\" must be ascending milliseconds from 0");
         }
         var cameras = new ArrayList<Shot>();
         for (var element : array(request, "cameras")) {
@@ -96,14 +101,11 @@ record Shots(List<String> commands, List<Double> times, List<Shot> cameras, @Nul
         cameras.forEach(shot -> look(s, shot));
         s.holdTime();
         for (var command : commands) {
-            var word = command.split(" ", 2)[0];
-            if (ClientCommandHandler.getDispatcher() != null && ClientCommandHandler.getDispatcher().getRoot().getChild(word) != null) {
-                s.step("/" + command, ctx -> {
-                    if (!ClientCommandHandler.runCommand(command)) throw new IllegalStateException("not a client command: /" + command);
-                });
-            } else {
-                s.server("/" + command, sc -> run(sc, command));
-            }
+            var done = new boolean[1];
+            s.step("/" + command, ctx -> done[0] = runOnClient(command));
+            s.server("/" + command + " on the server", sc -> {
+                if (!done[0]) run(sc, command);
+            });
         }
         // what the server sent has to reach the client, which happens in real time
         s.settleMs(100).log("time 0");
@@ -126,16 +128,34 @@ record Shots(List<String> commands, List<Double> times, List<Shot> cameras, @Nul
         }
     }
 
+    /** @return {@code false} if the client has no such command */
+    private static boolean runOnClient(String command) {
+        try {
+            ClientCommandHandler.getDispatcher().execute(command, ClientCommandHandler.getSource());
+            return true;
+        } catch (CommandSyntaxException e) {
+            var unknown = CommandSyntaxException.BUILT_IN_EXCEPTIONS;
+            if (e.getType() == unknown.dispatcherUnknownCommand() || e.getType() == unknown.dispatcherUnknownArgument()) return false;
+            throw new IllegalStateException("/" + command + " failed: " + e.getMessage(), e);
+        }
+    }
+
     /** Runs a command as the player and fails the step, with what the command said, if it did not succeed. */
     private static void run(ServerContext sc, String command) {
         var said = new ArrayList<String>();
-        var succeeded = new boolean[1];
+        var outcomes = new HashSet<Boolean>();
         var player = sc.player();
         var source = new CommandSourceStack(new Listener(said::add), player.position(), player.getRotationVector(), player.serverLevel(), 4,
                 player.getGameProfile().getName(), player.getDisplayName(), sc.server(), player)
-                .withCallback((success, result) -> succeeded[0] |= success);
-        sc.server().getCommands().performPrefixedCommand(source, command);
-        if (!succeeded[0]) throw new IllegalStateException("/" + command + " failed: " + String.join(" / ", said));
+                .withCallback((success, result) -> outcomes.add(success));
+        var commands = sc.server().getCommands();
+        var parsed = commands.getDispatcher().parse(command, source);
+        boolean complete = Commands.getParseException(parsed) == null && ContextChain.tryFlatten(parsed.getContext().build(command)).isPresent();
+        commands.performCommand(parsed, command);
+        // no outcome at all is none to complain about: a function without a return value has none
+        if (!complete || outcomes.equals(Set.of(false))) {
+            throw new IllegalStateException("/" + command + " failed" + (said.isEmpty() ? ", and did not say why" : ": " + String.join(" / ", said)));
+        }
     }
 
     private record Listener(Consumer<String> messages) implements CommandSource {

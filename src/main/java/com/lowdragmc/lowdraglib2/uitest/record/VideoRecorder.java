@@ -197,7 +197,11 @@ public final class VideoRecorder {
         VideoClock.endStepping();
         try {
             while (collected < issued && encoder.failure() == null) {
-                collectOldest();
+                try {
+                    collectOldest();
+                } catch (IOException e) {
+                    if (encoder.failure() == null) throw e;
+                }
             }
         } finally {
             finished = true;

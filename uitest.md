@@ -152,8 +152,8 @@ The early window is a setting in the run directory's `config/fml.toml` (`earlyWi
 NeoForge reads from nowhere else. The wiring writes `false` right before the client starts, and
 `ldlib2RestoreEarlyWindow` - a finalizer, so it runs even when the client crashes - puts back what this
 build turned off. Kill Gradle itself and the restore is missed, at the cost of one later `runClient`
-without its loading window. `-PldTestEarlyWindow=true` leaves the early window on; the client then takes
-the focus once at launch and says so in the log. **If your build does not use
+without its loading window. `-PldTestEarlyWindow=true` leaves the early window on, for `runParTest` and
+`runMpTest` too; the client then takes the focus once at launch and says so in the log. **If your build does not use
 `gradle/ldlib2-uitest.gradle`** (ModDevGradle, for one), set `earlyWindowControl = false` in the run
 directory of your test clients yourself.
 
@@ -499,14 +499,17 @@ of every mod that runs from folders are compared by content; mods in jars are no
 - *Classes* are redefined with what the game's class loader makes of the new file, mixins included. On a JetBrains
   Runtime that covers new methods and fields; any other JVM only takes over changed code inside methods. `GET /`
   says which it is (`takesOver`).
-- *New scenarios and recordings* are registered, and new classes load when they are used.
+- *Scenarios and recordings* are registered when they are new and dropped when they are gone. Other new classes load
+  when they are used.
 - *Resources* are reloaded with the resource packs. A change under `data/` also gets the run a new world.
-- *A restart is needed* for a changed static initializer (static fields keep their values), a mixin, a class in a new
-  package, a new class that is registered by annotation, changed `@SubscribeEvent` methods, a file under `META-INF`,
-  and on an ordinary JVM any new or removed method or field.
+- *A restart is needed* for a changed static initializer or Kotlin constant (static fields keep their values), a mixin,
+  a class in a new package, a class whose registration by annotation is new, different or gone, changed
+  `@SubscribeEvent` methods, a file under `META-INF`, and on an ordinary JVM any new or removed method or field.
 
 `force=true` goes ahead anyway with what can be taken over. The answer then lists the rest under `stale`, and so does
 every later one until the client restarts or the change is put back.
+
+If a pack does not load or a listener throws, the request ends in `error`, and the next one tries again.
 
 A build while a run is going on is not taken over until the next one. The answer then has `changedDuringRun` with the
 classes and files that changed: a class loads when it is first used, so the result may be of old and new code mixed. Run
@@ -548,11 +551,13 @@ curl -sN localhost:$PORT/shots -d '{
 and whatever the client animates without random numbers looks the same every time. The commands are run by the player
 with all permissions, client commands too, and one that fails fails the request with what it said. `player` matters
 because only the chunks around the player are loaded; a flat test world has its surface at y = -60. A camera takes
-`yaw` and `pitch` instead of `to`. Without `cameras` the shots show what the player sees. Blocks a command places
+`yaw` and `pitch` instead of `to`, and sees the player like anything else in the world. Without `cameras` the shots show
+what the player sees. Blocks a command places
 arrive with the next server tick, so not yet at 0.
 
 A scenario does the same with `holdTime()`, `stepTime(ms)`, `resumeTime()`, `camera(...)`, `cameraBetween(from, to)`
-and `cameraBack()`.
+and `cameraBack()`. While time is held, steps that wait for the game (`ticks`, `waitMs`) time out; `settleMs` and
+`frames` go on as usual.
 
 #### By hand
 

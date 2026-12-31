@@ -70,6 +70,7 @@ tasks.register('runParTest', JavaExec) {
             // None of these are inherited by the child builds this spawns, which is why they are
             // arguments rather than something the shards read for themselves — see
             // ParallelTestOrchestrator#childProperties.
+            '--earlyWindow', (project.findProperty('ldTestEarlyWindow') ?: '').toString(),
             '--headless', project.hasProperty('ldTestHeadless').toString()
     doFirst {
         if (ldParJobs <= 0) {
