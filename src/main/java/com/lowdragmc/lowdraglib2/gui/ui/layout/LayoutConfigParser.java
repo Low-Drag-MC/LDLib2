@@ -13,6 +13,7 @@ import lombok.experimental.UtilityClass;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Function;
 
@@ -31,7 +32,8 @@ public final class LayoutConfigParser {
                         createConfigurator(LayoutProperties.FLEX_GROW, style),
                         createConfigurator(LayoutProperties.FLEX_SHRINK, style),
                         createConfigurator(LayoutProperties.FLEX_DIRECTION, style),
-                        createConfigurator(LayoutProperties.FLEX_WRAP, style)
+                        createConfigurator(LayoutProperties.FLEX_WRAP, style),
+                        createConfigurator(LayoutProperties.FLEX_LINE_COUNT, style)
                 ),
                 // grid
                 new ConfiguratorGroup("property.grid.group").addConfigurators(
@@ -50,7 +52,9 @@ public final class LayoutConfigParser {
                         createLPAConfigurator(LayoutProperties.LEFT, style, LPA_VALUES),
                         createLPAConfigurator(LayoutProperties.RIGHT, style, LPA_VALUES),
                         createLPAConfigurator(LayoutProperties.TOP, style, LPA_VALUES),
-                        createLPAConfigurator(LayoutProperties.BOTTOM, style, LPA_VALUES)
+                        createLPAConfigurator(LayoutProperties.BOTTOM, style, LPA_VALUES),
+                        createConfigurator(LayoutProperties.FLOAT, style),
+                        createConfigurator(LayoutProperties.CLEAR, style)
                 ),
                 // spacing
                 new ConfiguratorGroup("property.spacing.group").addConfigurators(
@@ -116,31 +120,15 @@ public final class LayoutConfigParser {
     }
 
     public static String alignItemsNameMapper(AlignItems alignItems) {
-        return switch (alignItems) {
-            case START -> "start";
-            case FLEX_START -> "flex-start";
-            case CENTER -> "center";
-            case END -> "end";
-            case FLEX_END -> "flex-end";
-            case STRETCH -> "stretch";
-            case BASELINE -> "baseline";
-            case AUTO -> "auto";
-        };
+        return styleName(alignItems);
     }
 
     public static String alignContentNameMapper(AlignContent alignContent) {
-        return switch (alignContent) {
-            case START -> "start";
-            case FLEX_START -> "flex-start";
-            case CENTER -> "center";
-            case END -> "end";
-            case FLEX_END -> "flex-end";
-            case STRETCH -> "stretch";
-            case SPACE_BETWEEN -> "space-between";
-            case SPACE_EVENLY -> "space-evenly";
-            case SPACE_AROUND -> "space-around";
-            case AUTO -> "auto";
-        };
+        return styleName(alignContent);
+    }
+
+    private static String styleName(Enum<?> value) {
+        return value.name().toLowerCase(Locale.ROOT).replace('_', '-');
     }
 
     private static <T> Configurator createConfigurator(Property<T> property, LayoutStyle style) {

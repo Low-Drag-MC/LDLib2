@@ -1,6 +1,7 @@
 package com.lowdragmc.lowdraglib2.gui.ui.styletemplate;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
+import com.lowdragmc.lowdraglib2.gui.ColorPattern;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.texture.SpriteTexture;
@@ -10,6 +11,9 @@ import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.FlexWrap;
 import lombok.experimental.UtilityClass;
 import net.minecraft.resources.ResourceLocation;
+
+import java.util.IdentityHashMap;
+import java.util.Map;
 
 @UtilityClass
 public final class FlexIcons {
@@ -95,11 +99,21 @@ public final class FlexIcons {
     public static SpriteTexture ALIGN_SELF_FLEX_END_COLUMN = create(2, 8);
     public static SpriteTexture ALIGN_SELF_STRETCH_COLUMN = create(3, 8);
 
+    private static final String SAFE = "SAFE_";
+    private static final Map<SpriteTexture, SpriteTexture> VARIANTS = new IdentityHashMap<>();
+
+    /** The icon in another color, for a {@code safe} alignment or a {@code balance} wrapping. */
+    private static SpriteTexture variant(SpriteTexture icon) {
+        return VARIANTS.computeIfAbsent(icon, key -> key.copy().setColor(ColorPattern.GREEN.color));
+    }
+
     public static IGuiTexture getFlexWrapIcon(FlexWrap wrap) {
         return switch (wrap) {
             case FlexWrap.NO_WRAP -> Icons.NOWRAP;
             case FlexWrap.WRAP -> Icons.WRAP;
             case FlexWrap.WRAP_REVERSE -> Icons.WRAP_REVERSE;
+            case FlexWrap.BALANCE -> variant(Icons.WRAP);
+            case FlexWrap.BALANCE_REVERSE -> variant(Icons.WRAP_REVERSE);
         };
     }
 
@@ -113,6 +127,9 @@ public final class FlexIcons {
     }
 
     public static SpriteTexture getAlignContentIcon(FlexDirection flexDirection, AlignContent alignContent) {
+        if (alignContent.name().startsWith(SAFE)) {
+            return variant(getAlignContentIcon(flexDirection, AlignContent.valueOf(alignContent.name().substring(SAFE.length()))));
+        }
         var isRow = flexDirection == FlexDirection.ROW || flexDirection == FlexDirection.ROW_REVERSE;
         return isRow ? switch (alignContent) {
             case FLEX_START, START -> ALIGN_CONTENTS_FLEX_START_ROW;
@@ -122,7 +139,7 @@ public final class FlexIcons {
             case SPACE_BETWEEN-> JUSTIFY_CONTENTS_SPACE_BETWEEN_COLUMN;
             case SPACE_AROUND -> JUSTIFY_CONTENTS_SPACE_AROUND_COLUMN;
             case SPACE_EVENLY -> JUSTIFY_CONTENTS_SPACE_EVENLY_COLUMN;
-            case AUTO -> AUTO_ROW;
+            default -> AUTO_ROW;
         } : switch (alignContent) {
             case FLEX_START, START -> ALIGN_CONTENTS_FLEX_START_COLUMN;
             case FLEX_END, END -> ALIGN_CONTENTS_FLEX_END_COLUMN;
@@ -131,11 +148,14 @@ public final class FlexIcons {
             case SPACE_BETWEEN-> JUSTIFY_CONTENTS_SPACE_BETWEEN_ROW;
             case SPACE_AROUND -> JUSTIFY_CONTENTS_SPACE_AROUND_ROW;
             case SPACE_EVENLY -> JUSTIFY_CONTENTS_SPACE_EVENLY_ROW;
-            case AUTO -> AUTO_COLUMN;
+            default -> AUTO_COLUMN;
         };
     }
 
     public static SpriteTexture getJustifyContentIcon(FlexDirection flexDirection, AlignContent alignContent) {
+        if (alignContent.name().startsWith(SAFE)) {
+            return variant(getJustifyContentIcon(flexDirection, AlignContent.valueOf(alignContent.name().substring(SAFE.length()))));
+        }
         return switch (flexDirection) {
             case COLUMN -> switch (alignContent) {
                 case FLEX_START, START   -> JUSTIFY_CONTENTS_FLEX_START_COLUMN;
@@ -145,7 +165,7 @@ public final class FlexIcons {
                 case SPACE_AROUND -> JUSTIFY_CONTENTS_SPACE_AROUND_COLUMN;
                 case SPACE_EVENLY -> JUSTIFY_CONTENTS_SPACE_EVENLY_COLUMN;
                 case STRETCH -> ALIGN_CONTENTS_STRETCH_COLUMN;
-                case AUTO -> AUTO_COLUMN;
+                default -> AUTO_COLUMN;
             };
             case COLUMN_REVERSE -> switch (alignContent) {
                 case FLEX_START, START   -> JUSTIFY_CONTENTS_FLEX_START_COLUMN_REVERSE;
@@ -155,7 +175,7 @@ public final class FlexIcons {
                 case SPACE_AROUND -> JUSTIFY_CONTENTS_SPACE_AROUND_COLUMN_REVERSE;
                 case SPACE_EVENLY -> JUSTIFY_CONTENTS_SPACE_EVENLY_COLUMN_REVERSE;
                 case STRETCH -> ALIGN_CONTENTS_STRETCH_COLUMN;
-                case AUTO -> AUTO_COLUMN;
+                default -> AUTO_COLUMN;
             };
             case ROW -> switch (alignContent) {
                 case FLEX_START, START   -> JUSTIFY_CONTENTS_FLEX_START_ROW;
@@ -165,7 +185,7 @@ public final class FlexIcons {
                 case SPACE_AROUND -> JUSTIFY_CONTENTS_SPACE_AROUND_ROW;
                 case SPACE_EVENLY -> JUSTIFY_CONTENTS_SPACE_EVENLY_ROW;
                 case STRETCH -> ALIGN_CONTENTS_STRETCH_ROW;
-                case AUTO -> AUTO_ROW;
+                default -> AUTO_ROW;
             };
             case ROW_REVERSE -> switch (alignContent) {
                 case FLEX_START, START   -> JUSTIFY_CONTENTS_FLEX_START_ROW_REVERSE;
@@ -175,46 +195,52 @@ public final class FlexIcons {
                 case SPACE_AROUND -> JUSTIFY_CONTENTS_SPACE_AROUND_ROW_REVERSE;
                 case SPACE_EVENLY -> JUSTIFY_CONTENTS_SPACE_EVENLY_ROW_REVERSE;
                 case STRETCH -> ALIGN_CONTENTS_STRETCH_ROW;
-                case AUTO -> AUTO_ROW;
+                default -> AUTO_ROW;
             };
         };
     }
 
     // TODO Baseline icon?
     public static SpriteTexture getAlignItemIcon(FlexDirection flexDirection, AlignItems alignItems) {
+        if (alignItems.name().startsWith(SAFE)) {
+            return variant(getAlignItemIcon(flexDirection, AlignItems.valueOf(alignItems.name().substring(SAFE.length()))));
+        }
         return switch (flexDirection) {
             case COLUMN -> switch (alignItems) {
                 case FLEX_START, START -> ALIGN_ITEMS_FLEX_START_COLUMN;
                 case FLEX_END, END -> ALIGN_ITEMS_FLEX_END_COLUMN;
                 case CENTER -> ALIGN_ITEMS_CENTER_COLUMN;
                 case STRETCH -> ALIGN_ITEMS_STRETCH_COLUMN;
-                case AUTO, BASELINE -> AUTO_COLUMN;
+                default -> AUTO_COLUMN;
             };
             case COLUMN_REVERSE -> switch (alignItems) {
                 case FLEX_START, START -> ALIGN_ITEMS_FLEX_START_COLUMN_REVERSE;
                 case FLEX_END, END -> ALIGN_ITEMS_FLEX_END_COLUMN_REVERSE;
                 case CENTER -> ALIGN_ITEMS_CENTER_COLUMN_REVERSE;
                 case STRETCH -> ALIGN_ITEMS_STRETCH_COLUMN_REVERSE;
-                case AUTO, BASELINE -> AUTO_COLUMN;
+                default -> AUTO_COLUMN;
             };
             case ROW -> switch (alignItems) {
                 case FLEX_START, START -> ALIGN_ITEMS_FLEX_START_ROW;
                 case FLEX_END, END -> ALIGN_ITEMS_FLEX_END_ROW;
                 case CENTER -> ALIGN_ITEMS_CENTER_ROW;
                 case STRETCH -> ALIGN_ITEMS_STRETCH_ROW;
-                case AUTO, BASELINE -> AUTO_ROW;
+                default -> AUTO_ROW;
             };
             case ROW_REVERSE -> switch (alignItems) {
                 case FLEX_START, START -> ALIGN_ITEMS_FLEX_START_ROW_REVERSE;
                 case FLEX_END, END -> ALIGN_ITEMS_FLEX_END_ROW_REVERSE;
                 case CENTER -> ALIGN_ITEMS_CENTER_ROW_REVERSE;
                 case STRETCH -> ALIGN_ITEMS_STRETCH_ROW_REVERSE;
-                case AUTO, BASELINE -> AUTO_ROW;
+                default -> AUTO_ROW;
             };
         };
     }
 
     public static SpriteTexture getAlignSelfIcon(FlexDirection flexDirection, AlignItems alignSelf) {
+        if (alignSelf != null && alignSelf.name().startsWith(SAFE)) {
+            return variant(getAlignSelfIcon(flexDirection, AlignItems.valueOf(alignSelf.name().substring(SAFE.length()))));
+        }
         var isRow = flexDirection == FlexDirection.ROW || flexDirection == FlexDirection.ROW_REVERSE;
         return isRow ? switch (alignSelf) {
             case FLEX_START, START -> ALIGN_SELF_FLEX_START_ROW;
@@ -227,7 +253,7 @@ public final class FlexIcons {
             case FLEX_END, END -> ALIGN_SELF_FLEX_END_COLUMN;
             case CENTER -> ALIGN_SELF_CENTER_COLUMN;
             case STRETCH -> ALIGN_SELF_STRETCH_COLUMN;
-            case AUTO, BASELINE -> AUTO_COLUMN;
+            default -> AUTO_COLUMN;
         };
     }
 }

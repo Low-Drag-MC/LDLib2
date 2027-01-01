@@ -2,6 +2,7 @@ package com.lowdragmc.lowdraglib2.gui.ui.layout;
 
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.data.*;
+import com.lowdragmc.lowdraglib2.gui.ui.data.GridTemplateAreas;
 import com.lowdragmc.lowdraglib2.gui.ui.style.Property;
 import com.lowdragmc.lowdraglib2.gui.ui.style.PropertyRegistry;
 import com.lowdragmc.lowdraglib2.gui.ui.style.properties.*;
@@ -24,7 +25,23 @@ public final class LayoutProperties {
             AlignItems.FLEX_START,
             AlignItems.FLEX_END,
             AlignItems.CENTER,
-            AlignItems.STRETCH
+            AlignItems.STRETCH,
+            AlignItems.SAFE_END,
+            AlignItems.SAFE_CENTER
+    );
+    public static final List<AlignContent> DEFAULT_ALIGN_CONTENT = List.of(
+            AlignContent.AUTO,
+            AlignContent.START,
+            AlignContent.END,
+            AlignContent.FLEX_START,
+            AlignContent.FLEX_END,
+            AlignContent.CENTER,
+            AlignContent.STRETCH,
+            AlignContent.SPACE_BETWEEN,
+            AlignContent.SPACE_EVENLY,
+            AlignContent.SPACE_AROUND,
+            AlignContent.SAFE_END,
+            AlignContent.SAFE_CENTER
     );
 
     public static final Property<TaffyDisplay> DISPLAY = PropertyRegistry.create("display", TaffyDisplay.class, TaffyDisplay.FLEX);
@@ -35,7 +52,10 @@ public final class LayoutProperties {
     public static final Property<FloatOptional> FLEX_SHRINK = create("flex-shrink", FloatOptional.of(0));
     public static final Property<FlexDirection> FLEX_DIRECTION = PropertyRegistry.create("flex-direction", FlexDirection.class, FlexDirection.COLUMN).setIconProvider(FlexIcons::getFlexDirectionIcon);
     public static final Property<FlexWrap> FLEX_WRAP = PropertyRegistry.create("flex-wrap", FlexWrap.class, FlexWrap.NO_WRAP).setIconProvider(FlexIcons::getFlexWrapIcon);
-    public static final Property<TaffyPosition> POSITION = PropertyRegistry.create("position", TaffyPosition.class, TaffyPosition.RELATIVE);
+    public static final Property<Integer> FLEX_LINE_COUNT = PropertyRegistry.create("flex-line-count", 1).setMin(1);
+    public static final Property<TaffyPosition> POSITION = PropertyRegistry.create("position", TaffyPosition.class, TaffyPosition.RELATIVE, List.of(TaffyPosition.RELATIVE, TaffyPosition.ABSOLUTE, TaffyPosition.STATIC));
+    public static final Property<TaffyFloat> FLOAT = PropertyRegistry.create("float", TaffyFloat.class, TaffyFloat.NONE);
+    public static final Property<Clear> CLEAR = PropertyRegistry.create("clear", Clear.class, Clear.NONE);
 
     public static final Property<LengthPercentageAuto> LEFT = create("left", LengthPercentageAuto.AUTO);
     public static final Property<LengthPercentageAuto> TOP = create("top", LengthPercentageAuto.AUTO);
@@ -79,10 +99,10 @@ public final class LayoutProperties {
     public static final Property<YogaOverflow> OVERFLOW = PropertyRegistry.create("overflow", YogaOverflow.class, YogaOverflow.VISIBLE, List.of(YogaOverflow.VISIBLE, YogaOverflow.HIDDEN));
     public static final Property<AlignItems> ALIGN_ITEMS = PropertyRegistry.create("align-items", AlignItems.class, AlignItems.STRETCH, DEFAULT_ALIGN_ITEMS).setIconProvider(v -> IGuiTexture.EMPTY);
     public static final Property<AlignItems> ALIGN_SELF = PropertyRegistry.create("align-self", AlignItems.class, AlignItems.AUTO, DEFAULT_ALIGN_ITEMS).setIconProvider(v -> IGuiTexture.EMPTY);
-    public static final Property<AlignContent> ALIGN_CONTENT = PropertyRegistry.create("align-content", AlignContent.class, AlignContent.FLEX_START).setIconProvider(v -> IGuiTexture.EMPTY);
+    public static final Property<AlignContent> ALIGN_CONTENT = PropertyRegistry.create("align-content", AlignContent.class, AlignContent.FLEX_START, DEFAULT_ALIGN_CONTENT).setIconProvider(v -> IGuiTexture.EMPTY);
     public static final Property<AlignItems> JUSTIFY_ITEMS = PropertyRegistry.create("justify-items", AlignItems.class, AlignItems.AUTO, DEFAULT_ALIGN_ITEMS).setIconProvider(v -> IGuiTexture.EMPTY);
     public static final Property<AlignItems> JUSTIFY_SELF = PropertyRegistry.create("justify-self", AlignItems.class, AlignItems.AUTO, DEFAULT_ALIGN_ITEMS).setIconProvider(v -> IGuiTexture.EMPTY);
-    public static final Property<AlignContent> JUSTIFY_CONTENT = PropertyRegistry.create("justify-content", AlignContent.class, AlignContent.FLEX_START).setIconProvider(v -> IGuiTexture.EMPTY);
+    public static final Property<AlignContent> JUSTIFY_CONTENT = PropertyRegistry.create("justify-content", AlignContent.class, AlignContent.FLEX_START, DEFAULT_ALIGN_CONTENT).setIconProvider(v -> IGuiTexture.EMPTY);
 
     public static final Property<GridTemplate> GRID_TEMPLATE_ROWS = create("grid-template-rows", GridTemplate.EMPTY);
     public static final Property<GridTemplate> GRID_TEMPLATE_COLUMNS = create("grid-template-columns", GridTemplate.EMPTY);
@@ -102,7 +122,10 @@ public final class LayoutProperties {
         createSetter(LayoutProperties.FLEX_SHRINK, TaffyLayoutStyle::setFlexShrink);
         createSetter(LayoutProperties.FLEX_DIRECTION, TaffyLayoutStyle::setFlexDirection);
         createSetter(LayoutProperties.FLEX_WRAP, TaffyLayoutStyle::setFlexWrap);
+        createSetter(LayoutProperties.FLEX_LINE_COUNT, TaffyLayoutStyle::setFlexLineCount);
         createSetter(LayoutProperties.POSITION, TaffyLayoutStyle::setPosition);
+        createSetter(LayoutProperties.FLOAT, TaffyLayoutStyle::setFloat);
+        createSetter(LayoutProperties.CLEAR, TaffyLayoutStyle::setClear);
         createSetter(LayoutProperties.OVERFLOW, TaffyLayoutStyle::setOverFlow);
         createSetter(LayoutProperties.ALIGN_ITEMS, TaffyLayoutStyle::setAlignItems);
         createSetter(LayoutProperties.JUSTIFY_CONTENT, TaffyLayoutStyle::setJustifyContent);

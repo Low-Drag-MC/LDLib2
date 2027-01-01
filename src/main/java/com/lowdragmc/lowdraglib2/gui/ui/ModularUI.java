@@ -588,8 +588,8 @@ public class ModularUI {
                 layout.height(size.getHeight());
             });
         }
-        var isRelative = Optional.ofNullable(ui.rootElement.getStyleBag().computeCandidate(LayoutProperties.POSITION))
-                .orElse(TaffyPosition.RELATIVE) != TaffyPosition.ABSOLUTE;
+        var isRelative = !Optional.ofNullable(ui.rootElement.getStyleBag().computeCandidate(LayoutProperties.POSITION))
+                .orElse(TaffyPosition.RELATIVE).isOutOfFlow();
         var width = Optional.ofNullable(ui.rootElement.getStyleBag().computeCandidate(LayoutProperties.WIDTH))
                 .orElseGet(TaffyDimension::auto);
         var height = Optional.ofNullable(ui.rootElement.getStyleBag().computeCandidate(LayoutProperties.HEIGHT))
@@ -1850,11 +1850,11 @@ public class ModularUI {
                 uiDebuggerCache.renderHostOverlay(guiGraphics, (int) lastMouseX, (int) lastMouseY);
             }
 
-            if (screen instanceof AbstractContainerScreen<?> containerScreen && !containerScreen.getMenu().getCarried().isEmpty()) {
+            if (screen instanceof AbstractContainerScreen<?> containerScreen
+                    && !containerScreen.getMenu().getCarried().isEmpty()) {
                 return;
             }
 
-            // Do not render tooltips if carried item is existing
             if (drawDrag && dragHandler.isDragging() && dragHandler.dragTexture != null) {
                 dragHandler.dragTexture.draw(guiGraphics, lastMouseX, lastMouseY, lastMouseX + dragHandler.offsetX, lastMouseY + dragHandler.offsetY, dragHandler.width, dragHandler.height, partialTick);
             }

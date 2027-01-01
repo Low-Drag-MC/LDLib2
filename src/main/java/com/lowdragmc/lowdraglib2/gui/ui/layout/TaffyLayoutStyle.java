@@ -2,6 +2,7 @@ package com.lowdragmc.lowdraglib2.gui.ui.layout;
 
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.data.*;
+import com.lowdragmc.lowdraglib2.gui.ui.data.GridTemplateAreas;
 import dev.vfyjxf.taffy.geometry.TaffyPoint;
 import dev.vfyjxf.taffy.geometry.TaffyRect;
 import dev.vfyjxf.taffy.geometry.TaffySize;
@@ -104,6 +105,27 @@ public class TaffyLayoutStyle {
     public void setFlexWrap(FlexWrap flexWrap) {
         if (style.flexWrap != flexWrap) {
             style.flexWrap = flexWrap;
+            element.markTaffyStyleDirty();
+        }
+    }
+
+    public void setFlexLineCount(int flexLineCount) {
+        if (style.flexLineCount != flexLineCount) {
+            style.flexLineCount = flexLineCount;
+            element.markTaffyStyleDirty();
+        }
+    }
+
+    public void setFloat(TaffyFloat value) {
+        if (style.float_ != value) {
+            style.float_ = value;
+            element.markTaffyStyleDirty();
+        }
+    }
+
+    public void setClear(Clear clear) {
+        if (style.clear != clear) {
+            style.clear = clear;
             element.markTaffyStyleDirty();
         }
     }
@@ -261,8 +283,12 @@ public class TaffyLayoutStyle {
     }
 
     public void setGridTemplateAreas(GridTemplateAreas value) {
-        if (!Objects.equals(style.gridTemplateAreas, value.areas())) {
+        if (!Objects.equals(style.gridTemplateAreas, value.areas())
+                || style.gridTemplateAreaRowCount != value.rowCount()
+                || style.gridTemplateAreaColumnCount != value.columnCount()) {
             style.gridTemplateAreas = value.areas();
+            style.gridTemplateAreaRowCount = value.rowCount();
+            style.gridTemplateAreaColumnCount = value.columnCount();
             element.markTaffyStyleDirty();
         }
     }

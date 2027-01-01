@@ -9,7 +9,9 @@
 * Added hooks for graph editors: `Node#getFieldDisplayName` and `onDefineCommonPorts`, `GraphView#toSave` and `dropWireOutside`, `PortElement#getDropArea`
 * Added `BuiltinResourceProvider#addLazyResource` for resources that are only made once somebody asks for them, and `HistoryView#attach` for steps that are undone and redone with another one
 * Added `ISceneEntityRenderHook#isShown` to hide entities in a scene, and `DummyWorld#setBrightness` for dark ones
+* Added layout features of the new Taffy, in LSS, code and the UI editor: `float` and `clear`, `flex-wrap: balance` with `flex-line-count`, `safe` alignment (`justify-content: safe center`), `display: flow-root` and `position: static`
 * Added a live UI test client (`-PldTestLive`) that takes over changed code and resources without a restart, and slow motion and smooth view turns to UI recordings; test clients no longer take the focus and the mouse
+* Improved layouts by updating Taffy to 1.2.0, which is closer to browsers: content-sized, wrapped and percentage sizes that came out wrong, and sizes that differed after a change from those of a fresh layout. In a row that is only as high as its content and centers it, `height: 100%` now is the height of the element's own content, as in browsers; `align-self: stretch` fills the row
 * Improved number fields: a click selects the number, Enter confirms it, Esc takes it back, Ctrl makes dragging finer, and values out of the range become the nearest one in it
 * Improved the undo history of inspectors: what one drag or one typing changes is one step
 * Improved subgraphs made from a selection: ports are named after what they are for, with one for each value, and new inputs start with the value their variable was declared with
