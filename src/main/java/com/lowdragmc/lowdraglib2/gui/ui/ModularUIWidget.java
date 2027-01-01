@@ -596,7 +596,7 @@ public final class ModularUIWidget implements GuiEventListener, NarratableEntry,
             debugger.renderHostOverlay(context, guiGraphics, (int) context.localMouseX, (int) context.localMouseY);
         }
 
-        if (ModularUIClientAccess.getScreen(modularUI) instanceof AbstractContainerScreen<?> containerScreen
+        if (!modularUI.isDrawTooltipsWhileCarrying() && ModularUIClientAccess.getScreen(modularUI) instanceof AbstractContainerScreen<?> containerScreen
                 && !containerScreen.getMenu().getCarried().isEmpty()) {
             return;
         }

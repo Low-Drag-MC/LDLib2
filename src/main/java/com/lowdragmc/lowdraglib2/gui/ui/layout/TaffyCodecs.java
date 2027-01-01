@@ -1,6 +1,7 @@
 package com.lowdragmc.lowdraglib2.gui.ui.layout;
 
 import com.lowdragmc.lowdraglib2.gui.ui.data.*;
+import com.lowdragmc.lowdraglib2.gui.ui.data.GridTemplateAreas;
 import com.lowdragmc.lowdraglib2.utils.LDLibExtraCodecs;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -191,13 +192,19 @@ public final class TaffyCodecs {
     public static final Codec<GridTemplateArea> GRID_TEMPLATE_AREA_CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Codec.STRING.fieldOf("name").forGetter(GridTemplateArea::getName),
             Codec.INT.fieldOf("rowStart").forGetter(GridTemplateArea::getRowStart),
-            Codec.INT.fieldOf("rowEnd").forGetter(GridTemplateArea::getRowStart),
-            Codec.INT.fieldOf("columnStart").forGetter(GridTemplateArea::getRowStart),
-            Codec.INT.fieldOf("columnEnd").forGetter(GridTemplateArea::getRowStart)
+            Codec.INT.fieldOf("rowEnd").forGetter(GridTemplateArea::getRowEnd),
+            Codec.INT.fieldOf("columnStart").forGetter(GridTemplateArea::getColumnStart),
+            Codec.INT.fieldOf("columnEnd").forGetter(GridTemplateArea::getColumnEnd)
     ).apply(instance, GridTemplateArea::new));
 
-    public static final Codec<GridTemplateAreas> GRID_TEMPLATE_AREAS_CODEC = GRID_TEMPLATE_AREA_CODEC.listOf().xmap(
-            GridTemplateAreas::new, GridTemplateAreas::areas);
+    public static final Codec<GridTemplateAreas> GRID_TEMPLATE_AREAS_CODEC = LDLibExtraCodecs.compat(
+            RecordCodecBuilder.create(instance -> instance.group(
+                    GRID_TEMPLATE_AREA_CODEC.listOf().fieldOf("areas").forGetter(GridTemplateAreas::areas),
+                    Codec.INT.fieldOf("rows").forGetter(GridTemplateAreas::rowCount),
+                    Codec.INT.fieldOf("columns").forGetter(GridTemplateAreas::columnCount)
+            ).apply(instance, GridTemplateAreas::new)),
+            // up to 2.2.53 only the list was stored
+            GRID_TEMPLATE_AREA_CODEC.listOf().xmap(GridTemplateAreas::new, GridTemplateAreas::areas));
 
     // ==================== TaffyDimension Codec ====================
     public static final Codec<TaffyDimension> DIMENSION_CODEC = RecordCodecBuilder.create(instance -> instance.group(
