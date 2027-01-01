@@ -207,7 +207,8 @@ public class Dialog extends UIElement {
     }
 
     protected void onBlur(UIEvent event) {
-        if (closing) return;
+        // on its way out, by close() or by whoever removed it
+        if (closing || !popup.isOpen()) return;
         if (popup.contains(event.relatedTarget) && !isInOtherWindow(event.relatedTarget)) { // focus on children, or on what they opened
             return;
         }

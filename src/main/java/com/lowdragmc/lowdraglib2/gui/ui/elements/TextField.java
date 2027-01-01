@@ -359,10 +359,10 @@ public class TextField extends BindableUIElement<String> {
         String number;
         try {
             if (mode == Mode.NUMBER_LONG) {
-                number = numberInstance.format(Mth.clamp(append ? Long.parseLong(getRawText()) + (long) (value * coarseness()) : (long) value,
+                number = numberInstance.format(Mth.clamp(append ? Long.parseLong(getRawText()) + (long) wheelStep(value) : (long) value,
                         (long) minNumber, (long) maxNumber));
             } else {
-                number = formatNumber(Mth.clamp(append ? LocalizedNumberText.parseDouble(getRawText()) + value * coarseness() : value, minNumber, maxNumber));
+                number = formatNumber(Mth.clamp(append ? parseNumber(getRawText()) + wheelStep(value) : value, minNumber, maxNumber));
             }
         } catch (NumberFormatException ignored) {
             return false;
@@ -375,6 +375,22 @@ public class TextField extends BindableUIElement<String> {
     /** Ten times as fast with Shift, ten times finer with Ctrl. */
     private double coarseness() {
         return isShiftDown() ? 10 : KeyState.isCtrlDown() ? 0.1 : 1;
+    }
+
+    /** Whole numbers are turned by one at least. */
+    private double wheelStep(double value) {
+        var step = value * coarseness();
+        return mode == Mode.NUMBER_FLOAT || mode == Mode.NUMBER_DOUBLE || Math.abs(step) >= 1 ? step : Math.signum(value);
+    }
+
+    /** A whole number may be written in the digits of any language. */
+    private double parseNumber(String text) {
+        if (mode != Mode.NUMBER_FLOAT && mode != Mode.NUMBER_DOUBLE) {
+            try {
+                return Long.parseLong(text);
+            } catch (NumberFormatException ignored) { }
+        }
+        return LocalizedNumberText.parseDouble(text);
     }
 
     private String formatNumber(double value) {
@@ -432,7 +448,7 @@ public class TextField extends BindableUIElement<String> {
             var value = Double.NaN;
             if (isError) {
                 try {
-                    value = LocalizedNumberText.parseDouble(rawText);
+                    value = parseNumber(rawText);
                 } catch (NumberFormatException ignored) { }
             }
             if (value < minNumber || value > maxNumber) {
