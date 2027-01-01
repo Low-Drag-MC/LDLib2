@@ -166,7 +166,9 @@ public final class Popup {
 
     private void onFocusIn(UIEvent event) {
         var mui = element.getModularUI();
-        if (open != null || mui == null) return;
+        if (open == mui || mui == null) return;
+        // its elements were moved into another window
+        if (open != null) open.openPopups().remove(this);
         opener = event.relatedTarget;
         outer = opener == null ? null : mui.popupOf(opener);
         open = mui;
@@ -240,7 +242,7 @@ public final class Popup {
         event.phase = UIEvent.EventPhase.AT_TARGET;
         close(event);
         // a scope stays where it is and is open again as soon as it has the focus
-        if (escape == null && open != null) {
+        if (escape == null && open != null && !contains(mui.getFocusedElement())) {
             open = null;
             mui.openPopups().remove(this);
         }

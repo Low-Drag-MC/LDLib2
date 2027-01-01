@@ -1751,7 +1751,7 @@ public class AssetBrowser extends UIElement {
                         resources.forEach((container, paths) -> container.removeResources(paths, false));
                         FileOps.deleteAll(this, others, () -> {});
                         afterStructureChange();
-                    }).show(this);
+                    }).setConfirmOnEnter(false).show(this);
         }
     }
 

@@ -19,7 +19,9 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * Builds the variable-declaration configurator group (name, default value, internal/external
@@ -74,13 +76,20 @@ public final class VariableDeclarationConfigurableHelper {
             description.addConfigurator(new TextAreaConfigurator("",
                     // as it is typed, with the empty lines at its end
                     () -> Arrays.stream(model.getDescription().split("\n", -1)).map(VariableDeclarationModelBase::translated).toArray(String[]::new),
-                    lines -> model.setDescription(String.join("\n", lines)),
+                    lines -> model.setDescription(toStore(model.getDescription(), lines)),
                     new String[]{""}, true));
             group.addConfigurators(rename, defaultValue);
             // a graph that is never another one's subgraph has nothing to choose there
             if (getVariableTypeCandidates(model).size() > 1) group.addConfigurator(subGraphConfigurator);
             group.addConfigurator(description);
         });
+    }
+
+    /** Lines that are shown translated stay the keys they are, unless they are changed. */
+    private static String toStore(String description, String[] shown) {
+        var keys = new HashMap<String, String>();
+        for (var line : description.split("\n", -1)) keys.putIfAbsent(VariableDeclarationModelBase.translated(line), line);
+        return Arrays.stream(shown).map(line -> keys.getOrDefault(line, line)).collect(Collectors.joining("\n"));
     }
 
     private static List<VariableType> getVariableTypeCandidates(VariableDeclarationModelBase model) {

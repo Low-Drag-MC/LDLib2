@@ -176,6 +176,8 @@ public final class PopupFrame {
         if (drag == null) return;
         var resized = drag instanceof Resize;
         drag = null;
+        // closed while it was dragged
+        if (popup.getModularUI() == null) return;
         POSITIONS.put(key, new Vector2f(popup.getLayoutX(), popup.getLayoutY()));
         if (resized) DialogSizeStore.put(key, popup.getSizeWidth(), requestedHeight());
     }

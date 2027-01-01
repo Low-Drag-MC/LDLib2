@@ -254,7 +254,7 @@ public class Selector<T> extends BindableUIElement<T> {
         candidateButtons.clear();
         candidateRows.clear();
         pointed = null;
-        filterField.setDisplay(candidates.size() >= FILTER_FROM);
+        filterField.setDisplay(isFiltered());
         listView.clearAllChildren();
         scrollerView.clearAllScrollViewChildren();
         if (candidates.size() <= selectorStyle.maxItemCount()) {
@@ -308,7 +308,7 @@ public class Selector<T> extends BindableUIElement<T> {
         // the field above the list would go up and down with every letter typed
         if (!filterField.getText().isEmpty() && dialog.getPositionY() < getPositionY()) return;
         var given = selectorStyle.scrollerViewHeight();
-        var room = getModularUI() == null ? 120 : Popup.roomBeside(this) - (filterField.isDisplayed() ? 16 : 0);
+        var room = getModularUI() == null ? 120 : Popup.roomBeside(this) - (isFiltered() ? 16 : 0);
         var content = scrollerView.getContainerHeight();
         var height = given > 0 ? Math.min(given, room) : Math.min(room, content > 0 ? content + 4 : candidates.size() * 11 + 4);
         scrollerView.layout(layout -> layout.height(Math.max(height, 20)));
@@ -443,6 +443,10 @@ public class Selector<T> extends BindableUIElement<T> {
     }
 
     /// Logic
+    private boolean isFiltered() {
+        return candidates.size() >= FILTER_FROM;
+    }
+
     public boolean isOpen() {
         return this.dialog.getParent() != null;
     }
@@ -450,7 +454,7 @@ public class Selector<T> extends BindableUIElement<T> {
     protected void updateDialogPosition() {
         var mui = getModularUI();
         if (mui != null) {
-            Popup.dropDown(dialog, this, filterField.isDisplayed() ? 80 : 50);
+            Popup.dropDown(dialog, this, isFiltered() ? 80 : 50);
             this.dialogAnchorX = getPositionX();
             this.dialogAnchorY = getPositionY();
         }
@@ -480,7 +484,7 @@ public class Selector<T> extends BindableUIElement<T> {
             root.addChild(dialog);
             fitScrollerView();
             this.updateDialogPosition();
-            (filterField.isDisplayed() ? filterField : dialog).focus();
+            (isFiltered() ? filterField : dialog).focus();
             if (scrollerView.isDisplayed()) scrollerView.scrollToChildDelayed(candidateRows.get(value));
         }
     }

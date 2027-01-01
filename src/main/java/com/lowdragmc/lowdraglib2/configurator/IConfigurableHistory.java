@@ -22,7 +22,8 @@ public interface IConfigurableHistory {
      *
      * @param stack  target history stack
      * @param name   display name for the history entry
-     * @param source optional grouping source (typically the configurator or configurable triggering the change)
+     * @param source optional grouping source, equal for the changes that belong to one step. Only to be passed on and
+     *               compared: what it is depends on who records
      */
     Handle record(IHistoryStack stack, Component name, @Nullable Object source);
 
