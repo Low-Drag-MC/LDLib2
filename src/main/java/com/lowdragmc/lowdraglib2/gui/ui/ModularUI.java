@@ -833,9 +833,8 @@ public class ModularUI {
         return found;
     }
 
-    /** Whether Esc is for a popup that is open, or for the text being typed, and not for the screen. */
+    /** Whether Esc is for a popup that is open and not for the screen. */
     public boolean isEscapeTaken() {
-        if (focusedElement instanceof TextField field && field.isEdited()) return true;
         for (var popup : openPopups) {
             if (popup.takesEscape() && popup.contains(focusedElement)) return true;
         }

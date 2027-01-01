@@ -414,7 +414,7 @@ public class TextField extends BindableUIElement<String> {
 
     /**
      * Whether something was typed that Enter or leaving the field has not confirmed yet. It has been handed on already,
-     * but Esc takes it back.
+     * but Esc takes it back, unless the screen closes with that key.
      */
     public boolean isEdited() {
         return edited && isFocused();
@@ -436,7 +436,7 @@ public class TextField extends BindableUIElement<String> {
                 } catch (NumberFormatException ignored) { }
             }
             if (value < minNumber || value > maxNumber) {
-                setText(LocalizedNumberText.normalizeDouble(formatNumber(Mth.clamp(value, minNumber, maxNumber))));
+                setText(LocalizedNumberText.plain(mode, Mth.clamp(value, minNumber, maxNumber)));
             } else if (isError || !rawText.isEmpty()) {
                 setText(text, false);
             }

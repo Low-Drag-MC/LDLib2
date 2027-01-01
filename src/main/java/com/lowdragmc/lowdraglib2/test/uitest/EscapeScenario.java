@@ -23,7 +23,7 @@ import org.lwjgl.glfw.GLFW;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Esc closes a dialog once, and takes back the key that a press on a curve has added. */
+/** Esc closes a dialog once, takes back the key that a press on a curve has added, and never keeps a screen open for a typed number. */
 @LDLRegisterClient(name = "escape", group = "ldlib2", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
 public class EscapeScenario implements UIScenario {
@@ -79,6 +79,18 @@ public class EscapeScenario implements UIScenario {
                     ctx.check("still one", segments(ctx).size() == 1, 1, segments(ctx).size());
                 })
                 .closeScreen();
+
+        var number = new TextField().setNumbersOnlyInt(0, 100);
+        s.openModularUI("a screen that closes with Esc", ctx -> new ModularUI(UI.of(new UIElement()
+                        .layout(layout -> layout.width(200).height(100))
+                        .addChild(number.setText("5").setId("number").layout(layout -> layout.width(100)))), ctx.player()))
+                .awaitScreen(ModularUIScreen.class)
+                .awaitModularUI()
+                .typeInto("#number", "42")
+                .key(GLFW.GLFW_KEY_ESCAPE)
+                .frames(2)
+                .check("is closed with the first press", ctx -> !(ctx.screen() instanceof ModularUIScreen))
+                .checkEquals("what was typed stays", "42", ctx -> number.getText());
     }
 
     private static List<ExplicitCubicBezierCurve2> segments(TestContext ctx) {
