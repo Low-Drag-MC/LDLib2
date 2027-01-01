@@ -7,6 +7,7 @@ import net.minecraft.nbt.Tag;
 import net.neoforged.neoforge.common.util.INBTSerializable;
 
 import org.jetbrains.annotations.Nullable;
+import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -58,7 +59,7 @@ public class SerializableRecordAction<T extends INBTSerializable<?>> implements 
 
     /** Whether nothing has changed since another one of the same object. */
     public boolean isSameAs(EditAction other) {
-        return other instanceof SerializableRecordAction<?> record && record.serializable == serializable && record.snapshot.equals(snapshot);
+        return other instanceof SerializableRecordAction<?> record && record.serializable == serializable && Objects.equals(record.snapshot, snapshot);
     }
 
     @Override

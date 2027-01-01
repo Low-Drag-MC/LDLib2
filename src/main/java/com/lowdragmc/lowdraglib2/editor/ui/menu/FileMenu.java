@@ -179,9 +179,9 @@ public class FileMenu extends MenuTab {
         }
     }
 
-    /** With no project open, a new one that has {@code file} as one of its resources. */
+    /** With no project open, a new one that has {@code file} as one of its resources. Not for a file that is a project itself. */
     public boolean newProjectFor(File file) {
-        var type = editor.getCurrentProject() == null ? getTypeWithResource(file) : null;
+        var type = editor.getCurrentProject() == null && getProjectType(file) == null ? getTypeWithResource(file) : null;
         if (type != null) editor.loadProject(type.newEmptyProject(), null);
         return type != null;
     }

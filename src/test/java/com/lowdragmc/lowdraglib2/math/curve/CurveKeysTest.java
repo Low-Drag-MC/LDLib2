@@ -41,6 +41,18 @@ class CurveKeysTest {
     }
 
     @Test
+    void aTangentBetweenKeysAtTheSameTimeCanBeDragged() {
+        var at = new Vector2f(0.5f, 0.5f);
+        var segments = new ArrayList<ExplicitCubicBezierCurve2>();
+        for (int i = 0; i < 2; i++) {
+            segments.add(new ExplicitCubicBezierCurve2(new Vector2f(at), new Vector2f(at), new Vector2f(at), new Vector2f(at)));
+        }
+        CurveKeys.move(segments, 1, 0.5f, 0.2f);
+        assertDoesNotThrow(() -> CurveKeys.dragTangent(segments, 1, false, 0.7f, 0.3f, true));
+        assertDoesNotThrow(() -> CurveKeys.dragTangent(segments, 1, true, 0.3f, 0.3f, true));
+    }
+
+    @Test
     void aKeyAddedOnTheCurveKeepsItsShape() {
         var random = new Random(1);
         for (int n = 0; n < 2000; n++) {

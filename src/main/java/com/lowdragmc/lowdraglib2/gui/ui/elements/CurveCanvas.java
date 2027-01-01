@@ -943,7 +943,7 @@ public class CurveCanvas extends UIElement {
             if (whole) {
                 var text = number(x, viewX1 - viewX0);
                 float wide = LDLibFonts.font().width(text) * TEXT;
-                numbers.add(() -> DrawerHelper.drawText(graphics, text, Math.clamp(at + 1.5f, left + 1, right - wide - 1), bottom - 7, TEXT, NUMBERS));
+                numbers.add(() -> DrawerHelper.drawText(graphics, text, Math.max(left + 1, Math.min(right - wide - 1, at + 1.5f)), bottom - 7, TEXT, NUMBERS));
             }
         }
         if (span() != 0) {

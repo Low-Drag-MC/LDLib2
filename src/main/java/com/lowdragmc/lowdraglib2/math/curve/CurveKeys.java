@@ -336,7 +336,8 @@ public final class CurveKeys {
         var segment = segments.get(in ? index - 1 : index);
         float span = segment.p1.x - segment.p0.x;
         // of no length it would be a step
-        float inside = Math.clamp(x, segment.p0.x + (in ? 0 : 0.01f * span), segment.p1.x - (in ? 0.01f * span : 0));
+        float from = segment.p0.x + (in ? 0 : 0.01f * span), to = segment.p1.x - (in ? 0.01f * span : 0);
+        float inside = Math.max(from, Math.min(to, x));
         (in ? segment.c1 : segment.c0).set(inside, y);
         if (together && !(in && index < segments.size() && segments.get(index).isStep())) turn(segments, index, !in, slope(segments, index, in), false);
     }

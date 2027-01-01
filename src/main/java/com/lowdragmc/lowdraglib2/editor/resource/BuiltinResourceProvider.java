@@ -48,8 +48,21 @@ public class BuiltinResourceProvider<T> extends ResourceProvider<T> {
     }
 
     @Override
+    public boolean addResource(IResourcePath path, T resource) {
+        if (!super.addResource(path, resource)) return false;
+        makers.remove(path);
+        return true;
+    }
+
+    @Override
+    public T removeResource(IResourcePath path) {
+        if (path != null) makers.remove(path);
+        return super.removeResource(path);
+    }
+
+    @Override
     public T getResource(IResourcePath path) {
-        var maker = makers.get(path);
+        var maker = path == null ? null : makers.get(path);
         if (maker == null) return super.getResource(path);
         synchronized (maker) {
             if (makers.containsKey(path)) {
