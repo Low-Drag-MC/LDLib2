@@ -293,7 +293,7 @@ public class CurveCanvas extends UIElement {
         if (selection.isEmpty()) return;
         type(() -> {
             float lower = range.lower(), upper = range.upper();
-            float to = Math.clamp(value, Math.min(range.min(), lower), Math.max(range.max(), upper));
+            float to = Math.clamp(value, Math.min(range.min(), Math.min(lower, upper)), Math.max(range.max(), Math.max(lower, upper)));
             if (to < Math.min(lower, upper) || to > Math.max(lower, upper)) {
                 float low = upper >= lower ? Math.min(lower, to) : Math.max(lower, to), high = upper >= lower ? Math.max(upper, to) : Math.min(upper, to);
                 if (range.set(low, high)) {

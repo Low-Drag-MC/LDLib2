@@ -236,6 +236,8 @@ public final class Popup {
         var event = UIEvent.create(UIEvents.BLUR);
         event.target = from == null ? element : from;
         event.relatedTarget = to;
+        event.currentElement = element;
+        event.phase = UIEvent.EventPhase.AT_TARGET;
         close(event);
         // a scope stays where it is and is open again as soon as it has the focus
         if (escape == null && open != null) {

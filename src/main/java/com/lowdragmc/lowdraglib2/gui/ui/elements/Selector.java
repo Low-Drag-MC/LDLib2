@@ -315,17 +315,21 @@ public class Selector<T> extends BindableUIElement<T> {
     }
 
     private void filter(String text) {
+        boolean all = text.isBlank();
         var words = text.toLowerCase(Locale.ROOT).trim().split("\\s+");
         point(null);
         foundRows.clear();
         candidateRows.forEach((candidate, row) -> {
-            var shown = (textOf(row) + " " + candidate).toLowerCase(Locale.ROOT);
-            boolean found = Arrays.stream(words).allMatch(shown::contains);
+            boolean found = all || matches((textOf(row) + " " + candidate).toLowerCase(Locale.ROOT), words);
             row.setDisplay(found);
             if (found) foundRows.add(row);
         });
-        if (!text.isBlank()) step(1);
+        if (!all) step(1);
         fitScrollerView();
+    }
+
+    private static boolean matches(String shown, String[] words) {
+        return Arrays.stream(words).allMatch(shown::contains);
     }
 
     private static String textOf(UIElement element) {

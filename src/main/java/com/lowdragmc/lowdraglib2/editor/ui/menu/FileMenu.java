@@ -164,10 +164,19 @@ public class FileMenu extends MenuTab {
     @Nullable
     public ProjectType getTypeWithResource(File file) {
         for (var type : projectTypes) {
-            var extensions = resourceExtensions.computeIfAbsent(type, any -> any.newEmptyProject().getResources().resources.stream().map(Resource::getFileExtension).toList());
+            var extensions = resourceExtensions.computeIfAbsent(type, FileMenu::resourceExtensions);
             if (extensions.stream().anyMatch(file.getName()::endsWith)) return type;
         }
         return null;
+    }
+
+    private static List<String> resourceExtensions(ProjectType type) {
+        try {
+            return type.newEmptyProject().getResources().resources.stream().map(Resource::getFileExtension).toList();
+        } catch (RuntimeException e) {
+            LDLib2.LOGGER.error("The resources of a {} are unknown", type.getSuffix(), e);
+            return List.of();
+        }
     }
 
     /** With no project open, a new one that has {@code file} as one of its resources. */
