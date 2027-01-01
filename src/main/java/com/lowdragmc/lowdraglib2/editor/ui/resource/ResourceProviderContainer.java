@@ -1401,7 +1401,7 @@ public class ResourceProviderContainer<T> extends UIElement {
                                 () -> removeResourceInternal(key),
                                 () -> addResourceInternal(value, key)));
                     }
-                }).show(editor);
+                }).setConfirmOnEnter(false).show(editor);
             } else {
                 editor.historyView.pushHistory(Component.translatable("editor.remove_resource"), EditAction.of(
                         () -> removeResourceInternal(key),
@@ -1449,7 +1449,7 @@ public class ResourceProviderContainer<T> extends UIElement {
                         if (result) {
                             perform.run();
                         }
-                    }).show(editor);
+                    }).setConfirmOnEnter(false).show(editor);
         } else {
             perform.run();
         }

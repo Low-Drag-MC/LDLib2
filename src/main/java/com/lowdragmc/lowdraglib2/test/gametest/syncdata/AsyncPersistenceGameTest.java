@@ -1,6 +1,7 @@
 package com.lowdragmc.lowdraglib2.test.gametest.syncdata;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
+import com.lowdragmc.lowdraglib2.async.AsyncThreadData;
 import com.lowdragmc.lowdraglib2.syncdata.ref.IRef;
 import com.lowdragmc.lowdraglib2.test.gametest.syncdata.bench.SyncBenchBlock;
 import com.lowdragmc.lowdraglib2.test.gametest.syncdata.bench.SyncBenchBlockEntity;
@@ -32,7 +33,7 @@ public final class AsyncPersistenceGameTest {
         SyncDataGameTests.registerFunctionTest(event, UNWATCHED_CHANGES_WAIT_UNSENT_BUT_ARE_PERSISTED_PATH, SyncDataGameTests.functionKey(UNWATCHED_CHANGES_WAIT_UNSENT_BUT_ARE_PERSISTED_PATH), SyncDataGameTests.testData(environment, "empty", 6000));
     }
 
-    private static final long PERIODS_NANOS = 250_000_000L;
+    private static final int PERIODS = 5;
     private static final long GIVE_UP_NANOS = 5_000_000_000L;
     private static final long TICK_NANOS = 2_000_000L;
 
@@ -42,21 +43,23 @@ public final class AsyncPersistenceGameTest {
         helper.setBlock(pos, SyncBenchBlock.BLOCK);
         var be = helper.getBlockEntity(pos, SyncBenchBlockEntity.class);
         var step = new int[1];
-        var since = new long[]{System.nanoTime()};
+        var periods = new Periods(helper);
+        var changedAt = new long[1];
         helper.onEachTick(() -> {
             long now = System.nanoTime();
-            if (step[0] == 0 && now - since[0] >= PERIODS_NANOS) {
+            periods.tick();
+            if (step[0] == 0 && periods.passed(PERIODS)) {
                 be.setChangedCalls = 0;
                 be.tier++;
                 be.energy--;
                 be.logic.progress++;
                 be.logic.working = !be.logic.working;
                 step[0] = 1;
-                since[0] = now;
-            } else if (step[0] == 1 && (be.setChangedCalls > 0 || now - since[0] >= GIVE_UP_NANOS)) {
+                changedAt[0] = now;
+            } else if (step[0] == 1 && (be.setChangedCalls > 0 || now - changedAt[0] >= GIVE_UP_NANOS)) {
                 step[0] = 2;
-                since[0] = now;
-            } else if (step[0] == 2 && now - since[0] >= PERIODS_NANOS) {
+                periods.restart();
+            } else if (step[0] == 2 && periods.passed(PERIODS)) {
                 // normally found in one period, in two if a period starts between the writes
                 if (be.setChangedCalls < 1 || be.setChangedCalls > 2) {
                     helper.fail("four persisted changes found by the async thread caused " + be.setChangedCalls + " setChanged calls");
@@ -82,18 +85,19 @@ public final class AsyncPersistenceGameTest {
         helper.setBlock(pos, SyncBenchBlock.BLOCK);
         var be = helper.getBlockEntity(pos, SyncBenchBlockEntity.class);
         var step = new int[1];
-        var since = new long[]{System.nanoTime()};
+        var periods = new Periods(helper);
         // a first change gets the chunk looked at, and found unwatched, since no player is in a gametest
         be.energy--;
         helper.onEachTick(() -> {
             long now = System.nanoTime();
-            if (step[0] == 0 && now - since[0] >= PERIODS_NANOS) {
+            periods.tick();
+            if (step[0] == 0 && periods.passed(PERIODS)) {
                 be.setChangedCalls = 0;
                 be.tier++;
                 be.logic.progress++;
                 step[0] = 1;
-                since[0] = now;
-            } else if (step[0] == 1 && now - since[0] >= 2 * PERIODS_NANOS) {
+                periods.restart();
+            } else if (step[0] == 1 && periods.passed(2 * PERIODS)) {
                 // Persisted means setChanged reached the chunk: the counter, not chunk.isUnsaved(). Since 1.21.2 the
                 // server saves a chunk eagerly the tick after it is marked (ChunkMap#saveChunksEagerly, once ten
                 // seconds have passed since its last save), so the flag can already be clear again by now.
@@ -113,6 +117,34 @@ public final class AsyncPersistenceGameTest {
                 LockSupport.parkNanos(wait);
             }
         });
+    }
+
+    /**
+     * Counts the async periods whose work for the server thread is done. The thread may start late on a busy machine and
+     * then catch up with several periods at once.
+     */
+    private static final class Periods {
+        private final AsyncThreadData async;
+        private long start, seen, done;
+
+        private Periods(GameTestHelper helper) {
+            async = AsyncThreadData.getOrCreate(helper.getLevel());
+            restart();
+            seen = done = start;
+        }
+
+        private void restart() {
+            start = async.getPeriodID();
+        }
+
+        private void tick() {
+            done = seen;
+            seen = async.getPeriodID();
+        }
+
+        private boolean passed(int count) {
+            return done - start >= count;
+        }
     }
 
     private static IRef<?> syncRef(SyncBenchBlockEntity be, String name) {

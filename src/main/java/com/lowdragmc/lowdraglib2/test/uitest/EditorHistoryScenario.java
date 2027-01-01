@@ -2,6 +2,9 @@ package com.lowdragmc.lowdraglib2.test.uitest;
 
 import com.lowdragmc.lowdraglib2.configurator.EditAction;
 import com.lowdragmc.lowdraglib2.editor.ui.view.HistoryView;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEventDispatcher;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.test.TestEditor;
@@ -9,6 +12,9 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.neoforged.neoforge.common.util.ValueIOSerializable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -56,6 +62,45 @@ public class EditorHistoryScenario implements UIScenario {
             history.undo();
             holds(ctx, "nothing to be attached to", done, "alone");
         });
+        s.step("a change that is taken back ends there", ctx -> {
+            var editor = new TestEditor();
+            var number = new Number();
+            editor.historyView.recordSerializableObject(Component.literal("opened"), number);
+            set(editor, number, 5);
+            press(editor);
+            set(editor, number, 6);
+            set(editor, number, 5);
+            set(editor, number, 7);
+            editor.historyView.undo();
+            ctx.check("undone", number.value == 5, 5, number.value);
+            editor.historyView.undo();
+            ctx.check("undone twice", number.value == 0, 0, number.value);
+        });
+    }
+
+    private static final class Number implements ValueIOSerializable {
+        private int value;
+
+        @Override
+        public void serialize(ValueOutput output) {
+            output.putInt("value", value);
+        }
+
+        @Override
+        public void deserialize(ValueInput input) {
+            value = input.getIntOr("value", 0);
+        }
+    }
+
+    private static void set(TestEditor editor, Number number, int value) {
+        number.value = value;
+        editor.historyView.recordSerializableObject(Component.literal("changed"), number, "number");
+    }
+
+    private static void press(TestEditor editor) {
+        var event = UIEvent.create(UIEvents.MOUSE_DOWN);
+        event.target = editor;
+        UIEventDispatcher.dispatchEvent(event);
     }
 
     private static void push(HistoryView history, List<String> done, String what) {

@@ -362,6 +362,9 @@ public class ResourceMultiSelectAndRenameScenario implements UIScenario {
                             ctx -> cellNamed(browser(ctx).gridScroller.viewContainer, "a.txt"), Keys.MOUSE_RIGHT)
                     .step("click Remove", ctx -> clickMenuLeaf(ctx, "ldlib.gui.editor.menu.remove"))
                     .waitUntil("batch delete confirmation opened", ctx -> ctx.query().withClass("__confirm-button__").count() == 1)
+                    .key(Keys.ENTER)
+                    .check("enter does not delete", ctx -> ctx.query().withClass("__confirm-button__").count() == 1
+                            && browser(ctx).gridScroller.viewContainer.getChildren().size() == 2)
                     .click("confirm batch delete", ctx -> ctx.query().withClass("__confirm-button__").one().element(), Keys.MOUSE_LEFT)
                     .waitUntil("sub is empty again", ctx ->
                             browser(ctx).gridScroller.viewContainer.getChildren().isEmpty())

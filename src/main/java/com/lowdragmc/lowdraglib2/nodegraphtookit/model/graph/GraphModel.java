@@ -2466,7 +2466,8 @@ public abstract class GraphModel extends GraphElementModel implements IGraphElem
             if (c.fromSelected) {
                 createWire(externalPort, subNodePort);
             } else {
-                createWire(subNodePort, externalPort);
+                // several ports inside may take the same value
+                createWire(WireModel.class, subNodePort, externalPort, true, null);
             }
         }
 

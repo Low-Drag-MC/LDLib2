@@ -9,6 +9,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphEditorView;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command.CreateLocalSubgraphCommand;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.SpawnFlags;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.SubgraphNodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
@@ -47,6 +48,7 @@ public class GraphEditorLevelsScenario implements UIScenario {
                     var view = new Editing();
                     view.setCanRemove(true);
                     view.setId("editor").layout(layout -> layout.widthPercent(100).heightPercent(100));
+                    view.setRootPath(path(ROOT));
                     view.loadGraph(ctx.<TestGraph>get(ROOT), tag -> SAVED.add(ROOT));
                     return new ModularUI(UI.of(new UIElement().layout(layout -> layout.widthPercent(100).heightPercent(100)).addChild(view)), ctx.player());
                 })
@@ -57,7 +59,7 @@ public class GraphEditorLevelsScenario implements UIScenario {
                 .waitUntil("that can be saved", ctx -> editor(ctx).saveButton.isActive())
                 .step("into another graph", GraphEditorLevelsScenario::enter)
                 .ticks(45)
-                .check("which is not changed", ctx -> !editor(ctx).saveButton.isActive())
+                .check("what is unsaved outside of it can still be saved", ctx -> editor(ctx).saveButton.isActive())
                 .step("change that", ctx -> change(ctx, INNER))
                 .step("back", ctx -> editor(ctx).leaveToLevel(0))
                 .waitUntil("it asks", ctx -> !dialogs(ctx).isEmpty())
@@ -97,10 +99,28 @@ public class GraphEditorLevelsScenario implements UIScenario {
                     editor(ctx).enterSubgraph(node.get());
                     SAVED.clear();
                     editor(ctx).notifySaved();
-                    ctx.check("is saved with that", SAVED.equals(List.of(INNER)), List.of(INNER), SAVED);
+                    ctx.check("is saved with that, and the outer one too", SAVED.equals(List.of(INNER, ROOT)), List.of(INNER, ROOT), SAVED);
+                    ctx.check("nothing is left to save", !editor(ctx).saveButton.isActive());
+                    SAVED.clear();
+                    editor(ctx).notifySaved();
+                    ctx.check("without a change only what is open is saved", SAVED.equals(List.of(INNER)), List.of(INNER), SAVED);
+                })
+                .step("change the outer one and go right back in", ctx -> {
+                    editor(ctx).popToLevel(0);
+                    change(ctx, ROOT);
+                    enter(ctx);
+                    ctx.check("that change has been noticed", editor(ctx).saveButton.isActive());
+                })
+                .step("the outer one from within the inner one", ctx -> {
+                    var node = ctx.<TestGraph>get(INNER).graphModel.createNodeWithType(SubgraphNodeModel.class, "outer", new Vector2f(),
+                            null, created -> created.setExternalSubgraph(path(ROOT)), SpawnFlags.DEFAULT);
+                    editor(ctx).notifySaved();
+                    editor(ctx).enterSubgraph(node);
+                    ctx.check("is the one that is open", editor(ctx).getCurrentView() == editor(ctx).graphView);
+                    change(ctx, ROOT);
+                    enter(ctx);
                 })
                 .step("change the inner one and close the editor", ctx -> {
-                    editor(ctx).popToLevel(1);
                     change(ctx, INNER);
                     SAVED.clear();
                     editor(ctx).close();
@@ -118,8 +138,11 @@ public class GraphEditorLevelsScenario implements UIScenario {
     }
 
     private static void enter(TestContext ctx) {
-        IResourcePath path = new BuiltinResourceProvider<>("uitest", TestGraphResource.INSTANCE.getResourceInstance()).createSubPath("inner");
-        editor(ctx).enterExternalGraph(ctx.get(INNER), Component.literal(INNER), path, null, (to, tag) -> SAVED.add(INNER));
+        editor(ctx).enterExternalGraph(ctx.get(INNER), Component.literal(INNER), path(INNER), null, (to, tag) -> SAVED.add(INNER));
+    }
+
+    private static IResourcePath path(String graph) {
+        return new BuiltinResourceProvider<>("uitest", TestGraphResource.INSTANCE.getResourceInstance()).createSubPath(graph);
     }
 
     private static void change(TestContext ctx, String graph) {

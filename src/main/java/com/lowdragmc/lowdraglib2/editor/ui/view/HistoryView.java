@@ -177,6 +177,7 @@ public class HistoryView extends View implements IHistoryStack {
                             var ui = historyUIs.get(currentHistory);
                             if (ui != null) ui.style(style -> style.overlayTexture(ColorPattern.T_BLUE.rectTexture()));
                             clearRedo();
+                            mergeable = false;
                             return;
                         }
                     } else {

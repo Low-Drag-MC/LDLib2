@@ -36,6 +36,7 @@ public final class GraphSubgraphTest {
     private static final String NESTED_LOCAL_SUBGRAPH_SERIALIZATION = "graph_subgraph_nested_local_serialization";
     private static final String EXTERNAL_SAVE_BROADCAST_REDEFINES_PORTS = "graph_subgraph_external_save_broadcast_redefines_ports";
     private static final String EXTRACT_SELECTION_TO_LOCAL_SUBGRAPH = "graph_subgraph_extract_selection_to_local_subgraph";
+    private static final String EXTRACT_JOINS_WIRES_OF_THE_SAME_VALUE = "graph_subgraph_extract_joins_wires_of_the_same_value";
     private static final String EXTRACT_ACCEPTS_PLACEMAT_AND_STICKY_NOTE = "graph_subgraph_extract_accepts_placemat_and_sticky_note";
     private static final String EXTRACT_REJECTS_PLACEMAT_WITH_EXTERNAL_NODE = "graph_subgraph_extract_rejects_placemat_with_external_node";
     private static final String EXTRACT_TRANSPLANTS_LOCAL_SUBGRAPH_REFERENCE = "graph_subgraph_extract_transplants_local_subgraph_reference";
@@ -60,6 +61,7 @@ public final class GraphSubgraphTest {
         NodeGraphGameTests.registerFunction(NESTED_LOCAL_SUBGRAPH_SERIALIZATION, GraphSubgraphTest::nestedLocalSubgraphSerialization);
         NodeGraphGameTests.registerFunction(EXTERNAL_SAVE_BROADCAST_REDEFINES_PORTS, GraphSubgraphTest::externalSaveBroadcastReDefinesPorts);
         NodeGraphGameTests.registerFunction(EXTRACT_SELECTION_TO_LOCAL_SUBGRAPH, GraphSubgraphTest::extractSelectionToLocalSubgraph);
+        NodeGraphGameTests.registerFunction(EXTRACT_JOINS_WIRES_OF_THE_SAME_VALUE, GraphSubgraphTest::extractJoinsWiresOfTheSameValue);
         NodeGraphGameTests.registerFunction(EXTRACT_ACCEPTS_PLACEMAT_AND_STICKY_NOTE, GraphSubgraphTest::extractAcceptsPlacematAndStickyNote);
         NodeGraphGameTests.registerFunction(EXTRACT_REJECTS_PLACEMAT_WITH_EXTERNAL_NODE, GraphSubgraphTest::extractRejectsPlacematWithExternalNode);
         NodeGraphGameTests.registerFunction(EXTRACT_TRANSPLANTS_LOCAL_SUBGRAPH_REFERENCE, GraphSubgraphTest::extractTransplantsLocalSubgraphReference);
@@ -83,6 +85,7 @@ public final class GraphSubgraphTest {
         NodeGraphGameTests.registerFunctionTest(event, NESTED_LOCAL_SUBGRAPH_SERIALIZATION, NodeGraphGameTests.functionKey(NESTED_LOCAL_SUBGRAPH_SERIALIZATION), testData);
         NodeGraphGameTests.registerFunctionTest(event, EXTERNAL_SAVE_BROADCAST_REDEFINES_PORTS, NodeGraphGameTests.functionKey(EXTERNAL_SAVE_BROADCAST_REDEFINES_PORTS), testData);
         NodeGraphGameTests.registerFunctionTest(event, EXTRACT_SELECTION_TO_LOCAL_SUBGRAPH, NodeGraphGameTests.functionKey(EXTRACT_SELECTION_TO_LOCAL_SUBGRAPH), testData);
+        NodeGraphGameTests.registerFunctionTest(event, EXTRACT_JOINS_WIRES_OF_THE_SAME_VALUE, NodeGraphGameTests.functionKey(EXTRACT_JOINS_WIRES_OF_THE_SAME_VALUE), testData);
         NodeGraphGameTests.registerFunctionTest(event, EXTRACT_ACCEPTS_PLACEMAT_AND_STICKY_NOTE, NodeGraphGameTests.functionKey(EXTRACT_ACCEPTS_PLACEMAT_AND_STICKY_NOTE), testData);
         NodeGraphGameTests.registerFunctionTest(event, EXTRACT_REJECTS_PLACEMAT_WITH_EXTERNAL_NODE, NodeGraphGameTests.functionKey(EXTRACT_REJECTS_PLACEMAT_WITH_EXTERNAL_NODE), testData);
         NodeGraphGameTests.registerFunctionTest(event, EXTRACT_TRANSPLANTS_LOCAL_SUBGRAPH_REFERENCE, NodeGraphGameTests.functionKey(EXTRACT_TRANSPLANTS_LOCAL_SUBGRAPH_REFERENCE), testData);
@@ -597,6 +600,23 @@ public final class GraphSubgraphTest {
     // ------------------------------------------------------------------
     // 8b. Heterogeneous selection: wires ignored; placemats + stickynotes moved into subgraph
     // ------------------------------------------------------------------
+    public static void extractJoinsWiresOfTheSameValue(GameTestHelper helper) {
+        var gm = new TestGraph().graphModel;
+        var floatType = com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandleHelpers.fromType(Float.class);
+        var constant = (com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ConstantNodeModel)
+                gm.createConstantNode("c", new org.joml.Vector2f(), floatType, 1f).getNodeModel();
+        var add = gm.createNodeModel(new TestAddNode(), new org.joml.Vector2f(200, 0));
+        gm.createWire(add.getInputsById().get("in1"), constant.getOutputPort());
+        gm.createWire(add.getInputsById().get("in2"), constant.getOutputPort());
+
+        var subNode = gm.extractSelectionToLocalSubgraph(java.util.List.of(add), helper.getLevel().registryAccess());
+        if (subNode == null) { helper.fail("extract returned null"); return; }
+        assertEq(helper, "subNode inputs", 1, subNode.getInputsById().size());
+        assertEq(helper, "wires outside", 1, countNonNull(gm.getWireModels()));
+        assertEq(helper, "wires inside", 2, countNonNull(gm.getLocalSubGraphs().getFirst().getWireModels()));
+        helper.succeed();
+    }
+
     public static void extractAcceptsPlacematAndStickyNote(GameTestHelper helper) {
         var provider = helper.getLevel().registryAccess();
         LDLib2.LOGGER.info("Start extractAcceptsPlacematAndStickyNote");
