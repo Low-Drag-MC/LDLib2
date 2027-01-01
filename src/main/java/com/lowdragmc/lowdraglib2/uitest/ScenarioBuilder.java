@@ -1389,7 +1389,8 @@ public final class ScenarioBuilder {
             } else {
                 remaining[0] = n;
             }
-        });
+            // several clients at once on one GPU can draw at a few frames a second
+        }).lasting(n * 250L);
     }
 
     /**
