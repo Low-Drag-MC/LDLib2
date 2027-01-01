@@ -123,6 +123,56 @@ public class ExplicitCubicBezierCurve2 extends Curve<Vector2f> implements ValueI
         return points;
     }
 
+    /**
+     * Cuts the curve in two without changing its shape: this one becomes the part before.
+     *
+     * @param t where, from 0 to 1 of the way in x
+     * @return the part after
+     */
+    public ExplicitCubicBezierCurve2 split(float t) {
+        var step = stepHold();
+        float x = p0.x() + t * (p1.x() - p0.x());
+        if (step != StepHold.NONE) {
+            float y = step == StepHold.LEFT ? p0.y() : p1.y();
+            var right = new ExplicitCubicBezierCurve2(new Vector2f(x, y), new Vector2f(c0).sub(p0).add(x, y), new Vector2f(c1), new Vector2f(p1));
+            if (step == StepHold.LEFT) {
+                right.c0 = new Vector2f(x, y + 1);
+                set(p0.x(), y, x, y);
+            } else {
+                right.set(x, y, p1.x(), y);
+                p1 = new Vector2f(x, y);
+                c0 = new Vector2f(p0.x() + (x - p0.x()) / 3, p0.y());
+                c1 = new Vector2f(x, y + 1);
+            }
+            return right;
+        }
+        double span = p1.x() - p0.x();
+        double left = Math.clamp((c0.x() - p0.x()) / span, 0.0, 1.0), right = Math.clamp((c1.x() - p0.x()) / span, 0.0, 1.0);
+        float u = (float) solveParameterForX(left, right, t);
+        var a = new Vector2f((float) (p0.x() + left * span), c0.y());
+        var b = new Vector2f((float) (p0.x() + right * span), c1.y());
+        var middle = new Vector2f(a).lerp(b, u);
+        var a1 = new Vector2f(p0).lerp(a, u);
+        var b1 = new Vector2f(b).lerp(p1, u);
+        var a2 = new Vector2f(a1).lerp(middle, u);
+        var b2 = new Vector2f(middle).lerp(b1, u);
+        var at = new Vector2f(a2).lerp(b2, u);
+        at.x = x;
+        var after = new ExplicitCubicBezierCurve2(new Vector2f(at), b2, b1, new Vector2f(p1));
+        c0 = a1;
+        c1 = a2;
+        p1 = at;
+        return after;
+    }
+
+    /** Makes a straight line of it. */
+    private void set(float x0, float y0, float x1, float y1) {
+        p0 = new Vector2f(x0, y0);
+        c0 = new Vector2f(x0 + (x1 - x0) / 3, y0 + (y1 - y0) / 3);
+        c1 = new Vector2f(x1 - (x1 - x0) / 3, y1 - (y1 - y0) / 3);
+        p1 = new Vector2f(x1, y1);
+    }
+
     private static double solveParameterForX(double left, double right, double target) {
         double lo = 0.0;
         double hi = 1.0;

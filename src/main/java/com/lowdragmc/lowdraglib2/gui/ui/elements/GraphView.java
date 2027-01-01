@@ -273,6 +273,13 @@ public class GraphView extends UIElement {
         refreshContentTransform();
     }
 
+    /** Brings a place in the content, counted from its corner, to the middle of the view. The zoom stays. */
+    public void centerOn(float x, float y) {
+        offsetX = x - getContentWidth() / scale / 2f;
+        offsetY = y - getContentHeight() / scale / 2f;
+        refreshContentTransform();
+    }
+
     /**
      * The level of detail content should render itself at, derived from the current {@link #scale}.
      *

@@ -10,6 +10,7 @@ import com.lowdragmc.lowdraglib2.gui.sync.bindings.impl.SupplierDataSource;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.texture.SDFRectTexture;
+import com.lowdragmc.lowdraglib2.gui.ui.Popup;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.data.*;
@@ -17,6 +18,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Menu;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.PopupFrame;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.ScrollerView;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Toggle;
 import com.lowdragmc.lowdraglib2.editor.ClipboardManager;
@@ -43,6 +45,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command.GraphCommandListene
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command.IGraphCommand;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command.ImportExternalSubgraphCommand;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command.NodeCommands;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command.UndoableGraphCommand;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command.WireCommands;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.dependency.ElementUpdateVisitor;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.dependency.ModelUpdateVisitor;
@@ -176,7 +179,12 @@ public class GraphView extends UIElement {
     protected boolean isWireDragging = false;
     @Getter
     protected HistoryStack historyStack = new HistoryStack();
+    /** The value that was being edited when everything was made anew, by an undo for one. */
+    @Nullable
+    private OpenPopup reopening;
     private List<GraphLogger.Entry> graphLogEntries = List.of();
+    /** The worst entry about each model, which its element shows. */
+    private final Map<Model, GraphLogger.Level> graphLogLevels = new HashMap<>();
     private boolean graphLogExpanded = false;
 
     /** When true, drag-moved and newly-created elements snap their positions to {@link #gridSnapSize}. */
@@ -205,6 +213,9 @@ public class GraphView extends UIElement {
     @Getter
     private List<SnapGuide> snapGuides = List.of();
     private final SnapGuideElement snapGuideElement = new SnapGuideElement(this);
+    /** Empty while nobody has moved a panel, so that a layout nobody chose is not kept either. */
+    private List<PanelLayout> panels = List.of();
+
     /** Guards {@link #savePreferences()} while the remembered setup is being put back on. */
     private boolean applyingPreferences = false;
     /**
@@ -277,12 +288,12 @@ public class GraphView extends UIElement {
         leftSection.addClass("__node-graph-view_header-left__");
         Style.defaultPipeline(leftSection.getLayout(), l -> l.flexDirection(FlexDirection.ROW).heightPercent(100).flex(1));
         var undoBtn = new Button();
-        undoBtn.setText("Undo").setOnClick(event -> historyStack.undo());
+        undoBtn.setText("graph.undo").setOnClick(event -> historyStack.undo());
         undoBtn.addClass("__node-graph-view_header-undo__");
         Style.defaultPipeline(undoBtn.getLayout(), l -> l.width(30));
         bindShortcutTooltip(undoBtn, EditorActions.UNDO, "Ctrl+Z");
         var redoBtn = new Button();
-        redoBtn.setText("Redo").setOnClick(event -> historyStack.redo());
+        redoBtn.setText("graph.redo").setOnClick(event -> historyStack.redo());
         redoBtn.addClass("__node-graph-view_header-redo__");
         Style.defaultPipeline(redoBtn.getLayout(), l -> l.width(30));
         bindShortcutTooltip(redoBtn, EditorActions.REDO, "Ctrl+Y / Ctrl+Shift+Z");
@@ -307,10 +318,7 @@ public class GraphView extends UIElement {
                 .setOn(snapToGrid, false)
                 .setOnToggleChanged(this::setSnapToGrid)
                 .bindDataSource(SupplierDataSource.of(() -> snapToGrid));
-        Style.defaultPipeline(snapToggle.getToggleStyle(), style -> style.baseTexture(Sprites.BORDER1_RT1_DARK)
-                .hoverTexture(Sprites.BORDER1_RT1)
-                .markTexture(Icons.GRID)
-                .unmarkTexture(Icons.GRID));
+        showIcon(snapToggle, Icons.GRID);
         Style.defaultPipeline(snapToggle.getLayout(), l -> l.width(14).heightPercent(100));
         Style.defaultPipeline(snapToggle.getStyle(), s -> s.tooltips("graph.snap_to_grid"));
         rightSection.addChild(snapToggle);
@@ -321,10 +329,7 @@ public class GraphView extends UIElement {
                 .setOn(snapToElements, false)
                 .setOnToggleChanged(this::setSnapToElements)
                 .bindDataSource(SupplierDataSource.of(() -> snapToElements));
-        Style.defaultPipeline(alignToggle.getToggleStyle(), style -> style.baseTexture(Sprites.BORDER1_RT1_DARK)
-                .hoverTexture(Sprites.BORDER1_RT1)
-                .markTexture(Icons.MAGNET)
-                .unmarkTexture(Icons.MAGNET));
+        showIcon(alignToggle, Icons.MAGNET);
         Style.defaultPipeline(alignToggle.getLayout(), l -> l.width(14).heightPercent(100));
         Style.defaultPipeline(alignToggle.getStyle(), s -> s.tooltips("graph.snap_to_elements"));
         rightSection.addChild(alignToggle);
@@ -333,7 +338,7 @@ public class GraphView extends UIElement {
         fitBtn.noText().setOnClick(event -> fitGraphChildren());
         fitBtn.addClass("__node-graph-view_header-fit-button__");
         Style.defaultPipeline(fitBtn.getLayout(), l -> l.width(14));
-        Style.defaultPipeline(fitBtn.getStyle(), s -> s.tooltips("GraphView.fit"));
+        Style.defaultPipeline(fitBtn.getStyle(), s -> s.tooltips("GraphView.fit", "GraphView.fit.tips"));
         var fitIcon = new UIElement().addClass("__white_icon__");
         fitIcon.addClass("__node-graph-view_header-fit-icon__");
         Style.defaultPipeline(fitIcon.getLayout(), l -> l.heightPercent(100).setAspectRatio(1));
@@ -342,6 +347,16 @@ public class GraphView extends UIElement {
         rightSection.addChild(fitBtn);
 
         header.addChildren(leftSection, centerSection, rightSection);
+    }
+
+    /** What a toggle is for, where a theme would have a check mark. */
+    private static void showIcon(Toggle toggle, IGuiTexture texture) {
+        Style.defaultPipeline(toggle.getToggleStyle(), style -> style.baseTexture(Sprites.BORDER1_RT1_DARK).hoverTexture(Sprites.BORDER1_RT1));
+        Style.importantPipeline(toggle.getToggleStyle(), style -> style.markTexture(IGuiTexture.EMPTY).unmarkTexture(IGuiTexture.EMPTY));
+        var icon = new UIElement().addClass("__white_icon__");
+        Style.defaultPipeline(icon.getLayout(), l -> l.positionType(TaffyPosition.ABSOLUTE).left(1).top(1).right(1).bottom(1));
+        Style.defaultPipeline(icon.getStyle(), s -> s.backgroundTexture(texture));
+        toggle.toggleButton.addChild(icon);
     }
 
     protected void initPanels() {
@@ -490,6 +505,14 @@ public class GraphView extends UIElement {
         return this;
     }
 
+    /**
+     * Turns {@code graph}, just serialized for being saved, into what is written: for what is kept with a graph
+     * without being a change of it, which would make it unsaved again.
+     */
+    public CompoundTag toSave(CompoundTag graph) {
+        return graph;
+    }
+
     public GraphView loadGraph(@Nullable Graph graph) {
         clearGraph();
         this.graph = graph;
@@ -521,6 +544,15 @@ public class GraphView extends UIElement {
         return this;
     }
 
+    /**
+     * A wire from {@code port} was let go where there is nothing to connect it to.
+     *
+     * @return whether that was dealt with; otherwise the nodes that fit are offered
+     */
+    protected boolean dropWireOutside(PortModel port, Vector2f worldPosition) {
+        return false;
+    }
+
     public void clearGraph() {
         this.modelElements.clear();
         this.modelElementsByID.clear();
@@ -532,6 +564,7 @@ public class GraphView extends UIElement {
         this.inspector.clear();
         this.blackboard.clear();
         this.graphLogEntries = List.of();
+        this.graphLogLevels.clear();
         this.graphLogExpanded = false;
         updateGraphLogFooter();
     }
@@ -542,10 +575,28 @@ public class GraphView extends UIElement {
      */
     public void rebuildGraphUI() {
         if (graph == null) return;
+        var rows = popupOwners();
+        var open = rows.stream().filter(row -> row.getPopupFrame().isOpen()).findFirst().orElse(null);
+        if (open != null) reopening = new OpenPopup(rows.indexOf(open), rows.size(), open.getClass());
         clearGraph();
         graph.graphModel.getCurrentGraphChangeDescription().clear();
         buildUITree(graph.graphModel);
         refreshGraphLogger();
+    }
+
+    private record OpenPopup(int row, int rows, Class<?> type) {
+    }
+
+    private List<PopupFrame.Owner> popupOwners() {
+        return selfAndAllChildren().filter(PopupFrame.Owner.class::isInstance).map(PopupFrame.Owner.class::cast).toList();
+    }
+
+    private void reopenPopup() {
+        if (reopening == null) return;
+        var rows = popupOwners();
+        var open = reopening;
+        reopening = null;
+        if (rows.size() == open.rows && rows.get(open.row).getClass() == open.type) rows.get(open.row).show();
     }
 
     /**
@@ -554,6 +605,7 @@ public class GraphView extends UIElement {
     public void refreshGraphLogger() {
         if (graph == null) {
             graphLogEntries = List.of();
+            graphLogLevels.clear();
             graphLogExpanded = false;
             updateGraphLogFooter();
             return;
@@ -567,10 +619,51 @@ public class GraphView extends UIElement {
             logger.error(Component.literal("Graph validation hook failed: " + e.getMessage()));
         }
         graphLogEntries = logger.getSortedEntries();
+        graphLogLevels.clear();
+        for (var entry : graphLogEntries) {
+            if (entry.context() instanceof Model model) graphLogLevels.putIfAbsent(model, entry.level());
+        }
         if (graphLogEntries.isEmpty()) {
             graphLogExpanded = false;
         }
         updateGraphLogFooter();
+    }
+
+    /** How bad the worst thing is that {@link Graph#onGraphChanged} logged about {@code model}; null for nothing. */
+    public @Nullable GraphLogger.Level getLoggedLevel(Model model) {
+        return graphLogLevels.get(model);
+    }
+
+    /** What {@link Graph#onGraphChanged} logged about {@code model}, the worst first. */
+    public List<GraphLogger.Entry> getLogged(Model model) {
+        return graphLogEntries.stream().filter(entry -> entry.context() == model).toList();
+    }
+
+    /** Does what a message of the log offers, as one step of the history. */
+    public void apply(GraphLogger.Fix fix) {
+        dispatchCommand(new UndoableGraphCommand() {
+            @Override
+            public void execute() {
+                fix.change().run();
+            }
+
+            @Override
+            public Component getCommandName() {
+                return fix.name();
+            }
+        });
+    }
+
+    /** Selects {@code model} and brings it to the middle of the canvas. */
+    public void reveal(Model model) {
+        var element = getModelElement(model);
+        if (element == null) return;
+        batchSelection(() -> {
+            clearAllSelected();
+            addSelected(model);
+        });
+        graphView.centerOn(element.getPositionX() + element.getSizeWidth() / 2f - graphView.getContentX(),
+                element.getPositionY() + element.getSizeHeight() / 2f - graphView.getContentY());
     }
 
     protected void setGraphLogExpanded(boolean expanded) {
@@ -588,23 +681,44 @@ public class GraphView extends UIElement {
         }
 
         var first = graphLogEntries.getFirst();
-        graphLogSummary.setText(formatGraphLogEntry(first));
-        Style.importantPipeline(graphLogSummary.getTextStyle(), s -> s.textColor(graphLogLevelColor(first.level())));
+        // the list says it all once more
+        graphLogSummary.setText(graphLogExpanded ? Component.translatable("graph.logger.title") : formatGraphLogEntry(first));
+        Style.importantPipeline(graphLogSummary.getTextStyle(), s -> s.textColor(graphLogExpanded ? ColorPattern.LIGHT_GRAY.color : graphLogLevelColor(first.level())));
         graphLogCount.setText(graphLogEntries.size() > 1
                 ? Component.translatable("graph.logger.count", graphLogEntries.size())
                 : Component.empty());
 
+        float rows = 0;
         if (graphLogExpanded) {
             for (var entry : graphLogEntries) {
                 graphLogList.addScrollViewChild(createGraphLogRow(entry));
+                rows += graphLogRowHeight(entry);
             }
         }
+        float height = graphLogExpanded ? Math.min(96, 28 + rows) : 16;
 
         Style.importantPipeline(graphLogFooter.getLayout(), l -> l
                 .display(TaffyDisplay.FLEX)
-                .height(graphLogExpanded ? 96 : 16));
+                .height(height));
         Style.importantPipeline(graphLogList.getLayout(), l -> l
                 .display(graphLogExpanded ? TaffyDisplay.FLEX : TaffyDisplay.NONE));
+    }
+
+    /** Between the panels at the bottom, if there is room for it there. */
+    private void placeGraphLogFooter() {
+        if (!graphLogFooter.isDisplayed()) return;
+        float left = widthOf(DockSlot.BOTTOM_LEFT), right = widthOf(DockSlot.BOTTOM_RIGHT);
+        boolean fits = canvas.getSizeWidth() - left - right > 160;
+        Style.defaultPipeline(graphLogFooter.getLayout(), l -> l.left(fits ? left + 8 : 8).right(fits ? right + 8 : 8));
+    }
+
+    private float widthOf(DockSlot corner) {
+        var panel = dockManager.getCornerPanel(corner);
+        return panel == null || !panel.isDisplayed() ? 0 : panel.getSizeWidth();
+    }
+
+    private int graphLogRowHeight(GraphLogger.Entry entry) {
+        return entry.fixes().isEmpty() || isReadOnly() ? 12 : 16;
     }
 
     protected UIElement createGraphLogRow(GraphLogger.Entry entry) {
@@ -612,8 +726,10 @@ public class GraphView extends UIElement {
         row.addClass("__node-graph-view_log-row__");
         Style.defaultPipeline(row.getLayout(), l -> l
                 .widthPercent(100)
-                .height(12)
+                .height(graphLogRowHeight(entry))
                 .paddingAll(1)
+                .gapAll(2)
+                .alignItems(AlignItems.CENTER)
                 .flexDirection(FlexDirection.ROW));
 
         var label = new Label();
@@ -627,7 +743,25 @@ public class GraphView extends UIElement {
                 .textShadow(false));
         Style.defaultPipeline(label.getStyle(), s -> s.clip(Clip.SCISSOR));
         row.addChild(label);
+        if (!isReadOnly()) {
+            for (var fix : entry.fixes()) row.addChild(createFixButton(fix));
+        }
+        if (entry.context() instanceof Model model && getModelElement(model) != null) {
+            row.addEventListener(UIEvents.MOUSE_DOWN, event -> {
+                reveal(model);
+                event.stopPropagation();
+            });
+        }
         return row;
+    }
+
+    /** The button that does what a message of the log offers. */
+    public Button createFixButton(GraphLogger.Fix fix) {
+        var button = new Button();
+        button.addClass("__node-graph-view_log-fix__");
+        button.setText(fix.name()).setOnClick(event -> apply(fix));
+        button.addEventListener(UIEvents.MOUSE_DOWN, UIEvent::stopPropagation);
+        return button;
     }
 
     protected Component formatGraphLogEntry(GraphLogger.Entry entry) {
@@ -671,11 +805,21 @@ public class GraphView extends UIElement {
      *                only fits the exact boundaries.
      */
     public void fitGraphChildren(float padding) {
+        fit(modelElements.values(), padding);
+    }
+
+    /** Brings what is selected into view, or everything if nothing is. */
+    public void fitSelection() {
+        var chosen = selected.stream().map(this::getModelElement).filter(Objects::nonNull).toList();
+        fit(chosen.isEmpty() ? modelElements.values() : chosen, 15);
+    }
+
+    protected void fit(Collection<? extends ModelElement> elements, float padding) {
         float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE;
         float maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
         boolean has = false;
 
-        for (var child : modelElements.values()) {
+        for (var child : elements) {
             if (!child.isDisplayed() || !child.isVisible()) continue;
             float x = child.getPositionX() - graphView.getContentX();
             float y = child.getPositionY() - graphView.getContentY();
@@ -1230,8 +1374,20 @@ public class GraphView extends UIElement {
         savePreferences();
     }
 
+    /** Whether the panels are where somebody put them. */
+    public boolean arePanelsArranged() {
+        return !panels.isEmpty();
+    }
+
+    /** Puts the panels where the editor has them at first. */
+    public void resetPanels() {
+        panels = List.of();
+        dockManager.setLayouts(panels);
+        savePreferences();
+    }
+
     public GraphViewPreferences.Entry currentPreferences() {
-        return new GraphViewPreferences.Entry(snapToGrid, gridSnapSize, snapToElements, wireRouteStyle);
+        return new GraphViewPreferences.Entry(snapToGrid, gridSnapSize, snapToElements, wireRouteStyle, panels);
     }
 
     /**
@@ -1245,6 +1401,10 @@ public class GraphView extends UIElement {
             setGridSnapSize(entry.gridSnapSize());
             setSnapToElements(entry.snapToElements());
             setWireRouteStyle(entry.wireStyle());
+            if (!panels.equals(entry.panels())) {
+                panels = entry.panels();
+                dockManager.setLayouts(panels);
+            }
         } finally {
             applyingPreferences = false;
         }
@@ -1439,7 +1599,10 @@ public class GraphView extends UIElement {
                     if (readOnly) event.hasHandler = false;
                     else deleteSelectedElements();
                 }
-                default -> event.hasHandler = false;
+                default -> {
+                    if (event.shortcutKey == InputConstants.KEYCODE_F && !event.isCtrlDown() && !event.isShiftDown() && !event.isAltDown()) fitSelection();
+                    else event.hasHandler = false;
+                }
             }
         } else {
             event.hasHandler = false;
@@ -1716,6 +1879,7 @@ public class GraphView extends UIElement {
         // and wire style was never about the selection to begin with.
         appendAutoLayoutMenu(menuBuilder);
         appendWireStyleMenu(menuBuilder);
+        appendPanelMenu(menuBuilder);
 
         if (getSelected().isEmpty()) return menuBuilder;
 
@@ -1777,6 +1941,10 @@ public class GraphView extends UIElement {
                 branch.leaf(icon, style.getTranslationKey(), () -> setWireRouteStyle(style));
             }
         });
+    }
+
+    protected final void appendPanelMenu(TreeBuilder.Menu menuBuilder) {
+        if (arePanelsArranged()) menuBuilder.leaf("graph.reset_panels", this::resetPanels);
     }
 
     /**
@@ -1844,7 +2012,7 @@ public class GraphView extends UIElement {
                     yield item.withAction(this::deleteSelectedElements);
                 yield null;
             }
-            case "graph.frame_selection" -> item.withAction(this::fitGraphChildren);
+            case "graph.frame_selection" -> item.withAction(this::fitSelection);
             case "graph.cut" -> {
                 if (selectedModels.stream().allMatch(m -> m.isDeletable() && m.isCopiable()))
                     yield item.withAction(this::cutSelectedElements);
@@ -1969,6 +2137,12 @@ public class GraphView extends UIElement {
         // dropped constant
         updateGraphModelChanges();
         super.screenTick();
+        placeGraphLogFooter();
+        reopenPopup();
+        if (dockManager.takeChanged()) {
+            panels = dockManager.getLayouts();
+            savePreferences();
+        }
         if (requireFitGraph) {
             var size = getTaffyLayout().size();
             // make sure it's a valid graph view size
@@ -2167,17 +2341,15 @@ public class GraphView extends UIElement {
         Style.defaultPipeline(colorSelector.getLayout(), l -> l.positionType(TaffyPosition.ABSOLUTE)
                 .width(150)
                 .paddingAll(4));
-        colorSelector.setFocusable(true);
-        // Close on focus loss — same dismissal model the Menu uses.
-        colorSelector.setEnforceFocus(e -> colorSelector.removeSelf());
+        Popup.of(colorSelector, colorSelector::removeSelf);
         colorSelector.setColor(colored.getElementColor(), false);
         colorSelector.setOnColorChangeListener(newColor ->
                 dispatchCommand(new ElementRenameColorCommands.SetElementColorCommand(target, newColor)));
 
         var worldPos = getContentViewContainer().localToWorld(localPosition);
         var rootOffset = mui.ui.rootElement.worldToLocalLayoutOffset(worldPos);
-        // Popup position is data-driven by mouse — pin via IMPORTANT.
-        Style.importantPipeline(colorSelector.getLayout(), l -> l.left(rootOffset.x).top(rootOffset.y));
+        colorSelector.layout(l -> l.left(rootOffset.x).top(rootOffset.y));
+        colorSelector.addEventListener(UIEvents.LAYOUT_CHANGED, e -> colorSelector.adaptPositionToScreen());
         mui.ui.rootElement.addChild(colorSelector);
         colorSelector.focus();
     }

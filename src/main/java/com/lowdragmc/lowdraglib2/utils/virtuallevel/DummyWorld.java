@@ -171,14 +171,19 @@ public class DummyWorld extends Level {
     }
 
     ///  light
+    /** Of the blocks and of the sky, everywhere. */
+    @Getter
+    @Setter
+    private int brightness = 15;
+
     @Override
     public int getBrightness(LightLayer pLightType, BlockPos pBlockPos) {
-        return 15;
+        return brightness;
     }
 
     @Override
     public int getRawBrightness(@Nonnull BlockPos pos, int p_226659_2_) {
-        return 15;
+        return brightness;
     }
 
     @Override

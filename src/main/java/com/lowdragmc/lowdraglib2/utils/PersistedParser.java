@@ -69,6 +69,10 @@ public final class PersistedParser {
         }
     }
 
+    private static boolean isNbt(DynamicOps<?> ops) {
+        return ops == NbtOps.INSTANCE || ops instanceof DelegatingOpsAccessor<?> accessor && accessor.getDelegate() == NbtOps.INSTANCE;
+    }
+
     /**
      * What each class saves, its superclass's fields before its own. A class is looked through once: looking its
      * annotations up again for every object is a good part of what reading one costs. An annotation changed by a plain
@@ -94,6 +98,12 @@ public final class PersistedParser {
             return fields.size() == inherited.size() ? inherited : List.copyOf(fields);
         }
     };
+
+    /**
+     * Whether this thread is asking an object for its additional data. That is copied as a whole, so what is saved in
+     * the course of it is not copied at every level it is nested in.
+     */
+    private static final ThreadLocal<Boolean> IN_ADDITIONAL = ThreadLocal.withInitial(() -> false);
 
     private static final ClassValue<Map<String, Method>> SETTERS = methodsByField(ConfigSetter.class, ConfigSetter::field);
     private static final ClassValue<Map<String, Method>> SKIPS = methodsByField(SkipPersistedValue.class, SkipPersistedValue::field);
@@ -229,7 +239,7 @@ public final class PersistedParser {
                             var valueOutput = TagValueOutput.createWithContext(reporter, provider);
                             persistedSerializable.serialize(valueOutput);
                             var tag = valueOutput.buildResult();
-                            if (ops == NbtOps.INSTANCE || ops instanceof DelegatingOpsAccessor<?> accessor && accessor.getDelegate() == NbtOps.INSTANCE) {
+                            if (isNbt(ops)) {
                                 return (DataResult<T1>) DataResult.success(tag);
                             }
                             return DataResult.success(NbtOps.INSTANCE.convertTo(ops, tag));
@@ -406,7 +416,7 @@ public final class PersistedParser {
                                 var output = TagValueOutput.createWithContext(reporter, provider);
                                 serializable.serialize(output);
                                 var subDataTag = output.buildResult();
-                                var subData = (op == NbtOps.INSTANCE || op instanceof DelegatingOpsAccessor<?> accessor && accessor.getDelegate() == NbtOps.INSTANCE) ?
+                                var subData = isNbt(op) ?
                                         (T) subDataTag :
                                         NbtOps.INSTANCE.convertTo(op, subDataTag);
                                 if (persisted.flat) {
@@ -441,10 +451,16 @@ public final class PersistedParser {
 
         // additional data
         if (object instanceof IPersistedSerializable serializable) {
-            var additional = serializable.serializeAdditionalNBT(provider);
+            var within = IN_ADDITIONAL.get();
+            IN_ADDITIONAL.set(true);
+            Tag additional;
+            try {
+                additional = serializable.serializeAdditionalNBT(provider);
+            } finally {
+                IN_ADDITIONAL.set(within);
+            }
             if (additional != null && additional != EndTag.INSTANCE) {
-                var data = NbtOps.INSTANCE.convertTo(op, additional);
-                recordBuilder.add("_additional", data);
+                recordBuilder.add("_additional", !isNbt(op) ? NbtOps.INSTANCE.convertTo(op, additional) : (T) (within ? additional : additional.copy()));
             }
             serializable.afterSerialize();
         }
@@ -485,7 +501,7 @@ public final class PersistedParser {
                         } else if (persisted.flat) {
                             if (value instanceof ValueIOSerializable serializable) {
                                 try (var reporter = new ProblemReporter.ScopedCollector(LDLib2.LOGGER)) {
-                                    if (op == NbtOps.INSTANCE || op instanceof DelegatingOpsAccessor<?> accessor && accessor.getDelegate() == NbtOps.INSTANCE) {
+                                    if (isNbt(op)) {
                                         serializable.deserialize(TagValueInput.create(reporter, provider,
                                                 (CompoundTag) op.createMap(map.entries())));
                                     } else {

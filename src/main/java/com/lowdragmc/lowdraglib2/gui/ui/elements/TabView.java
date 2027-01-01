@@ -169,7 +169,7 @@ public class TabView extends UIElement {
             var content = tabContents.get(selectedTab);
             if (content != null) {
                 content.setDisplay(false);
-                content.removeClass("_tab_content_selected_");
+                content.removeClass("__tab_content_selected__");
             }
         }
         selectedTab = tab;
@@ -181,6 +181,7 @@ public class TabView extends UIElement {
             content.setDisplay(true);
             content.addClass("__tab_content_selected__");
         }
+        if (tabScroller.hasScrollViewChild(tab)) tabScroller.scrollToChildDelayed(tab);
         onTabSelected.accept(selectedTab);
         return this;
     }

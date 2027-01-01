@@ -37,7 +37,8 @@ text, label {
 // text-field
 text-field:host,
 .__tag-field_text-field__,
-.__search-component_text-field__ {
+.__search-component_text-field__,
+.__selector_filter__ {
   background: sdf(#1e1f22, 4, 1, #7f8084);
   focus-overlay: sdf(#00000000, 4, 1, #71a4f4);
   // height: 14;

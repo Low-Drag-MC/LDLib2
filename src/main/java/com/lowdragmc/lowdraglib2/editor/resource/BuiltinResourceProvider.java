@@ -3,7 +3,12 @@ package com.lowdragmc.lowdraglib2.editor.resource;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import lombok.Getter;
+import org.jetbrains.annotations.NotNull;
 
+import java.util.Iterator;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 public class BuiltinResourceProvider<T> extends ResourceProvider<T> {
     public static final ResourceProviderType TYPE = new ResourceProviderType() {
@@ -28,10 +33,59 @@ public class BuiltinResourceProvider<T> extends ResourceProvider<T> {
 
     @Getter
     public final String name;
+    private final Map<IResourcePath, Supplier<? extends T>> makers = new ConcurrentHashMap<>();
 
     public BuiltinResourceProvider(String name, ResourceInstance<T> resourceInstance) {
         super(resourceInstance);
         this.name = name;
+    }
+
+    /** For what takes a while to make: that happens once somebody asks for it. Listing the names does not. */
+    public void addLazyResource(String name, Supplier<? extends T> maker) {
+        var path = createSubPath(name);
+        contents.put(path, null);
+        makers.put(path, maker);
+    }
+
+    @Override
+    public T getResource(IResourcePath path) {
+        var maker = makers.get(path);
+        if (maker == null) return super.getResource(path);
+        synchronized (maker) {
+            if (makers.containsKey(path)) {
+                contents.put(path, maker.get());
+                makers.remove(path);
+            }
+        }
+        return super.getResource(path);
+    }
+
+    @Override
+    public @NotNull Iterator<Map.Entry<IResourcePath, T>> iterator() {
+        return contents.keySet().stream().<Map.Entry<IResourcePath, T>>map(Entry::new).iterator();
+    }
+
+    private class Entry implements Map.Entry<IResourcePath, T> {
+        private final IResourcePath path;
+
+        private Entry(IResourcePath path) {
+            this.path = path;
+        }
+
+        @Override
+        public IResourcePath getKey() {
+            return path;
+        }
+
+        @Override
+        public T getValue() {
+            return getResource(path);
+        }
+
+        @Override
+        public T setValue(T value) {
+            throw new UnsupportedOperationException();
+        }
     }
 
     @Override

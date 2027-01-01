@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.gui.texture.FluidStackTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.ItemStackTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.LibrarySearch;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.UIElementProvider;
 import com.lowdragmc.lowdraglib2.integration.xei.jei.LDLibJEIPlugin;
 import com.lowdragmc.lowdraglib2.utils.LocalizationUtils;
@@ -27,6 +28,9 @@ import net.neoforged.neoforge.fluids.FluidStack;
 
 import org.jetbrains.annotations.Nullable;
 import javax.annotation.ParametersAreNonnullByDefault;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -68,20 +72,23 @@ public class RegistrySearchComponent<T> extends SearchComponentConfigurator<T> {
     @Override
     public void search(String word, IResultHandler<T> searchHandler) {
         if (this.registry == null) return;
-        var lowerWord = word.toLowerCase();
+        var lowerWord = word.toLowerCase(Locale.ROOT).trim();
+        record Found<T>(T value, int rank, int length) {}
+        var found = new ArrayList<Found<T>>();
         for (var key : registry.keySet()) {
             if (Thread.currentThread().isInterrupted()) return;
             var value = registry.getValue(key);
             if (!filter.test(value)) continue;
-            if (key.toString().toLowerCase().contains(lowerWord)) {
+            if (lowerWord.isEmpty()) {
                 searchHandler.acceptResult(value);
                 continue;
             }
-            // translate key to translatable component
-            if (translator != null && translator.apply(value).toLowerCase().contains(lowerWord)) {
-                searchHandler.acceptResult(value);
-            }
+            var name = translator == null ? key.getPath() : translator.apply(value);
+            int rank = LibrarySearch.rank(lowerWord, name, key);
+            if (rank >= 0) found.add(new Found<>(value, rank, name.length()));
         }
+        found.sort(Comparator.<Found<T>>comparingInt(Found::rank).thenComparingInt(Found::length));
+        for (var each : found) searchHandler.acceptResult(each.value());
     }
 
     public static class Item extends RegistrySearchComponent<net.minecraft.world.item.Item> {

@@ -19,6 +19,7 @@ public class NodeModelLibraryItem extends ItemLibraryItem {
         this.icon = Icons.NODE;
         this.displayName = Component.translatable(name);
         this.searchableName = name;
+        this.keywords = keywordsOf(name);
         this.creator = creator;
     }
 

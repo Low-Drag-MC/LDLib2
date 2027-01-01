@@ -46,6 +46,20 @@ class GradientColorTest {
         assertEquals(Float.floatToRawIntBits(expected.z), Float.floatToRawIntBits(actual.z), "b at " + t);
     }
 
+    @Test
+    void twoKeysAtOneTimeAreAStep() {
+        var gradient = new GradientColor();
+        gradient.getRgbP().clear();
+        gradient.getAP().clear();
+        for (var key : new float[][]{{0, 1}, {0, 0.5f}, {1, 0}}) {
+            gradient.getRgbP().add(new Vector4f(key[0], key[1], key[1], key[1]));
+            gradient.getAP().add(new Vector2f(key[0], key[1]));
+        }
+        assertEquals(0.5f, gradient.getRGB(0).x);
+        assertEquals(0.5f, gradient.getAlpha(0));
+        assertEquals(0.25f, gradient.getRGB(0.5f).x);
+    }
+
     /** getRGB as 2.2.48.3 computed it. */
     private static Vector3f previousRGB(GradientColor gradient, float t) {
         var rgbP = gradient.getRgbP();

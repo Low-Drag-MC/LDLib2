@@ -115,7 +115,7 @@ public class Icons {
     public static SpriteTexture DOWN_ARROW_NO_BAR_S = SpriteTexture.of(GDP_ICONS).setSprite(114, 230, 5, 5);
     public static SpriteTexture DOWN_ARROW_NO_BAR_S_LIGHT = SpriteTexture.of(GDP_ICONS).setSprite(126, 230, 5, 5);
     public static SpriteTexture DOWN_ARROW_NO_BAR_S_WHITE= SpriteTexture.of(GDP_ICONS).setSprite(132, 230, 5, 5);
-    public static SpriteTexture UP_ARROW_NO_BAR = SpriteTexture.of(GDP_ICONS).setSprite(48, 24, 12, 12);
+    public static SpriteTexture UP_ARROW_NO_BAR = SpriteTexture.of(GDP_ICONS).setSprite(36, 36, 12, 12);
     public static SpriteTexture UP_ARROW_NO_BAR_S = SpriteTexture.of(GDP_ICONS).setSprite(114, 226, 5, 5);
     public static SpriteTexture UP_ARROW_NO_BAR_S_LIGHT = SpriteTexture.of(GDP_ICONS).setSprite(126, 226, 5, 5);
     public static SpriteTexture UP_ARROW_NO_BAR_S_WHITE= SpriteTexture.of(GDP_ICONS).setSprite(132, 226, 5, 5);

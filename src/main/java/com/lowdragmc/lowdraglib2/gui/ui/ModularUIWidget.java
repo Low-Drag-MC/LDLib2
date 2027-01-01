@@ -101,6 +101,7 @@ public final class ModularUIWidget implements GuiEventListener, NarratableEntry,
 
     @Override
     public boolean mouseClicked(MouseButtonEvent mouseButtonEvent, boolean doubleClick) {
+        modularUI.inputCounter++;
         // Picking comes first and swallows the press: in focus mode the pointer is an inspector,
         // and inspecting a button is not supposed to also press it. Handled here rather than in
         // whatever host is showing this UI, because since the debugger became a window of its own
@@ -110,6 +111,7 @@ public final class ModularUIWidget implements GuiEventListener, NarratableEntry,
             picking.pickHovered();
             return true;
         }
+        modularUI.nextGesture();
         modularUI.lastMouseDownX = (float) mouseButtonEvent.x();
         modularUI.lastMouseDownY = (float) mouseButtonEvent.y();
         modularUI.lastMouseDownButton = UIEvent.buttonFromInput(mouseButtonEvent.button());
@@ -152,6 +154,7 @@ public final class ModularUIWidget implements GuiEventListener, NarratableEntry,
 
     @Override
     public boolean mouseReleased(MouseButtonEvent mouseButtonEvent) {
+        modularUI.inputCounter++;
         // The other half of the swallowed press. Without it the release still lands, and against
         // whatever element the last real click remembered — which fires a CLICK on it, so
         // inspecting a button you had already pressed once would press it again. Ahead of the
@@ -242,6 +245,7 @@ public final class ModularUIWidget implements GuiEventListener, NarratableEntry,
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        modularUI.inputCounter++;
         var current = modularUI.getLastHoveredElement();
         if (current != null) {
             var event = UIEvent.create(UIEvents.MOUSE_WHEEL);
@@ -317,6 +321,8 @@ public final class ModularUIWidget implements GuiEventListener, NarratableEntry,
 
     @Override
     public boolean keyPressed(KeyEvent keyEvent) {
+        modularUI.inputCounter++;
+        modularUI.returnLostFocus();
         var keyCode = keyEvent.key();
         var shortcutKey = keyEvent.shortcutKey();
         var modifiers = keyEvent.modifiers();
@@ -353,6 +359,10 @@ public final class ModularUIWidget implements GuiEventListener, NarratableEntry,
             event.target = modularUI.focusedElement;
             UIEventDispatcher.dispatchEvent(event);
             var hasHandler = event.hasHandler;
+            if (keyCode == InputConstants.KEY_TAB && !event.propagationStopped && !UIElement.isCtrlOrCmdDown() && !UIElement.isAltDown()
+                    && modularUI.focusNextField(UIElement.isShiftDown())) {
+                return true;
+            }
             // This table is the fallback for UIs with no keymap of their own. Once a keymap has seen
             // the key it owns the outcome - whether it ran something, or deliberately has nothing
             // bound to that chord any more - and this table firing as well would either run the
@@ -388,6 +398,7 @@ public final class ModularUIWidget implements GuiEventListener, NarratableEntry,
      *              what decides if the key press is kept from the game.
      */
     public boolean dispatchCommand(String command, int keyCode, int shortcutKey, int modifiers, boolean taken) {
+        modularUI.returnLostFocus();
         if (modularUI.focusedElement != null) {
             var event = createExecuteCommandEvent(command, keyCode, shortcutKey, modifiers);
             event.target = modularUI.focusedElement;
@@ -462,6 +473,7 @@ public final class ModularUIWidget implements GuiEventListener, NarratableEntry,
 
     @Override
     public boolean keyReleased(KeyEvent keyEvent) {
+        modularUI.inputCounter++;
         if (modularUI.focusedElement != null) {
             var event = UIEvent.create(UIEvents.KEY_UP);
             event.keyCode = keyEvent.key();
@@ -485,6 +497,7 @@ public final class ModularUIWidget implements GuiEventListener, NarratableEntry,
 
     @Override
     public boolean charTyped(CharacterEvent characterEvent) {
+        modularUI.inputCounter++;
         if (modularUI.focusedElement != null) {
             var event = UIEvent.create(UIEvents.CHAR_TYPED);
             event.codePoint = characterEvent.codepoint();

@@ -82,9 +82,17 @@ public final class ElementQuery {
     }
 
     public ElementQuery visible() {
-        filters.add(element -> element.isVisible() && element.isDisplayed());
+        filters.add(ElementQuery::isSeen);
         describe("visible");
         return this;
+    }
+
+    /** With everything it is in. */
+    private static boolean isSeen(UIElement element) {
+        for (var each = element; each != null; each = each.getParent()) {
+            if (!each.isVisible() || !each.isDisplayed()) return false;
+        }
+        return true;
     }
 
     public ElementQuery active() {

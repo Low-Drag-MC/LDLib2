@@ -169,12 +169,12 @@ public class VariableDeclarationModel extends VariableDeclarationModelBase {
     }
 
     /**
-     * The description's lines, then the tooltips set in code.
+     * The {@link #getDescriptionLines() description's lines}, then the tooltips set in code.
      */
     @Override
     public Tooltips getCustomTooltips() {
         if (description.isBlank()) return tooltips;
-        return Tooltips.of(description.strip().lines().map(Component::literal).toArray(Component[]::new)).merge(tooltips);
+        return Tooltips.of(getDescriptionLines().stream().map(Component::literal).toArray(Component[]::new)).merge(tooltips);
     }
 
     @Override
