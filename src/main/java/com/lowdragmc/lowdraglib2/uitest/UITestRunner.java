@@ -150,8 +150,9 @@ public final class UITestRunner {
         return active;
     }
 
+    /** Whether a run is in progress, until its report is written. */
     public static boolean isRunning() {
-        return active != null && active.phase != Phase.FINISH && active.phase != Phase.EXITING;
+        return active != null && active.phase != Phase.EXITING;
     }
 
     /**

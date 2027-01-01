@@ -146,8 +146,7 @@ public final class ScenarioRun {
     }
 
     public long effectiveTimeoutMs(Step step) {
-        if (step.timeoutMs >= 0) return step.timeoutMs;
-        return step.expectedMs + Math.max(options.defaultTimeoutMs(), step.minTimeoutMs);
+        return step.timeoutMs >= 0 ? step.timeoutMs : step.expectedMs + options.defaultTimeoutMs();
     }
 
     /** Seeded by the scenario's name, so a scenario recorded twice moves the same way both times. */
