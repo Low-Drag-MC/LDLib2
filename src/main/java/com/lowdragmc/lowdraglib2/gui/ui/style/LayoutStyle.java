@@ -30,7 +30,10 @@ public final class LayoutStyle extends Style {
         properties.add(LayoutProperties.FLEX_SHRINK);
         properties.add(LayoutProperties.FLEX_DIRECTION);
         properties.add(LayoutProperties.FLEX_WRAP);
+        properties.add(LayoutProperties.FLEX_LINE_COUNT);
         properties.add(LayoutProperties.POSITION);
+        properties.add(LayoutProperties.FLOAT);
+        properties.add(LayoutProperties.CLEAR);
         properties.add(LayoutProperties.LEFT);
         properties.add(LayoutProperties.RIGHT);
         properties.add(LayoutProperties.TOP);
@@ -512,8 +515,39 @@ public final class LayoutStyle extends Style {
     }
 
     /* Position properties */
+    /**
+     * How the element is placed.
+     * <ul>
+     *     <li>{@code RELATIVE} (default): in the flow, then moved by {@code left}, {@code top}, {@code right} and
+     *     {@code bottom}.</li>
+     *     <li>{@code ABSOLUTE}: out of the flow, placed in its parent by those four.</li>
+     *     <li>{@code STATIC}: in the flow, those four are ignored.</li>
+     *     <li>{@code FIXED} is placed like {@code ABSOLUTE} and {@code STICKY} like {@code STATIC}: a layout does not
+     *     know what is scrolled.</li>
+     * </ul>
+     * An absolute element is always placed in its direct parent, also when that is {@code STATIC}.
+     */
     public LayoutStyle positionType(TaffyPosition positionType) {
         set(LayoutProperties.POSITION, positionType);
+        return this;
+    }
+
+    /**
+     * Moves the element to the left or right edge of its parent. The elements after it go next to it and only get the
+     * width that is left, until they are below it or {@link #clear(Clear)} it. Only has an effect when the parent's
+     * {@code display} is {@code BLOCK} or {@code FLOW_ROOT}.
+     */
+    public LayoutStyle setFloat(TaffyFloat value) {
+        set(LayoutProperties.FLOAT, value);
+        return this;
+    }
+
+    /**
+     * Places the element below the floats before it on the given sides instead of next to them, see
+     * {@link #setFloat(TaffyFloat)}.
+     */
+    public LayoutStyle clear(Clear clear) {
+        set(LayoutProperties.CLEAR, clear);
         return this;
     }
 
@@ -707,8 +741,22 @@ public final class LayoutStyle extends Style {
         return this;
     }
 
+    /**
+     * Whether children that do not fit go to another line. {@code BALANCE} and {@code BALANCE_REVERSE} also spread them
+     * so that the lines are about equally long, instead of filling every line before starting the next.
+     */
     public LayoutStyle flexWrap(FlexWrap wrap) {
         set(LayoutProperties.FLEX_WRAP, wrap);
+        return this;
+    }
+
+    /**
+     * The fewest lines the children are spread over when {@link #flexWrap(FlexWrap)} is {@code BALANCE} or
+     * {@code BALANCE_REVERSE}, {@code 1} by default. There are never more lines than children because of this, and more
+     * than asked for when the children would not fit otherwise.
+     */
+    public LayoutStyle flexLineCount(int count) {
+        set(LayoutProperties.FLEX_LINE_COUNT, count);
         return this;
     }
 
@@ -904,6 +952,18 @@ public final class LayoutStyle extends Style {
 
     public TaffyPosition getPositionType() {
         return getValueSave(LayoutProperties.POSITION);
+    }
+
+    public TaffyFloat getFloat() {
+        return getValueSave(LayoutProperties.FLOAT);
+    }
+
+    public Clear getClear() {
+        return getValueSave(LayoutProperties.CLEAR);
+    }
+
+    public int getFlexLineCount() {
+        return getValueSave(LayoutProperties.FLEX_LINE_COUNT);
     }
 
     public float getFlexGrow() {
