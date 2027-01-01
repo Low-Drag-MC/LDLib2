@@ -201,7 +201,7 @@ public final class FileOps {
                     } else {
                         showError(owner, "ldlib.gui.file_dialog.failed");
                     }
-                }).show(owner);
+                }).setConfirmOnEnter(false).show(owner);
     }
 
     public static void confirmDelete(UIElement owner, List<File> files, Runnable onDone) {
@@ -214,7 +214,7 @@ public final class FileOps {
                 Component.translatable("ldlib.gui.file_dialog.delete.confirm_multiple", files.size()),
                 confirmed -> {
                     if (confirmed) deleteAll(owner, files, onDone);
-                }).show(owner);
+                }).setConfirmOnEnter(false).show(owner);
     }
 
     /** Deletes the files without asking, runs {@code onDone} if any went, and reports any that did not. */

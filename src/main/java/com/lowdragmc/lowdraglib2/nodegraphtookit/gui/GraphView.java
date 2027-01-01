@@ -1398,6 +1398,7 @@ public class GraphView extends UIElement {
      */
     public void applyPreferences(GraphViewPreferences.Entry entry) {
         applyingPreferences = true;
+        dockManager.rememberOriginal();
         try {
             setSnapToGrid(entry.snapToGrid());
             setGridSnapSize(entry.gridSnapSize());

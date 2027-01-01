@@ -1,5 +1,6 @@
 package com.lowdragmc.lowdraglib2.math;
 
+import org.joml.Vector4f;
 import org.junit.jupiter.api.Test;
 
 import java.util.Random;
@@ -50,7 +51,7 @@ class GradientKeysTest {
         var gradient = GradientPreset.RAINBOW.create();
         var key = gradient.getRgbP().get(1);
         assertEquals(4, GradientKeys.move(gradient, false, 1, 0.7f));
-        assertSame(key, gradient.getRgbP().get(4));
+        assertEquals(new Vector4f(0.7f, key.y(), key.z(), key.w()), gradient.getRgbP().get(4));
         assertInOrder(gradient);
         // onto another one: next to it
         GradientKeys.move(gradient, false, 2, GradientKeys.position(gradient, false, 5));

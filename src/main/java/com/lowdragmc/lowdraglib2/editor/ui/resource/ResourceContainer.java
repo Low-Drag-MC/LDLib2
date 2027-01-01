@@ -108,7 +108,7 @@ public class ResourceContainer<T> extends UIElement {
                         resourceInstance.removeCustomProvider(selectedProvider);
                         selectProvider(null);
                     }
-                }).show(editor);
+                }).setConfirmOnEnter(false).show(editor);
             });
         }
         return menu;
