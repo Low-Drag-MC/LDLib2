@@ -255,6 +255,8 @@ public class GraphPanel extends UIElement {
             applySlotLayout();
             return;
         }
+        var chosen = lastSlotSize.get(this.slot);
+        if (chosen != null) lastSlotSize.putIfAbsent(slot, chosen);
         this.slot = slot;
         activeHandles.clear();
         activeHandles.addAll(slot.allowedResizeHandles());

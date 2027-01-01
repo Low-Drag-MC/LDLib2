@@ -53,7 +53,11 @@ public class ContextNodeElement extends CollapsibleInOutNodeElement {
                 Style.defaultPipeline(nodeTittle.nodeTittle.getTextStyle(), s -> s.fontSize(12));
             }
         }
-        if (blockListContainer != null) addChildAt(blockListContainer, getChildren().indexOf(bottomPortContainer));
+        if (blockListContainer != null) {
+            var below = getChildren().indexOf(bottomPortContainer);
+            if (below < 0) addChild(blockListContainer);
+            else addChildAt(blockListContainer, below);
+        }
     }
 
     @Override

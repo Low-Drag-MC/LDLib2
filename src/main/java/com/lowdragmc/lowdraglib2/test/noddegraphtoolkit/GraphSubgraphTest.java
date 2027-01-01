@@ -547,6 +547,25 @@ public class GraphSubgraphTest {
     // ------------------------------------------------------------------
     @GameTest(template = "empty")
     @PrefixGameTestTemplate(false)
+    public static void extractJoinsWiresOfTheSameValue(GameTestHelper helper) {
+        var gm = new TestGraph().graphModel;
+        var floatType = com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandleHelpers.fromType(Float.class);
+        var constant = (com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ConstantNodeModel)
+                gm.createConstantNode("c", new org.joml.Vector2f(), floatType, 1f).getNodeModel();
+        var add = gm.createNodeModel(new TestAddNode(), new org.joml.Vector2f(200, 0));
+        gm.createWire(add.getInputsById().get("in1"), constant.getOutputPort());
+        gm.createWire(add.getInputsById().get("in2"), constant.getOutputPort());
+
+        var subNode = gm.extractSelectionToLocalSubgraph(java.util.List.of(add), helper.getLevel().registryAccess());
+        if (subNode == null) { helper.fail("extract returned null"); return; }
+        assertEq(helper, "subNode inputs", 1, subNode.getInputsById().size());
+        assertEq(helper, "wires outside", 1, countNonNull(gm.getWireModels()));
+        assertEq(helper, "wires inside", 2, countNonNull(gm.getLocalSubGraphs().getFirst().getWireModels()));
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    @PrefixGameTestTemplate(false)
     public static void extractAcceptsPlacematAndStickyNote(GameTestHelper helper) {
         var provider = helper.getLevel().registryAccess();
         LDLib2.LOGGER.info("Start extractAcceptsPlacematAndStickyNote");

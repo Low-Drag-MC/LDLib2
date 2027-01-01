@@ -206,6 +206,14 @@ public class GraphEditorView extends View implements SubgraphRegistry.Listener {
      */
     public void enterSubgraph(SubgraphNodeModel subNode) {
         if (subNode == null) return;
+        // a graph that is open already, further out, is gone back to: two of it would overwrite each other
+        if (subNode.getKind() == SubgraphNodeModel.Kind.EXTERNAL && subNode.getExternalPath() != null) {
+            for (var open : levelStack) {
+                if (!subNode.getExternalPath().equals(isRoot(open) ? rootPath : open.externalPath)) continue;
+                leaveToLevel(depthOf(open));
+                return;
+            }
+        }
         var innerModel = subNode.getSubgraphModel();
         if (!(innerModel instanceof CustomGraphModelImpl custom)) {
             LDLib2.LOGGER.warn("Cannot enter subgraph — inner graph is not resolvable.");
@@ -213,6 +221,7 @@ public class GraphEditorView extends View implements SubgraphRegistry.Listener {
         }
         var innerGraph = custom.getGraph();
         if (innerGraph == null) return;
+        findChanges();
 
         // Detach old top
         removeChild(getCurrentView());
@@ -254,6 +263,7 @@ public class GraphEditorView extends View implements SubgraphRegistry.Listener {
                                    @Nullable Supplier<? extends GraphView> viewFactory,
                                    BiConsumer<IResourcePath, CompoundTag> saveHandler) {
         if (innerGraph == null || externalPath == null) return;
+        findChanges();
 
         removeChild(getCurrentView());
 
@@ -297,6 +307,11 @@ public class GraphEditorView extends View implements SubgraphRegistry.Listener {
         if (readOnly) return List.of();
         return levelStack.stream().filter(level -> level.graphRef != null || isRoot(level) && graph != null)
                 .filter(level -> level.dirty || !serialize(level).equals(level.savedTag)).toList();
+    }
+
+    /** {@link #screenTick} only looks at the level that is open, and not at every tick. */
+    private void findChanges() {
+        changedLevels().forEach(level -> level.dirty = true);
     }
 
     private void revert(Level level) {
@@ -389,13 +404,15 @@ public class GraphEditorView extends View implements SubgraphRegistry.Listener {
     }
 
     /**
-     * Saves the graph of the <em>current</em> level: the root graph via the {@link #onSaved} callback, that of an
-     * external dive through the {@link IGraphReferenceResolver#save resolver}. A local dive is part of the graph
-     * around it.
+     * Saves the graphs that have been changed, of all levels: the root graph via the {@link #onSaved} callback, that of
+     * an external dive through the {@link IGraphReferenceResolver#save resolver}. A local dive is part of the graph
+     * around it. If there is no change, the graph of the current level is saved as it is.
      */
     public void notifySaved() {
         if (readOnly) return;
-        save(getSavedLevel());
+        var changed = changedLevels();
+        if (changed.isEmpty()) save(getSavedLevel());
+        else changed.forEach(this::save);
     }
 
     private void save(Level level) {
@@ -428,8 +445,12 @@ public class GraphEditorView extends View implements SubgraphRegistry.Listener {
         }
     }
 
+    private boolean hasChanges() {
+        return levelStack.stream().anyMatch(level -> level.dirty);
+    }
+
     private void refreshSaveButton() {
-        saveButton.setActive(getSavedLevel().dirty);
+        saveButton.setActive(hasChanges());
     }
 
     private boolean canUndo() {
@@ -504,7 +525,7 @@ public class GraphEditorView extends View implements SubgraphRegistry.Listener {
     @Override
     protected Component getViewName() {
         var viewName = super.getViewName();
-        if (levelStack.stream().anyMatch(level -> level.dirty)) {
+        if (hasChanges()) {
             return viewName.copy().append(" *");
         }
         return viewName;
@@ -519,7 +540,8 @@ public class GraphEditorView extends View implements SubgraphRegistry.Listener {
         }
         Dialog.showCancelableCheck("Dialog.notify", "view.save_before_close.info", save -> {
             if (!isCanRemove()) return;
-            changed.forEach(save ? this::save : this::revert);
+            if (save) notifySaved();
+            else changed.forEach(this::revert);
             removeSelf();
         }, Runnables.doNothing()).show(getModularUI());
     }

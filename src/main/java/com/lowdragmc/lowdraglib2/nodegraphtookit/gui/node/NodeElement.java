@@ -332,6 +332,8 @@ public class NodeElement extends GraphElement<AbstractNodeModel> {
             drawn = overlay;
         } else if (shouldBeHighlighted()) {
             drawn = tintedOverlay(overlay, 0);
+        } else if (isUnderRegionSelection()) {
+            drawn = tintedOverlay(overlay, 1);
         } else if (logged == GraphLogger.Level.ERROR) {
             drawn = tintedOverlay(overlay, 2);
         } else if (logged == GraphLogger.Level.WARNING) {
