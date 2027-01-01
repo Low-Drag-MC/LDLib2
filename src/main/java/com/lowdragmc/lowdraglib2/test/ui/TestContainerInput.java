@@ -109,7 +109,7 @@ public class TestContainerInput implements IMenuTest {
                 .left(-70)
                 .top(30)
                 .width(60)
-                .height(20));
+                .height(20)).style(style -> style.tooltips("outside panel"));
 
         root.addChildren(source, target, lockedSlot, bundleSlot, sink, outside, outsidePanel);
         return new ModularUI(UI.of(root, List.of(StylesheetManager.INSTANCE.getStylesheetSafe(StylesheetManager.MC))), player);

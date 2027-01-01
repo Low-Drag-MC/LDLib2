@@ -72,7 +72,7 @@ public class GridTemplateAreasValue extends StyleValue<GridTemplateAreas> {
             // Step 2: Convert 2D grid to GridTemplateArea objects
             List<GridTemplateArea> areas = convertGridToAreas(grid);
 
-            return new GridTemplateAreas(areas);
+            return new GridTemplateAreas(areas, grid.size(), columnCount);
         } catch (Exception e) {
             return null;
         }
@@ -172,30 +172,14 @@ public class GridTemplateAreasValue extends StyleValue<GridTemplateAreas> {
     // ==================== Serialization to CSS String ====================
 
     public static String toString(GridTemplateAreas gridTemplateAreas) {
-        if (gridTemplateAreas == null || gridTemplateAreas == GridTemplateAreas.EMPTY) {
+        if (gridTemplateAreas == null || gridTemplateAreas.rowCount() == 0 || gridTemplateAreas.columnCount() == 0) {
             return "";
         }
 
         List<GridTemplateArea> areas = gridTemplateAreas.areas();
-        if (areas.isEmpty()) {
-            return "";
-        }
-
-        // Determine grid dimensions from area bounds
-        int maxRow = 0;
-        int maxCol = 0;
-        for (GridTemplateArea area : areas) {
-            maxRow = Math.max(maxRow, area.getRowEnd());
-            maxCol = Math.max(maxCol, area.getColumnEnd());
-        }
-
-        // Create 2D grid (1-based indices, so we need maxRow and maxCol cells)
-        // Initialize with "." for empty cells
-        String[][] grid = new String[maxRow - 1][maxCol - 1];
-        for (int r = 0; r < maxRow - 1; r++) {
-            for (int c = 0; c < maxCol - 1; c++) {
-                grid[r][c] = ".";
-            }
+        String[][] grid = new String[gridTemplateAreas.rowCount()][gridTemplateAreas.columnCount()];
+        for (String[] row : grid) {
+            Arrays.fill(row, ".");
         }
 
         // Fill in the areas

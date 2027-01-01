@@ -13,15 +13,22 @@ import com.lowdragmc.lowdraglib2.uitest.input.Keys;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.world.item.BundleItem;
 import net.minecraft.world.item.Items;
+import net.neoforged.neoforge.client.event.RenderTooltipEvent;
+import net.neoforged.neoforge.common.NeoForge;
+
+import java.util.function.Consumer;
 
 /**
  * Input a container UI takes stops there: the container screen does not also run its slot clicks, throws or
  * inventory key on it. Anywhere the UI reaches counts as inside the container, so a click there with nothing taking
  * it throws nothing either. Input the UI leaves alone still reaches the container.
+ * Tooltips are only drawn next to the carried stack when the UI asks for it.
  */
 @LDLRegisterClient(name = "container_input", group = "ldlib2", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
 public class ContainerInputScenario implements UIScenario {
+    private static int tooltips;
+    private static final Consumer<RenderTooltipEvent.Pre> COUNT_TOOLTIPS = event -> tooltips++;
 
     @Override
     public void configure(ScenarioOptions options) {
@@ -55,10 +62,32 @@ public class ContainerInputScenario implements UIScenario {
                 .checkServer("clicking a panel outside the bounds kept the carried stack",
                         sc -> sc.player().containerMenu.getCarried().getCount() == 3)
 
+                .step("count the tooltips", ctx -> {
+                    tooltips = 0;
+                    NeoForge.EVENT_BUS.addListener(RenderTooltipEvent.Pre.class, COUNT_TOOLTIPS);
+                })
+                .ticks(5)
+                .check("no tooltip is drawn while an item is carried", ctx -> tooltips == 0)
+                .step("draw tooltips while carrying", ctx -> ctx.requireUI().setDrawTooltipsWhileCarrying(true))
+                .waitUntil("the tooltip is drawn while an item is carried", ctx -> tooltips > 0)
+                .screenshot("tooltip-while-carrying")
+                .step("no tooltips at all", ctx -> ctx.requireUI().setDrawTooltips(false))
+                .ticks(2)
+                .step("start over", ctx -> tooltips = 0)
+                .ticks(5)
+                .check("drawTooltips still turns every tooltip off", ctx -> tooltips == 0)
+                .step("back to the default", ctx -> {
+                    ctx.requireUI().setDrawTooltips(true);
+                    ctx.requireUI().setDrawTooltipsWhileCarrying(false);
+                })
+
                 .click("#target")
                 .waitUntilServer("the diamonds landed in the second slot",
                         sc -> server().items.getResource(1).is(Items.DIAMOND) && server().items.getAmountAsLong(1) == 3)
                 .checkServer("nothing is carried", sc -> sc.player().containerMenu.getCarried().isEmpty())
+                .hover("#outside_panel")
+                .step("start over", ctx -> tooltips = 0)
+                .waitUntil("the tooltip is drawn when nothing is carried", ctx -> tooltips > 0)
 
                 .click("#target")
                 .waitUntilServer("the diamonds are carried again",
@@ -100,6 +129,7 @@ public class ContainerInputScenario implements UIScenario {
                 .waitUntil("the inventory key closed the screen",
                         ctx -> !(ctx.screen() instanceof ModularUIContainerScreen))
                 .check("the sink did not see the second key", ctx -> client().sinkKeys.get() == 1)
+                .teardown("stop counting tooltips", ctx -> NeoForge.EVENT_BUS.unregister(COUNT_TOOLTIPS))
                 .teardown("close the container", ctx -> ctx.requirePlayer().closeContainer());
     }
 

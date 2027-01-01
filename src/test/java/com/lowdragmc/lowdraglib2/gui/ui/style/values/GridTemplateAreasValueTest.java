@@ -1,8 +1,12 @@
 package com.lowdragmc.lowdraglib2.gui.ui.style.values;
 
 import com.lowdragmc.lowdraglib2.gui.ui.data.GridTemplateAreas;
+import com.lowdragmc.lowdraglib2.gui.ui.layout.TaffyCodecs;
+import com.mojang.serialization.JsonOps;
 import dev.vfyjxf.taffy.style.GridTemplateArea;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -176,6 +180,34 @@ class GridTemplateAreasValueTest {
         String serialized = GridTemplateAreasValue.toString(areas);
         GridTemplateAreas reparsed = GridTemplateAreasValue.parse(serialized);
         assertEquals(areas.areas().size(), reparsed.areas().size());
+    }
+
+    @Test
+    void unnamedCellsCountToTheSizeOfTheTemplate() {
+        var areas = GridTemplateAreasValue.parse("\"a . .\" \". . .\"");
+        assertEquals(2, areas.rowCount());
+        assertEquals(3, areas.columnCount());
+        assertEquals("\"a . .\" \". . .\"", GridTemplateAreasValue.toString(areas));
+
+        var fitted = new GridTemplateAreas(areas.areas());
+        assertEquals(1, fitted.rowCount());
+        assertEquals(1, fitted.columnCount());
+        assertEquals(new GridTemplateAreas(List.of(), 0, 0), GridTemplateAreas.EMPTY);
+        assertEquals(fitted, new GridTemplateAreas(areas.areas(), 0, 0));
+    }
+
+    @Test
+    void storedAreasComeBackTheSame() {
+        var areas = GridTemplateAreasValue.parse("\"header header .\" \"nav main .\"");
+        var tag = TaffyCodecs.GRID_TEMPLATE_AREAS_CODEC.encodeStart(JsonOps.INSTANCE, areas).getOrThrow();
+        assertEquals(areas, TaffyCodecs.GRID_TEMPLATE_AREAS_CODEC.parse(JsonOps.INSTANCE, tag).getOrThrow());
+    }
+
+    @Test
+    void areasStoredAsAListAreStillRead() {
+        var areas = GridTemplateAreasValue.parse("\"header header\" \"nav main\"");
+        var tag = TaffyCodecs.GRID_TEMPLATE_AREA_CODEC.listOf().encodeStart(JsonOps.INSTANCE, areas.areas()).getOrThrow();
+        assertEquals(areas, TaffyCodecs.GRID_TEMPLATE_AREAS_CODEC.parse(JsonOps.INSTANCE, tag).getOrThrow());
     }
 
     // Helper method to find an area by name
