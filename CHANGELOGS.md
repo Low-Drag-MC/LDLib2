@@ -24,6 +24,7 @@
 * Fixed the first graph of a session losing the values of its own types, and values of a missing type being lost when the graph is saved
 * Fixed keys going nowhere after the focused element was removed, and dialogs closing twice
 * Fixed the selected tab being out of sight, menus of graph views opening partly outside of the screen, and the name of a new resource being typed behind the resource selector
+* Fixed an empty stripe below tabs when more of them are open than fit, like in the debugger, and scroll views that fit their content being too small for it once their scroll bar appears
 * Fixed `grid-template-areas` being saved with wrong rows and columns, and rows and columns of only `.` cells being dropped
 * Fixed two keys of a gradient at the same time giving NaN
 
