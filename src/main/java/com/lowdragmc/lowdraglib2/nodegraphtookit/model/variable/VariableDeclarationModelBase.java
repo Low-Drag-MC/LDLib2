@@ -62,9 +62,9 @@ public abstract class VariableDeclarationModelBase extends DeclarationModel impl
     public abstract String getDescription();
     public abstract void setDescription(String description);
 
-    /** The lines of the {@link #getDescription() description}, those that are translation keys translated. */
+    /** The lines of the {@link #getDescription() description} without the blank space around it, those that are translation keys translated. */
     public List<String> getDescriptionLines() {
-        return getDescription().lines().map(VariableDeclarationModelBase::translated).toList();
+        return getDescription().strip().lines().map(VariableDeclarationModelBase::translated).toList();
     }
 
     /** What a line of a description says, which may be a translation key. */
