@@ -143,7 +143,8 @@ if (HarnessClient.mayTakeFocus()) GLFW.glfwFocusWindow(window);
 if (HarnessClient.mayTakeMouse()) GLFW.glfwSetInputMode(window, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_DISABLED);
 ```
 
-Both are always true in a client the harness did not launch.
+In a client the harness did not launch both are true, except that `mayTakeMouse` is false while a scenario started
+by hand runs.
 
 `-PldTestInputMode=REAL` is the one exception and is foreground-only by definition: it warps the real
 cursor and waits for the OS to deliver the event, so it focuses the window and moves your mouse.
@@ -608,7 +609,7 @@ s.step("anything on the client thread", ctx -> { ... })   // TestContext
 
 `timeoutMs` (5 seconds by default) is how long a step may wait for something that never happens. Steps that
 take a known time - `waitMs`, `hold`, `ticks`, `serverTicks`, `turnTo`, `zoom` - get that time on top of
-it, so `waitMs(14_000)` needs no `timeoutMs` of its own.
+it, so `waitMs(14_000)` needs no `timeoutMs` of its own. `frames` gets a quarter of a second for each frame.
 
 ### A slow connection
 
