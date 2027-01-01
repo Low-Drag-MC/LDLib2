@@ -89,6 +89,7 @@ public class Dialog extends UIElement {
     private final List<UIElement> externalElements = new ArrayList<>();
     private boolean autoClose = true;
     private boolean clickOutsideClose = false;
+    private boolean confirmOnEnter = true;
     @Nullable
     @Setter @Accessors(chain = true)
     private Runnable onClose;
@@ -187,7 +188,7 @@ public class Dialog extends UIElement {
         if (autoClose && event.keyCode == GLFW.GLFW_KEY_ESCAPE) {
             close();
             event.stopPropagation();
-        } else if ((event.keyCode == GLFW.GLFW_KEY_ENTER || event.keyCode == GLFW.GLFW_KEY_KP_ENTER)
+        } else if (confirmOnEnter && (event.keyCode == GLFW.GLFW_KEY_ENTER || event.keyCode == GLFW.GLFW_KEY_KP_ENTER)
                 && (event.target == this || event.target == firstFocus && firstFocus instanceof TextField)) {
             var confirm = buttonContainer.getChildren().stream().filter(child -> child.hasClass("__confirm-button__")).toList();
             if (confirm.size() != 1 || !(confirm.getFirst() instanceof Button button)) return;
@@ -321,6 +322,21 @@ public class Dialog extends UIElement {
      */
     public Dialog setClickOutsideClose(boolean clickOutsideClose) {
         this.clickOutsideClose = clickOutsideClose;
+        return this;
+    }
+
+    /**
+     * Sets whether the enter key presses the confirm button, which it does by default. It only does so for a dialog
+     * with exactly one confirm button, and while the dialog itself or the text field set by
+     * {@link #setFirstFocus(UIElement)} has the focus.
+     * Turn it off for a question whose confirmation loses something, such as the deletion of a file, so that it takes
+     * a click. Can be called before or after the dialog is shown.
+     *
+     * @param confirmOnEnter true to confirm with the enter key, false to leave the key alone
+     * @return this dialog instance for method chaining
+     */
+    public Dialog setConfirmOnEnter(boolean confirmOnEnter) {
+        this.confirmOnEnter = confirmOnEnter;
         return this;
     }
 

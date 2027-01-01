@@ -37,6 +37,7 @@ public class PopupFocusScenario implements UIScenario {
     public void define(ScenarioBuilder s) {
         var lost = new int[1];
         var closed = new int[1];
+        var confirmed = new int[1];
         var locale = Locale.getDefault(Locale.Category.FORMAT);
         var at = new float[2];
         s.openModularUI("fields", ctx -> {
@@ -84,6 +85,22 @@ public class PopupFocusScenario implements UIScenario {
                     ctx.check("it was not closed", closed[0] == 0, 0, closed[0]);
                     ctx.check("the focus is back", find(ctx, "elsewhere").isFocused());
                 })
+
+                .step("ask something", ctx -> Dialog.showCheckBox("a", "b", yes -> confirmed[0] += yes ? 1 : 0).show(ctx.requireUI()))
+                .key(Keys.ENTER)
+                .step("enter says yes", ctx -> {
+                    ctx.check("confirmed", confirmed[0] == 1, 1, confirmed[0]);
+                    ctx.check("closed", ctx.query().type(Dialog.class).list().isEmpty());
+                })
+                .step("ask before something is lost", ctx -> Dialog.showCheckBox("a", "b", yes -> confirmed[0] += yes ? 1 : 0)
+                        .setConfirmOnEnter(false).show(ctx.requireUI()))
+                .key(Keys.ENTER)
+                .step("enter does nothing", ctx -> {
+                    ctx.check("not confirmed", confirmed[0] == 1, 1, confirmed[0]);
+                    ctx.check("still asking", ctx.query().type(Dialog.class).count() == 1);
+                })
+                .key(Keys.ESCAPE)
+                .check("escape closes it", ctx -> ctx.query().type(Dialog.class).list().isEmpty())
 
                 .step("open a popup with a frame", ctx -> {
                     var popup = new UIElement();
