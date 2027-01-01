@@ -85,7 +85,7 @@ public final class GraphVariableDescriptionGameTest {
         }
 
         graphModel.getCurrentGraphChangeDescription().clear();
-        variable.setDescription("  line one\nline two\n");
+        variable.setDescription("  line one\nline two\n\n");
         var expected = new ArrayList<>(title);
         expected.addAll(List.of("line one", "line two"));
         if (!lines(node.getTitleTooltips()).equals(expected)) {
@@ -98,7 +98,7 @@ public final class GraphVariableDescriptionGameTest {
         }
 
         graphModel.getCurrentGraphChangeDescription().clear();
-        variable.setDescription("  line one\nline two\n");
+        variable.setDescription("  line one\nline two\n\n");
         if (!graphModel.getCurrentGraphChangeDescription().getChangedModels().isEmpty()) {
             helper.fail("setting the same description marked models changed");
             return;

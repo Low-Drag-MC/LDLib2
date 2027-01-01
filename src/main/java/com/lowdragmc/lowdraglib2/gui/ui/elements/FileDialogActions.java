@@ -160,7 +160,7 @@ final class FileDialogActions {
                     if (confirmed && !deleteRecursively(file)) {
                         showError(dialog, "ldlib.gui.file_dialog.failed");
                     }
-                }));
+                }).setConfirmOnEnter(false));
     }
 
     /** Asks for a file name, rejecting the ones the file system won't take. */

@@ -33,7 +33,7 @@ public class DockManager {
     public final EnumMap<DockSlot, GraphPanel> cornerPanels = new EnumMap<>(DockSlot.class);
     public final List<GraphPanel> floatingPanels = new ArrayList<>();
     public final UIElement highlightOverlay = new UIElement();
-    /** As the editor puts them, known from the first time another layout was put on. */
+    /** As the editor puts them. */
     @Nullable
     private List<PanelLayout> original;
     private boolean changed;
@@ -95,7 +95,12 @@ public class DockManager {
 
         var existing = cornerPanels.get(target);
         if (existing != null && existing != source) {
+            var selected = source.getSelectedTool();
             mergeInto(source, existing);
+            if (!source.isCollapsed()) {
+                existing.setCollapsed(false);
+                if (selected != null) existing.selectTool(selected);
+            }
         } else {
             source.setSlot(target);
             cornerPanels.put(target, source);
@@ -214,6 +219,11 @@ public class DockManager {
         return panels().stream().filter(panel -> !panel.hasNoTools()).map(GraphPanel::getPanelLayout).toList();
     }
 
+    /** Before anybody moves a panel: what {@link #setLayouts} goes back to. */
+    void rememberOriginal() {
+        if (original == null) original = getLayouts();
+    }
+
     /**
      * Puts the panels as {@code layouts} says; as the editor made them if it says nothing. Tools it does not
      * name, which are newer than it, stay with the panel they are in.
@@ -283,13 +293,8 @@ public class DockManager {
      */
     private void mergeInto(GraphPanel source, GraphPanel target) {
         var copy = new ArrayList<>(source.getTools());
-        var selected = source.getSelectedTool();
         for (var tool : copy) {
             move(tool, source, target);
-        }
-        if (!source.isCollapsed()) {
-            target.setCollapsed(false);
-            if (selected != null) target.selectTool(selected);
         }
         graphView.getPanelLayer().removeChild(source);
     }
