@@ -29,6 +29,7 @@ import org.joml.Vector4f;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * End-to-end coverage of "Auto Layout", including the two things the pure layout tests cannot see:
@@ -80,6 +81,9 @@ public class NgtAutoLayoutScenario implements UIScenario {
                 .settleMs(200)
 
                 .group("baseline", g -> g
+                        .check("the deletion left holes in the node and wire lists", ctx ->
+                                graphModel(ctx).getNodeModels().contains(null)
+                                        && graphModel(ctx).getWireModels().contains(null))
                         .check("the graph really is scrambled", ctx ->
                                 node(ctx, "n0").getPosition().x > node(ctx, "n3").getPosition().x)
                         .screenshot("01_scrambled"))
@@ -112,7 +116,7 @@ public class NgtAutoLayoutScenario implements UIScenario {
                         .step("frame the result", ctx -> graphView(ctx).fitGraphChildren(60f))
                         .settleMs(200)
                         .step("every wire now points forwards", NgtAutoLayoutScenario::checkWiresPointForwards)
-                        .step("no two nodes overlap", ctx -> checkNoOverlap(ctx, graphModel(ctx).getNodeModels()))
+                        .step("no two nodes overlap", ctx -> checkNoOverlap(ctx, nodes(ctx)))
                         .step("the chain is one node per layer", ctx -> {
                             for (var i = 0; i + 1 < CHAIN.length; i++) {
                                 var left = rect(ctx, node(ctx, CHAIN[i]));
@@ -231,12 +235,12 @@ public class NgtAutoLayoutScenario implements UIScenario {
                         .step("select everything but the placemat", ctx -> {
                             var view = graphView(ctx);
                             view.clearAllSelected();
-                            for (var node : graphModel(ctx).getNodeModels()) view.addSelected(node);
+                            for (var node : nodes(ctx)) view.addSelected(node);
                         })
                         .step("auto layout the selection",
                                 ctx -> dispatchLayout(ctx, GraphLayoutAlgorithm.FORCE_DIRECTED))
                         .settleMs(250)
-                        .step("no two nodes overlap", ctx -> checkNoOverlap(ctx, graphModel(ctx).getNodeModels()))
+                        .step("no two nodes overlap", ctx -> checkNoOverlap(ctx, nodes(ctx)))
                         .step("frame the result", ctx -> graphView(ctx).fitGraphChildren(60f))
                         .settleMs(200)
                         .screenshot("06_force_directed"))
@@ -326,6 +330,7 @@ public class NgtAutoLayoutScenario implements UIScenario {
     private static void checkWiresPointForwards(TestContext ctx) {
         var checked = 0;
         for (var wire : graphModel(ctx).getWireModels()) {
+            if (wire == null) continue;
             var fromPort = wire.getFromPort();
             var toPort = wire.getToPort();
             if (fromPort == null || toPort == null) continue;
@@ -361,7 +366,7 @@ public class NgtAutoLayoutScenario implements UIScenario {
     private static List<String> positionSignature(TestContext ctx) {
         var model = graphModel(ctx);
         var out = new ArrayList<String>();
-        for (var node : model.getNodeModels()) {
+        for (var node : nodes(ctx)) {
             out.add("n %.1f %.1f".formatted(node.getPosition().x, node.getPosition().y));
         }
         for (var placemat : model.getPlacematModels()) {
@@ -438,6 +443,10 @@ public class NgtAutoLayoutScenario implements UIScenario {
         return ctx.get(key);
     }
 
+    private static List<AbstractNodeModel> nodes(TestContext ctx) {
+        return graphModel(ctx).getNodeModels().stream().filter(Objects::nonNull).toList();
+    }
+
     private static Vector2f size(TestContext ctx, AbstractNodeModel node) {
         var element = graphView(ctx).getModelElement(node);
         if (element == null) throw new IllegalStateException("no element for " + node);
@@ -488,6 +497,9 @@ public class NgtAutoLayoutScenario implements UIScenario {
         var positions = new Vector2f[]{
                 new Vector2f(620, 120), new Vector2f(180, 430), new Vector2f(720, 640), new Vector2f(90, 60),
         };
+        // Deleted again below: a deletion leaves null in the graph's node and wire lists, and every
+        // layout in this scenario has to cope with that.
+        var deleted = graph.graphModel.createNodeModel(new TestAddNode(), new Vector2f(400, 300));
         var chain = new NodeModel[CHAIN.length];
         for (var i = 0; i < CHAIN.length; i++) {
             chain[i] = graph.graphModel.createNodeModel(new TestAddNode(), positions[i]);
@@ -501,8 +513,10 @@ public class NgtAutoLayoutScenario implements UIScenario {
         for (var i = 0; i + 1 < chain.length; i++) {
             graph.graphModel.createWire(input(chain[i + 1], "in1"), output(chain[i]));
         }
+        graph.graphModel.createWire(input(deleted, "in1"), output(chain[0]));
         graph.graphModel.createWire(input(tail, "in1"), output(head));
         graph.graphModel.createWire(input(chain[1], "in2"), output(tail));
+        graph.graphModel.deleteNode(deleted, true, true);
 
         editor.loadGraph(graph);
         return new ModularUI(UI.of(root), ctx.player());
