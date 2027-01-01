@@ -8,11 +8,13 @@ import com.lowdragmc.lowdraglib2.gui.ui.data.GridTemplateAreas
 import com.lowdragmc.lowdraglib2.gui.ui.style.LayoutStyle
 import dev.vfyjxf.taffy.style.AlignContent
 import dev.vfyjxf.taffy.style.AlignItems
+import dev.vfyjxf.taffy.style.Clear
 import dev.vfyjxf.taffy.style.FlexDirection
 import dev.vfyjxf.taffy.style.FlexWrap
 import dev.vfyjxf.taffy.style.GridAutoFlow
 import dev.vfyjxf.taffy.style.TaffyDirection
 import dev.vfyjxf.taffy.style.TaffyDisplay
+import dev.vfyjxf.taffy.style.TaffyFloat
 import dev.vfyjxf.taffy.style.TaffyPosition
 
 sealed interface LP {
@@ -319,6 +321,7 @@ class TaffyLayoutStyleDsl(val layout: LayoutStyle) {
 
     fun flexDirection(value: FlexDirection) = apply { it.flexDirection(value) }
     fun wrap(value: FlexWrap) = apply { it.wrap(value) }
+    fun flexLineCount(value: Int) = apply { it.flexLineCount(value) }
 
     fun justifyContent(value: AlignContent) = apply { it.justifyContent(value) }
     fun justifyItems(value: AlignItems) = apply { it.justifyItems(value) }
@@ -332,6 +335,8 @@ class TaffyLayoutStyleDsl(val layout: LayoutStyle) {
     fun display(value: TaffyDisplay) = apply { it.display(value) }
     fun direction(value: TaffyDirection) = apply { it.direction(value) }
     fun position(value: TaffyPosition) = apply { it.positionType(value) }
+    fun float(value: TaffyFloat) = apply { it.setFloat(value) }
+    fun clear(value: Clear) = apply { it.clear(value) }
 //    fun overflow(value: YogaOverflow) = add { it.overflow(value) }
 
     // ----------------------------

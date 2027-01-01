@@ -150,6 +150,7 @@ public class ScrollerView extends UIElement {
     // runtime
     private float lastPortWidth = 0, lastContainerWidth = 0;
     private float lastPortHeight = 0, lastContainerHeight = 0;
+    private float lastHorizontalBarHeight = 0, lastVerticalBarWidth = 0;
 
     public ScrollerView() {
         this.verticalContainer = new UIElement().addClass("__scroller_view_vertical-container__");
@@ -280,23 +281,23 @@ public class ScrollerView extends UIElement {
         var lastContainerWidth = getContainerWidth();
         var lastContainerHeight = getContainerHeight();
         var mode = scrollerViewStyle.mode();
+        var showHorizontal = false;
+        var showVertical = false;
         if (mode == ScrollerMode.HORIZONTAL || mode == ScrollerMode.BOTH) {
             // cause we are using a flexbox, the width of the view container is not the same as the width of the view port
             // so we need to calculate the width ourselves
             var vp = Math.min(1, viewPort.getContentWidth() / lastContainerWidth);
             horizontalScroller.setScrollBarSize(vp * 100);
-            horizontalScroller.setDisplay((scrollerViewStyle.horizontalScrollDisplay() == ScrollDisplay.AUTO && vp < 1) || scrollerViewStyle.horizontalScrollDisplay() == ScrollDisplay.ALWAYS);
-        } else {
-            horizontalScroller.setDisplay(false);
+            showHorizontal = (scrollerViewStyle.horizontalScrollDisplay() == ScrollDisplay.AUTO && vp < 1) || scrollerViewStyle.horizontalScrollDisplay() == ScrollDisplay.ALWAYS;
         }
+        horizontalScroller.setDisplay(showHorizontal);
 
         if (mode == ScrollerMode.VERTICAL || mode == ScrollerMode.BOTH) {
             var hp = Math.min(1, viewPort.getContentHeight() / lastContainerHeight);
             verticalScroller.setScrollBarSize(hp * 100);
-            verticalScroller.setDisplay((scrollerViewStyle.verticalScrollDisplay() == ScrollDisplay.AUTO && hp < 1) || scrollerViewStyle.verticalScrollDisplay() == ScrollDisplay.ALWAYS);
-        } else {
-            verticalScroller.setDisplay(false);
+            showVertical = (scrollerViewStyle.verticalScrollDisplay() == ScrollDisplay.AUTO && hp < 1) || scrollerViewStyle.verticalScrollDisplay() == ScrollDisplay.ALWAYS;
         }
+        verticalScroller.setDisplay(showVertical);
 
         if (horizontalScroller.getTaffyStyle().style.display == TaffyDisplay.FLEX) {
             horizontalScroller.layout(layout -> Style.importantPipeline(layout, l ->
@@ -311,15 +312,27 @@ public class ScrollerView extends UIElement {
             this.lastPortHeight = lastPortHeight;
             reloadValue = true;
         }
-        if (lastContainerWidth != this.lastContainerWidth || lastContainerHeight != this.lastContainerHeight) {
+        // The sizes at hand are from before the scroll bars were shown or hidden above: a bar hidden just now
+        // still has its place in them, and one shown just now gets its place in the next layout. isDisplayed()
+        // is no help either, it only changes with the next style pass.
+        var laidOutBarHeight = horizontalScroller.getSizeHeight() + horizontalScroller.getMarginTop() + horizontalScroller.getMarginBottom();
+        var laidOutBarWidth = verticalScroller.getSizeWidth() + verticalScroller.getMarginLeft() + verticalScroller.getMarginRight();
+        var barHeight = showHorizontal ? laidOutBarHeight : 0;
+        var barWidth = showVertical ? laidOutBarWidth : 0;
+        var containerChanged = lastContainerWidth != this.lastContainerWidth || lastContainerHeight != this.lastContainerHeight;
+        if (containerChanged || barHeight != lastHorizontalBarHeight || barWidth != lastVerticalBarWidth) {
             this.lastContainerWidth = lastContainerWidth;
             this.lastContainerHeight = lastContainerHeight;
-            reloadValue = true;
+            this.lastHorizontalBarHeight = barHeight;
+            this.lastVerticalBarWidth = barWidth;
+            reloadValue |= containerChanged;
             if (scrollerViewStyle.adaptiveWidth()) {
-                Style.importantPipeline(getLayout(), layout -> layout.width(lastContainerWidth + (getSizeWidth() - viewPort.getContentWidth())));
+                var chrome = getSizeWidth() - viewPort.getContentWidth() - (laidOutBarWidth - barWidth);
+                Style.importantPipeline(getLayout(), layout -> layout.width(lastContainerWidth + chrome));
             }
             if (scrollerViewStyle.adaptiveHeight()) {
-                Style.importantPipeline(getLayout(), layout -> layout.height(lastContainerHeight + (getSizeHeight() - viewPort.getContentHeight())));
+                var chrome = getSizeHeight() - viewPort.getContentHeight() - (laidOutBarHeight - barHeight);
+                Style.importantPipeline(getLayout(), layout -> layout.height(lastContainerHeight + chrome));
             }
         }
         if (reloadValue) {

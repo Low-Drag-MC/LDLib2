@@ -127,6 +127,14 @@ public class ModularUI {
     boolean drawTooltips = true;
     @Getter @Setter
     boolean drawDrag = true;
+    /**
+     * Whether this UI draws its tooltips while the cursor carries an item, which only happens on a container screen.
+     * {@code false} by default, like in vanilla containers: nothing is drawn next to the carried item, neither a
+     * tooltip nor the texture of a running drag. May be changed at any time and applies from the next frame on.
+     * {@link #isDrawTooltips()} still has to be {@code true} for tooltips and {@link #isDrawDrag()} for the drag texture.
+     */
+    @Getter @Setter
+    boolean drawTooltipsWhileCarrying = false;
     @Nullable
     @Getter
     UIElement lastHoveredElement;
@@ -525,8 +533,8 @@ public class ModularUI {
                 layout.height(size.getHeight());
             });
         }
-        var isRelative = Optional.ofNullable(ui.rootElement.getStyleBag().computeCandidate(LayoutProperties.POSITION))
-                .orElse(TaffyPosition.RELATIVE) != TaffyPosition.ABSOLUTE;
+        var isRelative = !Optional.ofNullable(ui.rootElement.getStyleBag().computeCandidate(LayoutProperties.POSITION))
+                .orElse(TaffyPosition.RELATIVE).isOutOfFlow();
         var width = Optional.ofNullable(ui.rootElement.getStyleBag().computeCandidate(LayoutProperties.WIDTH))
                 .orElseGet(TaffyDimension::auto);
         var height = Optional.ofNullable(ui.rootElement.getStyleBag().computeCandidate(LayoutProperties.HEIGHT))

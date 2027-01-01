@@ -24,7 +24,20 @@ import java.util.List;
  *   <li>GridTemplateArea("aside", rowStart=2, rowEnd=3, columnStart=3, columnEnd=4)</li>
  *   <li>GridTemplateArea("footer", rowStart=3, rowEnd=4, columnStart=1, columnEnd=4)</li>
  * </ul>
+ *
+ * @param rowCount    the rows of the template, at least those the areas reach; more when rows are only {@code .} cells
+ * @param columnCount the columns of the template, likewise
  */
-public record GridTemplateAreas(List<GridTemplateArea> areas) {
+public record GridTemplateAreas(List<GridTemplateArea> areas, int rowCount, int columnCount) {
     public static final GridTemplateAreas EMPTY = new GridTemplateAreas(List.of());
+
+    public GridTemplateAreas {
+        rowCount = Math.max(rowCount, areas.stream().mapToInt(GridTemplateArea::getRowEnd).max().orElse(1) - 1);
+        columnCount = Math.max(columnCount, areas.stream().mapToInt(GridTemplateArea::getColumnEnd).max().orElse(1) - 1);
+    }
+
+    /** A template that is just large enough for the areas. */
+    public GridTemplateAreas(List<GridTemplateArea> areas) {
+        this(areas, 0, 0);
+    }
 }
