@@ -1,4 +1,4 @@
-## v2.2.55
+## v2.2.54
 * Added editors for curves and gradients: `CurveCanvas` with `CurveTools` (several curves at once, tangent modes, presets, typed values) and `GradientEditor` (presets, HDR brightness), with `CurveKeys` and `GradientKeys` to edit them from code
 * Added `Popup` for what opens on top of a UI: it closes by Esc or a click beside it, and whoever had the focus before gets it back; menus, dialogs, selectors and color pickers use it and stay on the screen
 * Added a filter to selectors with many entries, scrolling to menus higher than the screen, and Tab to go from one text field to the next
