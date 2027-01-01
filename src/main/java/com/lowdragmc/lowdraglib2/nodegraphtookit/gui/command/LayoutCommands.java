@@ -206,7 +206,7 @@ public final class LayoutCommands {
                 claimed.addAll(contents);
             }
             for (var node : nodes) {
-                if (!node.isMovable() || claimed.contains(node)) continue;
+                if (node == null || !node.isMovable() || claimed.contains(node)) continue;
                 units.add(new NodeUnit(node, elementSize(node)));
             }
             return units;
@@ -223,6 +223,7 @@ public final class LayoutCommands {
             var vertical = 0;
             var horizontal = 0;
             for (var wire : graphModel.getWireModels()) {
+                if (wire == null) continue;
                 var fromPort = wire.getFromPort();
                 var toPort = wire.getToPort();
                 if (fromPort == null || toPort == null) continue;
@@ -240,6 +241,7 @@ public final class LayoutCommands {
                                               LayoutDirection direction) {
             var edges = new ArrayList<LayoutEdge>();
             for (var wire : graphModel.getWireModels()) {
+                if (wire == null) continue;
                 var fromPort = wire.getFromPort();
                 var toPort = wire.getToPort();
                 if (fromPort == null || toPort == null) continue;
@@ -331,6 +333,7 @@ public final class LayoutCommands {
          */
         private void nudgeReroutePoints(Map<AbstractNodeModel, Vector2f> deltas) {
             for (var wire : graphModel.getWireModels()) {
+                if (wire == null) continue;
                 var points = wire.getReroutePoints();
                 if (points.isEmpty()) continue;
                 var fromPort = wire.getFromPort();

@@ -20,8 +20,7 @@ public final class SteppedTime {
 
     /** @throws IllegalStateException while a take records or another one of these is open */
     public SteppedTime() {
-        VideoClock.beginStepping(FRAMES_PER_SECOND);
-        VideoClock.setGameSpeed(0);
+        VideoClock.beginHolding(FRAMES_PER_SECOND);
     }
 
     /** Lets {@code millis} pass, spread evenly over the next frames; {@link #isStepping()} until they are rendered. */

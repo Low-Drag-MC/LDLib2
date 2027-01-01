@@ -66,6 +66,8 @@ public final class OsWindow {
     private double cursorY;
     @Getter
     private boolean destroyed;
+    /** Position and size to restore, while maximized without the platform's help. */
+    private int @Nullable [] unmaximized;
 
     private OsWindow(long handle) {
         this.handle = handle;
@@ -328,22 +330,40 @@ public final class OsWindow {
     }
 
     public boolean isMaximized() {
-        return !destroyed && GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_MAXIMIZED) == GLFW.GLFW_TRUE;
+        return !destroyed && (unmaximized != null || GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_MAXIMIZED) == GLFW.GLFW_TRUE);
     }
 
     /**
      * Fills the monitor's work area. Works on an undecorated window too — the platform's window
      * manager handles it, so this behaves natively on each of them rather than guessing at monitor
      * bounds ourselves.
+     *
+     * <p>It also shows and activates the window, and so does restoring it. In a client that may not take the focus the
+     * window is resized instead.
      */
     public void maximize() {
         if (destroyed) return;
-        GLFW.glfwMaximizeWindow(handle);
+        if (OsWindowHints.mayTakeFocus()) {
+            GLFW.glfwMaximizeWindow(handle);
+        } else if (!isMaximized()) {
+            int[] x = new int[1], y = new int[1], width = new int[1], height = new int[1];
+            GLFW.glfwGetWindowPos(handle, x, y);
+            GLFW.glfwGetWindowSize(handle, width, height);
+            unmaximized = new int[]{x[0], y[0], width[0], height[0]};
+            BackgroundWindow.fillWorkArea(handle);
+        }
     }
 
     public void restore() {
         if (destroyed) return;
-        GLFW.glfwRestoreWindow(handle);
+        if (unmaximized != null) {
+            var bounds = unmaximized;
+            unmaximized = null;
+            setPosition(bounds[0], bounds[1]);
+            setSize(bounds[2], bounds[3]);
+        } else if (OsWindowHints.mayTakeFocus()) {
+            GLFW.glfwRestoreWindow(handle);
+        }
     }
 
     /**

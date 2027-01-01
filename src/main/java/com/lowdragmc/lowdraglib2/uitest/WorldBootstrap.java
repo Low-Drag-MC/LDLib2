@@ -19,6 +19,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
@@ -64,7 +65,7 @@ public final class WorldBootstrap {
     private static boolean isOpen(Path world) {
         try {
             return Files.exists(world.resolve("session.lock")) && DirectoryLock.isLocked(world);
-        } catch (IOException e) {
+        } catch (IOException | OverlappingFileLockException e) {
             return true;
         }
     }

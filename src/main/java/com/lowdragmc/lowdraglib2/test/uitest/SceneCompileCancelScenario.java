@@ -111,6 +111,8 @@ public class SceneCompileCancelScenario implements UIScenario {
                         .awaitModularUI()
                         .frames(3)
                         .check("it is still compiling a few blocks a frame", ctx -> renderer(ctx).isCompiling())
+                        // takes a number of frames, and a busy machine draws only a few a second
+                        .timeoutMs(60_000)
                         .waitUntil("the compile finished", ctx -> !renderer(ctx).isCompiling())
                         .frames(3)
                         .step("the scene draws", SceneCompileCancelScenario::checkDraws)

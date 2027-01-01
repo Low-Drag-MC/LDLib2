@@ -108,7 +108,6 @@ public final class RunConfig {
                 Boolean.getBoolean(PROP_KEEP_OPEN), recording);
     }
 
-    /** The output directory the client was launched with. */
     public static Path launchOutDir() {
         var out = System.getProperty(PROP_OUT, "").trim();
         return out.isEmpty() ? Path.of("ldlib2-uitest").toAbsolutePath() : Path.of(out).toAbsolutePath();
@@ -269,6 +268,14 @@ public final class RunConfig {
         }
         return exclusion.isEmpty()
                 || !selectionMatches(exclusion, annotation.name(), annotation.group(), options.tags(), scenarioClass);
+    }
+
+    /** @throws java.util.regex.PatternSyntaxException if a {@code regex:} term of a selection is none */
+    public static void checkSelection(String expression) {
+        for (var term : expression.split(",")) {
+            term = term.trim();
+            if (term.startsWith("regex:")) Pattern.compile(term.substring(6));
+        }
     }
 
     /**

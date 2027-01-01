@@ -132,16 +132,16 @@ tasks.register('ldlib2CleanLive') {
     doLast {
         def portFile = new File(ldLiveOutDir, 'port')
         if (portFile.exists()) {
+            def address = "http://localhost:${portFile.text.trim()}"
             def answers = false
             try {
-                new Socket(InetAddress.loopbackAddress, portFile.text.trim() as int).close()
-                answers = true
-            } catch (IOException | NumberFormatException ignored) {
-                // a client that was killed leaves its port behind
+                answers = new URL(address).getText(connectTimeout: 2000, readTimeout: 5000).contains('"takesOver"')
+            } catch (IOException ignored) {
+                // a client that was killed leaves its port behind, and something else may have it by now
             }
             if (answers) {
-                throw new GradleException("A live client of this project is running already, on http://localhost:${portFile.text.trim()}.\n" +
-                        "Use that one, or end it with: curl -d '' http://localhost:${portFile.text.trim()}/quit")
+                throw new GradleException("A live client of this project is running already, on ${address}.\n" +
+                        "Use that one, or end it with: curl -d '' ${address}/quit")
             }
         }
         new File(ldLiveOutDir).deleteDir()

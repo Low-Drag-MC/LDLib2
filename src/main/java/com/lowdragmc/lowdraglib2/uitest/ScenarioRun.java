@@ -132,7 +132,7 @@ public final class ScenarioRun {
 
     /** Whether the current step has kept asking to run again for longer than it may. */
     boolean isOverdue(Step step) {
-        // game time stands still while a take has the game frozen, and a wait for it would never give up
+        // game time can stand still, and a wait for it would never give up
         long waited = step.videoTime || VideoClock.gameSpeed() == 0
                 ? VideoClock.videoNanos() - firstAttemptVideoNanos : waitedNanos();
         return waited > effectiveTimeoutMs(step) * 1_000_000L;

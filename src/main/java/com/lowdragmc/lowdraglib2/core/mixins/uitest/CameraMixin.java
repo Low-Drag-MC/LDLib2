@@ -16,6 +16,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class CameraMixin {
 
     @Shadow
+    private boolean detached;
+
+    @Shadow
     protected abstract void setPosition(Vec3 pos);
 
     @Shadow
@@ -28,5 +31,7 @@ public abstract class CameraMixin {
         if (view == null || (Object) this != Minecraft.getInstance().gameRenderer.getMainCamera()) return;
         setRotation(view.yaw(), view.pitch(), 0);
         setPosition(view.position());
+        // the player is only drawn for a camera that is not in their head
+        this.detached = true;
     }
 }

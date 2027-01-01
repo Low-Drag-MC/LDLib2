@@ -8,38 +8,58 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.util.Set;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Takes requests for a {@link LiveSession} over HTTP, from this machine only, and answers with one JSON object per
- * line: {@code accepted}, then what happens, then one line with the outcome. Never touches the game itself.
+ * Takes requests over HTTP, from this machine only, and answers with one JSON object per line: {@code accepted}, then
+ * what happens, then one line with the outcome. Never touches the game itself.
  */
-final class LiveServer {
+final class LiveServer implements AutoCloseable {
 
-    private static final Set<String> JOBS = Set.of("run", "reload", "screenshot", "shots", "quit");
+    /** Where the requests go. Called from the threads that answer. */
+    interface Desk {
+        /** @throws IllegalStateException when no more requests are taken */
+        LiveJob submit(LiveRequest request);
+
+        @Nullable
+        LiveJob job(String id);
+
+        JsonObject status();
+    }
+
     private static final String USAGE = "POST /run, /reload, /screenshot, /shots, /quit; GET / and /jobs/<id>";
 
     private final Gson gson = new GsonBuilder().disableHtmlEscaping().create();
-    private final LiveSession session;
+    private final Desk desk;
     private final HttpServer server;
+    private final ExecutorService threads = Executors.newCachedThreadPool(task -> {
+        var thread = new Thread(task, "ldlib2-uitest-live");
+        thread.setDaemon(true);
+        return thread;
+    });
 
-    LiveServer(LiveSession session, int port) throws IOException {
-        this.session = session;
+    /** @param port {@code 0} for any free one */
+    LiveServer(Desk desk, int port) throws IOException {
+        this.desk = desk;
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
-        server.setExecutor(Executors.newCachedThreadPool(task -> {
-            var thread = new Thread(task, "ldlib2-uitest-live");
-            thread.setDaemon(true);
-            return thread;
-        }));
+        server.setExecutor(threads);
         server.createContext("/", this::handle);
         server.start();
+    }
+
+    /** Ends every answer in progress where it is. */
+    @Override
+    public void close() {
+        server.stop(0);
+        threads.shutdownNow();
     }
 
     int port() {
@@ -56,29 +76,29 @@ final class LiveServer {
             var path = exchange.getRequestURI().getPath().replaceAll("^/+|/+$", "");
             if (path.isEmpty()) {
                 open(exchange, 200);
-                line(exchange, session.status());
+                line(exchange, desk.status());
             } else if (path.startsWith("jobs/")) {
-                var job = session.job(path.substring("jobs/".length()));
+                var job = desk.job(path.substring("jobs/".length()));
                 if (job == null) {
                     refuse(exchange, 404, "no such job");
                 } else {
                     answer(exchange, job, true);
                 }
-            } else if (!JOBS.contains(path)) {
+            } else if (!LiveRequest.isKnown(path)) {
                 refuse(exchange, 404, "unknown request; there is " + USAGE);
             } else if (!exchange.getRequestMethod().equals("POST")) {
                 refuse(exchange, 405, "/" + path + " takes a POST request, such as curl -d '' .../" + path);
             } else {
+                LiveRequest request;
                 LiveJob job;
-                JsonObject request;
                 try {
-                    request = parameters(exchange);
-                    job = session.submit(path, request);
+                    request = LiveRequest.of(path, parameters(exchange));
+                    job = desk.submit(request);
                 } catch (IllegalArgumentException | IllegalStateException | JsonParseException | UnsupportedOperationException e) {
                     refuse(exchange, 400, String.valueOf(e.getMessage()));
                     return;
                 }
-                answer(exchange, job, LiveSession.flag(request, "wait", true));
+                answer(exchange, job, request.flag("wait", true));
             }
         }
     }

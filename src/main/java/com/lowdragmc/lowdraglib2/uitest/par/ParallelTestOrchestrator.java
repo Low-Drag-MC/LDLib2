@@ -81,6 +81,7 @@ public final class ParallelTestOrchestrator {
         forward(properties, options, "guiScale", "-PldTestGuiScale");
         forward(properties, options, "inputMode", "-PldTestInputMode");
         forward(properties, options, "watchdogSec", "-PldTestWatchdogSec");
+        forward(properties, options, "earlyWindow", "-PldTestEarlyWindow");
         if (headless) {
             properties.add("-PldTestHeadless");
         }

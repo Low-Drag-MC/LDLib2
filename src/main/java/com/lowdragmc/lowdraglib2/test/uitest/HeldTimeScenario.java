@@ -4,6 +4,7 @@ import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
 
 /** Time a scenario holds and steps by itself, and a camera away from the player. */
@@ -14,6 +15,7 @@ public class HeldTimeScenario implements UIScenario {
     public void define(ScenarioBuilder s) {
         var nanos = new long[1];
         var ticks = new long[1];
+        var settledFrom = new long[1];
         s.holdTime()
                 .step("Remember the moment", ctx -> {
                     nanos[0] = Util.getNanos();
@@ -22,6 +24,9 @@ public class HeldTimeScenario implements UIScenario {
                 })
                 .frames(10)
                 .check("time stands still while frames are rendered", ctx -> Util.getNanos() == nanos[0])
+                .settleMs(300)
+                .step("Settle while it is held", ctx -> settledFrom[0] = System.nanoTime())
+                .check("which takes real time, however fast frames are", ctx -> System.nanoTime() - settledFrom[0] >= 290_000_000L)
                 .stepTime(100)
                 .step("Compare", ctx -> {
                     ctx.check("exactly that much time passed", Util.getNanos() - nanos[0] == 100_000_000L, 100_000_000L, Util.getNanos() - nanos[0]);
@@ -37,6 +42,7 @@ public class HeldTimeScenario implements UIScenario {
                 .step("Look at the camera", ctx -> {
                     var camera = ctx.mc().gameRenderer.getMainCamera();
                     ctx.check("the camera is where it was put", camera.getPosition().distanceTo(from) < 1e-6);
+                    ctx.check("the player is in the picture", camera.isDetached());
                     var ahead = new Vec3(camera.getLookVector());
                     ctx.check("and looks at the target", ahead.dot(to.subtract(from).normalize()) > 0.99999);
                     ctx.check("moving it took no time", Math.abs(Util.getNanos() - nanos[0] - 137_500_000L) < 10);
@@ -47,10 +53,15 @@ public class HeldTimeScenario implements UIScenario {
                         .distanceTo(ctx.requirePlayer().getEyePosition()) < 0.1)
                 .resumeTime()
                 .ticks(3)
-                .check("time goes on", ctx -> Util.getNanos() > nanos[0] + 137_500_000L && ctx.mc().level.getGameTime() > ticks[0]);
+                .check("time goes on", ctx -> Util.getNanos() > nanos[0] + 137_500_000L && ctx.mc().level.getGameTime() > ticks[0])
+                .holdTime()
+                .step("Remember when it was held again", ctx -> ticks[0] = ctx.mc().level.getGameTime());
+        s.teardown("cleanup runs in ordinary time", ctx -> {
+            if (ctx.mc().level.getGameTime() < ticks[0] + 2) ctx.repeat("two ticks");
+        });
     }
 
-    private static float partialTick(net.minecraft.client.Minecraft minecraft) {
+    private static float partialTick(Minecraft minecraft) {
         return minecraft.getTimer().getGameTimeDeltaPartialTick(true);
     }
 }

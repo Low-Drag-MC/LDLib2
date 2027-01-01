@@ -675,7 +675,8 @@ public final class ScenarioBuilder {
                 started[0] = false;
             }
         });
-        return onVideoTime((long) Math.ceil(millis));
+        // it takes as many frames whatever the frame rate, so the timeout allows for 4 a second
+        return onVideoTime((long) Math.ceil(millis * 15));
     }
 
     /** Lets time run by itself again, from where it was held. */
@@ -1388,7 +1389,8 @@ public final class ScenarioBuilder {
             } else {
                 remaining[0] = n;
             }
-        });
+            // several clients at once on one GPU can draw at a few frames a second
+        }).lasting(n * 250L);
     }
 
     /**
