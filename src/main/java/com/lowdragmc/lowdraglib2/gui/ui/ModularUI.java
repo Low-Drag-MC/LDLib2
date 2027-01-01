@@ -161,6 +161,14 @@ public class ModularUI {
     private boolean drawTooltips = true;
     @Getter @Setter
     private boolean drawDrag = true;
+    /**
+     * Whether this UI draws its tooltips while the cursor carries an item, which only happens on a container screen.
+     * {@code false} by default, like in vanilla containers: nothing is drawn next to the carried item, neither a
+     * tooltip nor the texture of a running drag. May be changed at any time and applies from the next frame on.
+     * {@link #isDrawTooltips()} still has to be {@code true} for tooltips and {@link #isDrawDrag()} for the drag texture.
+     */
+    @Getter @Setter
+    private boolean drawTooltipsWhileCarrying = false;
     @Nullable
     @Getter
     private UIElement lastHoveredElement;
@@ -1850,7 +1858,7 @@ public class ModularUI {
                 uiDebuggerCache.renderHostOverlay(guiGraphics, (int) lastMouseX, (int) lastMouseY);
             }
 
-            if (screen instanceof AbstractContainerScreen<?> containerScreen
+            if (!drawTooltipsWhileCarrying && screen instanceof AbstractContainerScreen<?> containerScreen
                     && !containerScreen.getMenu().getCarried().isEmpty()) {
                 return;
             }
