@@ -55,6 +55,7 @@ public class BackgroundClientScenario implements UIScenario {
                 .waitMs(700)
                 .ticks(12)
                 .serverTicks(12)
+                .frames(60)
                 .turnTo(90, 20, 2000)
                 .step("outside a take the view turns at once", ctx -> checkView(ctx, 90, 20))
                 .turnBy(360, -30, 2000)
