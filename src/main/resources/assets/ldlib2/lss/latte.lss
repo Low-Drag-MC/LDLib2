@@ -119,7 +119,8 @@ text-field, text-area {
 
 text-field:host,
 .__tag-field_text-field__,
-.__search-component_text-field__ {
+.__search-component_text-field__,
+.__selector_filter__ {
   background: sdf(#fffcf7, 5, 1, #1f000000);
   focus-overlay: sdf(#00000000, 5, 1, #c2703f);
   padding-all: 3;
@@ -635,6 +636,10 @@ ToggleSelectorConfigurator .__toggle_button__ {
   color: #d2c8ba;
 }
 
+.__graph-panel__ {
+  background: #e6f5efe6;
+}
+
 .__node-element__ {
   background: sdf(#faf5efe6, 6, 1, #33000000);
 }
@@ -700,6 +705,11 @@ ToggleSelectorConfigurator .__toggle_button__ {
 .__node-preview__ {
   background: sdf(#fffcf7, 0 0 6 6, 1, #1f000000);
   padding-all: 3;
+}
+
+// stays dark, for the colors of the levels to be read
+.__node-graph-view_log-count__ {
+  text-color: #bbbbbb;
 }
 
 .__item-library__ {

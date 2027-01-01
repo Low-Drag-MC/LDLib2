@@ -51,6 +51,15 @@ final class LocalizedNumberText {
         return Double.toString(parseDouble(text));
     }
 
+    /** The number as a field of this mode stores it, whatever the language: exact, and with digits that can be parsed. */
+    static String plain(TextField.Mode mode, double value) {
+        return switch (mode) {
+            case NUMBER_FLOAT -> Float.toString((float) value);
+            case NUMBER_DOUBLE -> Double.toString(value);
+            default -> Long.toString(Math.round(value));
+        };
+    }
+
     static boolean isFloatingPointCharacter(char chr) {
         return chr == '.' || chr == decimalSeparator() || Character.isDigit(chr) || chr == '-' || chr == '+';
     }

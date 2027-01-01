@@ -3,6 +3,8 @@ package com.lowdragmc.lowdraglib2.gui.ui;
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.gui.ui.data.ScreenBackground;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.ScrollerView;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.gui.ui.style.HierarchicalStyleMatcher;
 import com.lowdragmc.lowdraglib2.utils.animation.AnimationEngine;
 import com.lowdragmc.lowdraglib2.gui.sync.UISyncManager;
@@ -89,6 +91,9 @@ public class ModularUI {
     private final DragHandler dragHandler = new DragHandler(this);
     @Getter
     private long tickCounter = 0;
+    /** How often a button, a key or the wheel has been used on this UI. */
+    @Getter
+    long inputCounter = 0;
     /**
      * Bumped every time a layout pass changes the tree's geometry, so a cache of anything derived from
      * element positions can tell it is out of date without being told.
@@ -143,6 +148,11 @@ public class ModularUI {
     float lastMouseX, lastMouseY, lastMouseDownX, lastMouseDownY;
     @Getter @Nullable
     UIElement focusedElement = null;
+    /** From the root down to it, as it was when it got the focus. */
+    private List<UIElement> focusedPath = List.of();
+    /** From the one opened first to the one on top. */
+    private final List<Popup> openPopups = new ArrayList<>();
+    private long gesture;
 
     @Getter
     private ItemStack tooltipStack = ItemStack.EMPTY;
@@ -695,6 +705,7 @@ public class ModularUI {
 
         var lastFocusedElement = focusedElement;
         focusedElement = element;
+        focusedPath = element == null ? List.of() : List.copyOf(element.getStructurePath());
 
         if (lastFocusedElement != null) {
             lastFocusedElement.removeClass("__focused__");
@@ -718,6 +729,100 @@ public class ModularUI {
         // classes from a server-side instance.
         if (clientState != null) {
             ModularUIClientAccess.syncTextInput(this);
+        }
+
+        gesture++;
+        if (focusedElement == element) tellPopups(lastFocusedElement);
+    }
+
+    /**
+     * Whatever was removed while it had the focus, such as a field that is gone once its text is entered, leaves it to
+     * what it was in: keys would go nowhere. Asked when there is a key, as an element may only be on the move before.
+     */
+    void returnLostFocus() {
+        if (focusedElement == null || focusedElement.getModularUI() == this) return;
+        for (var element : focusedPath.reversed()) {
+            if (element.getModularUI() == this && element.isFocusable() && element.isActiveInHierarchy()) {
+                requestFocus(element);
+                return;
+            }
+        }
+        clearFocus();
+    }
+
+    private void tellPopups(@Nullable UIElement from) {
+        var to = focusedElement;
+        for (int i = openPopups.size() - 1; i >= 0; i--) {
+            if (i < openPopups.size()) openPopups.get(i).focusMoved(from, to);
+            // whoever took it has told the rest
+            if (focusedElement != to) return;
+        }
+    }
+
+    List<Popup> openPopups() {
+        return openPopups;
+    }
+
+    /** The innermost popup that is open and has the element in it. */
+    @Nullable
+    public Popup popupOf(@Nullable UIElement element) {
+        Popup found = null;
+        if (element == null) return null;
+        for (var popup : openPopups) {
+            if (popup.owns(element) && (found == null || found.element.isAncestorOf(popup.element))) found = popup;
+        }
+        return found;
+    }
+
+    /** Whether Esc is for a popup that is open and not for the screen. */
+    public boolean isEscapeTaken() {
+        for (var popup : openPopups) {
+            if (popup.takesEscape() && popup.contains(focusedElement)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Counts what the user does: a press of the mouse with the drag that follows, and what is typed into one field, are
+     * one gesture each. A history merges the changes of one gesture into one step.
+     */
+    public long getGesture() {
+        return gesture;
+    }
+
+    /** What changes from here on is a step of its own, e.g. because of a key that acts right away. */
+    public void nextGesture() {
+        gesture++;
+    }
+
+    /**
+     * Gives the focus to the text field after (or before) the focused one, in the popup, dialog or else the whole UI it
+     * is in, and selects its text.
+     *
+     * @return false if there is no other
+     */
+    public boolean focusNextField(boolean backwards) {
+        if (!(focusedElement instanceof TextField from)) return false;
+        var popup = popupOf(from);
+        while (popup != null && popup.element == from) popup = popup.outer();
+        var fields = new ArrayList<TextField>();
+        collectFields(popup == null ? ui.rootElement : popup.element, fields);
+        int at = fields.indexOf(from);
+        if (at < 0 || fields.size() < 2) return false;
+        var next = fields.get(Math.floorMod(at + (backwards ? -1 : 1), fields.size()));
+        next.focus();
+        next.selectAll();
+        for (var parent = next.getParent(); parent != null; parent = parent.getParent()) {
+            if (parent instanceof ScrollerView scroller) scroller.scrollToChild(next);
+        }
+        return true;
+    }
+
+    private static void collectFields(UIElement element, List<TextField> fields) {
+        if (!element.isDisplayed() || !element.isVisible() || !element.isActive()) return;
+        if (element instanceof TextField field) fields.add(field);
+        for (var child : element.getChildren()) {
+            collectFields(child, fields);
         }
     }
 

@@ -137,9 +137,13 @@ public class CustomGraphModelImpl extends GraphModel {
         // Block classes appear here too because they're @NodeAttribute-registered, so their
         // port types are picked up automatically without a special context-traversal step.
         for (var nodeType : graphModel.getSupportNodes()) {
-            var createdElement = createNodeFromData(nodeCreationData, nodeType);
-            if (createdElement instanceof ICustomNodeModel customNodeModel) {
-                getPortTypesFromNode(customNodeModel.getNode(), foundTypes);
+            // a graph is probed when it is loaded: one broken node is not to keep it from that
+            try {
+                if (createNodeFromData(nodeCreationData, nodeType) instanceof ICustomNodeModel customNodeModel) {
+                    getPortTypesFromNode(customNodeModel.getNode(), foundTypes);
+                }
+            } catch (RuntimeException | LinkageError e) {
+                LDLib2.LOGGER.error("The port types of {} are unknown", nodeType.getName(), e);
             }
         }
         return foundTypes.stream().sorted(TypeHandle::compareTo).toList();

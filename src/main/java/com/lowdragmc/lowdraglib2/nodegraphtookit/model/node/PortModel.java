@@ -162,7 +162,7 @@ public class PortModel extends GraphElementModel implements IPort, IHasDisplayNa
     @Override
     public Component getTitle() {
         if (title == null) {
-            return Component.translatable(portId);
+            return getNodeModel() instanceof NodeModel node ? node.defaultFieldTitle(portId) : Component.translatable(portId);
         }
         return title;
     }
@@ -343,7 +343,7 @@ public class PortModel extends GraphElementModel implements IPort, IHasDisplayNa
      */
     public Tooltips getDefaultTooltips() {
         return Tooltips.of(getTitle().copy().append(" (")
-                .append(Component.literal(dataTypeHandle.getFriendlyName()).withColor(dataTypeHandle.getTypeColor()))
+                .append(Component.translatable(dataTypeHandle.getFriendlyName()).withColor(dataTypeHandle.getTypeColor()))
                 .append(")")
         );
     }

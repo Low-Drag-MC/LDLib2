@@ -6,7 +6,7 @@ import net.minecraft.network.chat.Component;
 /**
  * One row in an {@link ItemLibraryPanel} — everything the panel needs to draw it and to find it.
  *
- * <p>Three getters and nothing else, because that is genuinely all the popup reads. What an entry
+ * <p>A few getters and nothing else, because that is genuinely all the popup reads. What an entry
  * <i>is</i> — a node class, a component type, a block — is the caller's business, so the panel is
  * generic over this and never sees the payload.
  */
@@ -23,4 +23,9 @@ public interface ILibraryItem {
      * localisation. Never null — the search lowercases it directly.
      */
     String getSearchableName();
+
+    /** Other names people may look for this under, separated by commas. They are not shown. */
+    default Component getKeywords() {
+        return Component.empty();
+    }
 }

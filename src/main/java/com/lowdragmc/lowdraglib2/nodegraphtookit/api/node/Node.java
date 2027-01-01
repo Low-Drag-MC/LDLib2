@@ -45,6 +45,14 @@ public abstract class Node implements INode {
 
     public abstract Component getDisplayName();
 
+    /**
+     * What a port or an option with this id is called when its builder does not say. Ids are short words that
+     * nodes of other mods use as well, so a node may want keys of its own for them.
+     */
+    public Component getFieldDisplayName(String id) {
+        return Component.translatable(id);
+    }
+
     public IGuiTexture getNodeIcon() {
         return Icons.NODE;
     }
@@ -91,6 +99,9 @@ public abstract class Node implements INode {
      * @param context provides methods for defining input and output ports
      */
     public void onDefinePorts(IPortDefinitionContext context) {}
+
+    /** For a base class: ports that every node of its kind has, after those of {@link #onDefinePorts}. */
+    public void onDefineCommonPorts(IPortDefinitionContext context) {}
 
     // region preview
 

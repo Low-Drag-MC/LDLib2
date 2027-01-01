@@ -46,7 +46,21 @@ public class GraphLogger {
         entries.add(new Entry(
                 Objects.requireNonNull(level, "level"),
                 Objects.requireNonNull(message, "message"),
-                context));
+                context,
+                List.of()));
+        return this;
+    }
+
+    /**
+     * Offers something to do about the message that was logged last. A view of the graph shows it as a button and makes
+     * {@code change} one step of its history.
+     */
+    public GraphLogger fix(Component name, Runnable change) {
+        if (entries.isEmpty()) throw new IllegalStateException("Nothing was logged that this could fix");
+        var entry = entries.removeLast();
+        var fixes = new ArrayList<>(entry.fixes);
+        fixes.add(new Fix(Objects.requireNonNull(name, "name"), Objects.requireNonNull(change, "change")));
+        entries.add(new Entry(entry.level, entry.message, entry.context, List.copyOf(fixes)));
         return this;
     }
 
@@ -80,6 +94,12 @@ public class GraphLogger {
         }
     }
 
-    public record Entry(Level level, Component message, @Nullable Object context) {
+    public record Fix(Component name, Runnable change) {
+    }
+
+    public record Entry(Level level, Component message, @Nullable Object context, List<Fix> fixes) {
+        public Entry(Level level, Component message, @Nullable Object context) {
+            this(level, message, context, List.of());
+        }
     }
 }

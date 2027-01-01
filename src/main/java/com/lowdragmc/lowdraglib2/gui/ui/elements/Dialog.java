@@ -4,6 +4,7 @@ import com.mojang.blaze3d.Blaze3D;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.ColorPattern;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
+import com.lowdragmc.lowdraglib2.gui.ui.Popup;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.data.Horizontal;
@@ -93,12 +94,17 @@ public class Dialog extends UIElement {
     @Nullable
     @Setter @Accessors(chain = true)
     private Runnable onClose;
+    private boolean closing;
     private boolean windowMode = false;
     private boolean isResizing;
     private float windowWidth, windowHeight;
     @Nullable
     private String sizeKey;
     private boolean resized;
+
+    @Nullable
+    private UIElement firstFocus;
+    private final Popup popup;
 
     public Dialog() {
         this.titleBar = new UIElement().addClass("__dialog_title__");
@@ -152,6 +158,7 @@ public class Dialog extends UIElement {
         stopInteractionEventsPropagation();
         addEventListener(UIEvents.BLUR, this::onBlur, true);
         addEventListener(UIEvents.KEY_DOWN, this::keyDown);
+        popup = Popup.tracked(this, this::close, () -> autoClose);
         addEventListener(UIEvents.MOUSE_DOWN, this::mouseDown);
 
         internalSetup();
@@ -182,6 +189,12 @@ public class Dialog extends UIElement {
         if (autoClose && event.keyCode == InputConstants.KEY_ESCAPE) {
             close();
             event.stopPropagation();
+        } else if ((event.keyCode == InputConstants.KEY_RETURN || event.keyCode == InputConstants.KEY_NUMPADENTER)
+                && (event.target == this || event.target == firstFocus && firstFocus instanceof TextField)) {
+            var confirm = buttonContainer.getChildren().stream().filter(child -> child.hasClass("__confirm-button__")).toList();
+            if (confirm.size() != 1 || !(confirm.getFirst() instanceof Button button)) return;
+            event.stopPropagation();
+            button.press();
         }
     }
 
@@ -196,7 +209,8 @@ public class Dialog extends UIElement {
     }
 
     protected void onBlur(UIEvent event) {
-        if (event.relatedTarget != null && this.isAncestorOf(event.relatedTarget)) { // focus on children
+        if (closing) return;
+        if (popup.contains(event.relatedTarget) && !isInOtherWindow(event.relatedTarget)) { // focus on children, or on what they opened
             return;
         }
         if (isInsideDialog()) { // focus on sibling popup/menu
@@ -259,6 +273,12 @@ public class Dialog extends UIElement {
         return false;
     }
 
+    /** A window that stays until it is closed, like the settings, is no part of the dialog it was opened over. */
+    private boolean isInOtherWindow(UIElement target) {
+        var dialog = target.getFirstAncestorOfType(Dialog.class);
+        return dialog != null && dialog != this && dialog.windowMode && !dialog.autoClose && !isAncestorOf(dialog);
+    }
+
     private boolean isInsideDialog() {
         var mui = getModularUI();
         if (mui == null) return false;
@@ -270,11 +290,16 @@ public class Dialog extends UIElement {
      * Closes the dialog and removes it from its parent if it has one.
      */
     public void close(){
-        if (this.getParent() != null) {
+        // leaving takes the focus away, which would close it once more
+        if (this.getParent() == null || closing) return;
+        closing = true;
+        try {
             this.getParent().removeChild(this);
-            if (onClose != null) {
-                onClose.run();
-            }
+        } finally {
+            closing = false;
+        }
+        if (onClose != null) {
+            onClose.run();
         }
     }
 
@@ -313,7 +338,21 @@ public class Dialog extends UIElement {
         titleBar.setDisplay(!titleBar.getChildren().isEmpty());
 
         parent.addChild(this);
-        focus();
+        if (firstFocus == null) {
+            focus();
+        } else {
+            firstFocus.focus();
+            if (firstFocus instanceof TextField field) {
+                field.setCursor(field.getText().length());
+                field.setSelection(0, field.getText().length());
+            }
+        }
+        return this;
+    }
+
+    /** What has the keyboard once the dialog shows, rather than the dialog itself. */
+    public Dialog setFirstFocus(@Nullable UIElement element) {
+        firstFocus = element;
         return this;
     }
 
@@ -481,11 +520,18 @@ public class Dialog extends UIElement {
         var dialog = new Dialog();
         dialog.setTitle(title);
         dialog.addContent(textField.layout(layout -> layout.widthPercent(100)));
+        Runnable confirm = () -> {
+            result.accept(textField.getText());
+            dialog.close();
+        };
+        dialog.setFirstFocus(textField);
+        textField.addEventListener(UIEvents.KEY_DOWN, e -> {
+            if (e.keyCode != InputConstants.KEY_RETURN && e.keyCode != InputConstants.KEY_NUMPADENTER) return;
+            e.stopPropagation();
+            confirm.run();
+        }, true);
         dialog.addButton(new Button()
-                .setOnClick(e -> {
-                    result.accept(textField.getText());
-                    dialog.close();
-                })
+                .setOnClick(e -> confirm.run())
                 .setText("ldlib.gui.tips.confirm")
                 .addClass("__confirm-button__"));
         dialog.addButton(new Button()

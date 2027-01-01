@@ -90,6 +90,10 @@ public class ResourceProviderContainer<T> extends UIElement {
     private int pollCountdown = Math.floorMod(nextPollPhase++, POLL_INTERVAL);
     /** Lower-cased; empty shows everything. */
     private String searchFilter = "";
+    /** Told what is searched for whenever that changes. */
+    @Setter
+    @Nullable
+    private Consumer<String> onSearch;
     @Setter @Getter
     protected UIElementProvider<IResourcePath> uiSupplier = path -> new UIElement().layout(layout -> {
         layout.widthPercent(100);
@@ -169,6 +173,9 @@ public class ResourceProviderContainer<T> extends UIElement {
     protected HashSet<IResourcePath> dirtyResources = new HashSet<>();
     @Getter @Nullable
     protected IResourcePath selected = null;
+    /** Just made, to be given a name as soon as it is on the screen. */
+    @Nullable
+    private IResourcePath unnamed;
     protected final LinkedHashSet<IResourcePath> selectedResources = new LinkedHashSet<>();
     @Nullable
     protected IResourcePath selectionAnchor = null;
@@ -262,7 +269,7 @@ public class ResourceProviderContainer<T> extends UIElement {
                 && selected != null && canRename.test(selected)) {
             event.stopPropagation();
             renameResource(selected);
-        } else if (event.keyCode == InputConstants.KEY_ESCAPE && !selectedResources.isEmpty()) {
+        } else if (event.keyCode == InputConstants.KEY_ESCAPE && !selectedResources.isEmpty() && getFirstAncestorOfType(Dialog.class) == null) {
             event.stopPropagation();
             selectResource(null, false);
         }
@@ -285,7 +292,9 @@ public class ResourceProviderContainer<T> extends UIElement {
         searchField.setTextResponder(text -> {
             searchFilter = text == null ? "" : text.trim().toLowerCase(Locale.ROOT);
             applySearchFilter();
+            if (onSearch != null) onSearch.accept(searchFilter);
         });
+        searchField.textFieldStyle(style -> style.placeholder(Component.translatable("editor.resource.search")));
         searchField.layout(layout -> {
             layout.height(14);
             layout.flex(1);
@@ -370,6 +379,16 @@ public class ResourceProviderContainer<T> extends UIElement {
 
     public boolean matchesSearch(IResourcePath path) {
         return searchFilter.isEmpty() || nameSupplier.apply(path).toLowerCase(Locale.ROOT).contains(searchFilter);
+    }
+
+    /** How many of its resources a search for {@code text} finds. For one that shows nothing itself. */
+    int countMatches(String text) {
+        setSearchText(text);
+        int found = 0;
+        for (var entry : resourceProvider) {
+            if (matchesSearch(entry.getKey())) found++;
+        }
+        return found;
     }
 
     /** Hides cells instead of rebuilding them: some thumbnails (renderers) are expensive to build. */
@@ -965,6 +984,15 @@ public class ResourceProviderContainer<T> extends UIElement {
     @Override
     public void screenTick() {
         super.screenTick();
+        var cell = unnamed == null ? null : resourceUIs.get(unnamed);
+        if (unnamed != null && (cell == null || cell.getSizeWidth() > 0)) {
+            var path = unnamed;
+            unnamed = null;
+            if (cell != null) {
+                scrollToResource(path);
+                renameResource(path);
+            }
+        }
         if (--pollCountdown < 0) {
             pollCountdown = POLL_INTERVAL - 1;
             if (resourceProvider.checkAndUpdateResourceProvider()) {
@@ -1066,6 +1094,7 @@ public class ResourceProviderContainer<T> extends UIElement {
             var newResource = addDefault.get();
             if (newResource != null) {
                 addNewResource(newResource);
+                unnamed = selected;
             }
         }
     }
@@ -1201,6 +1230,7 @@ public class ResourceProviderContainer<T> extends UIElement {
         // The selector's dropdown is anchored on the root element, so a click in it is a click outside
         // the dialog unless the dialog is told otherwise.
         dialog.addExternalElement(selector.dialog);
+        dialog.setFirstFocus(nameField);
         dialog.addButton(new Button().setOnClick(e -> {
             var target = selector.getValue();
             var name = nameField.getText().trim();
@@ -1485,6 +1515,10 @@ public class ResourceProviderContainer<T> extends UIElement {
         var initialText = initial == null ? "" : initial;
         var textField = new TextField().setText(initialText).setCharValidator(charValidator);
         textField.addClass(CLASS_RENAME_FIELD);
+        // above the dialog the cell may be in, and a part of it
+        textField.style(style -> style.zIndex(100));
+        var dialog = cell.getFirstAncestorOfType(Dialog.class);
+        if (dialog != null) dialog.addExternalElement(textField);
         var cancelled = new boolean[1];
         var finished = new boolean[1];
         var removeListener = new UIEventListener[1];
@@ -1492,8 +1526,14 @@ public class ResourceProviderContainer<T> extends UIElement {
         var previousFocus = mui == null ? null : mui.getFocusedElement();
         // back to what had the keyboard, so the grid's own keys work again without a click
         Runnable releaseFocus = () -> {
-            if (previousFocus != null && previousFocus.getModularUI() == mui) {
-                previousFocus.focus();
+            var to = previousFocus;
+            // it was in the menu that is gone
+            if (to == null || to.getModularUI() != mui) {
+                to = cell.getParent();
+                while (to != null && !to.isFocusable()) to = to.getParent();
+            }
+            if (to != null) {
+                to.focus();
             } else {
                 textField.blur();
             }
@@ -1512,6 +1552,7 @@ public class ResourceProviderContainer<T> extends UIElement {
                 releaseFocus.run();
             }
             textField.removeSelf();
+            if (dialog != null) dialog.removeExternalElement(textField);
             if (!cancelled[0]) {
                 onCommit.accept(newName);
             }
@@ -1537,31 +1578,36 @@ public class ResourceProviderContainer<T> extends UIElement {
 
         label.setText("", false);
         if (mui != null) {
-            var root = mui.ui.rootElement;
-            float labelW = label.getSizeWidth();
-            float labelH = label.getSizeHeight();
-            float rawW = Math.max(labelW, INLINE_RENAME_MIN_WIDTH);
-            float targetW = root.getSizeWidth() > 0 ? Math.min(rawW, root.getSizeWidth()) : rawW;
-            float targetH = Math.max(14f, Math.min(labelH, 16f));
-            boolean isList = cell.hasClass("__resource-cell_list__");
-            float desiredX = isList ? label.getPositionX() : label.getPositionX() + (labelW - targetW) / 2f;
-            float desiredY = label.getPositionY() + (labelH - targetH) / 2f;
-            var localOffset = root.worldToLocalLayoutOffset(new Vector2f(desiredX, desiredY));
-            float clampedLeft = Math.max(0f, Math.min(localOffset.x, Math.max(0f, root.getSizeWidth() - targetW)));
-            float clampedTop = Math.max(0f, Math.min(localOffset.y, Math.max(0f, root.getSizeHeight() - targetH)));
-            Style.importantPipeline(textField.getLayout(), l -> l
-                    .positionType(TaffyPosition.ABSOLUTE)
-                    .left(clampedLeft)
-                    .top(clampedTop)
-                    .width(targetW)
-                    .height(targetH));
-            root.addChild(textField);
+            // it stays on the name when the list scrolls
+            placeRenameField(textField, cell, label, mui.ui.rootElement);
+            textField.addEventListener(UIEvents.TICK, e -> placeRenameField(textField, cell, label, mui.ui.rootElement));
+            mui.ui.rootElement.addChild(textField);
         } else {
             label.addChild(textField);
         }
         textField.focus();
         textField.setCursor(initialText.length());
         textField.setSelection(0, initialText.length());
+    }
+
+    private static void placeRenameField(TextField textField, UIElement cell, Label label, UIElement root) {
+        float labelW = label.getSizeWidth();
+        float labelH = label.getSizeHeight();
+        float rawW = Math.max(labelW, INLINE_RENAME_MIN_WIDTH);
+        float targetW = root.getSizeWidth() > 0 ? Math.min(rawW, root.getSizeWidth()) : rawW;
+        float targetH = Math.max(14f, Math.min(labelH, 16f));
+        boolean isList = cell.hasClass("__resource-cell_list__");
+        float desiredX = isList ? label.getPositionX() : label.getPositionX() + (labelW - targetW) / 2f;
+        float desiredY = label.getPositionY() + (labelH - targetH) / 2f;
+        var localOffset = root.worldToLocalLayoutOffset(label.localToWorld(new Vector2f(desiredX, desiredY)));
+        float clampedLeft = Math.max(0f, Math.min(localOffset.x, Math.max(0f, root.getSizeWidth() - targetW)));
+        float clampedTop = Math.max(0f, Math.min(localOffset.y, Math.max(0f, root.getSizeHeight() - targetH)));
+        Style.importantPipeline(textField.getLayout(), l -> l
+                .positionType(TaffyPosition.ABSOLUTE)
+                .left(clampedLeft)
+                .top(clampedTop)
+                .width(targetW)
+                .height(targetH));
     }
 
     public void renameResource(IResourcePath key) {

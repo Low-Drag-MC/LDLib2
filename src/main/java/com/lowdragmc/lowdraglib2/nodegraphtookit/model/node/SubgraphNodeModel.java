@@ -10,10 +10,12 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.node.CollapsibleInOutNodeElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.node.SubgraphNodeElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.Capabilities;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.constant.Constant;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.CustomGraphModelImpl;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.GraphModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.NodeDefinitionScope;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.ModifierFlags;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarationModelBase;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
 import com.lowdragmc.lowdraglib2.utils.TagUtils;
 import lombok.Getter;
@@ -25,8 +27,11 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * A node that represents another graph nested inside this one. The inner graph's variables
@@ -66,6 +71,12 @@ public class SubgraphNodeModel extends NodeModel {
     @Nullable
     private transient GraphModel resolvedExternal;
 
+    /** The external graphs being read, each from within the one before: what refers to one of them stops there. */
+    private static final ThreadLocal<Set<String>> OPEN = ThreadLocal.withInitial(HashSet::new);
+
+    /** Whether this was read as part of the very graph it refers to. */
+    private transient boolean closesCircle;
+
     public SubgraphNodeModel() {
         capabilities.add(Capabilities.RENAMABLE);
     }
@@ -101,7 +112,7 @@ public class SubgraphNodeModel extends NodeModel {
         this.kind = Kind.EXTERNAL;
         this.externalPathString = path == null ? null : path.getPathWithType();
         this.localGraphId = null;
-        this.resolvedExternal = null;
+        invalidateResolvedSubgraph();
     }
 
     @Nullable
@@ -111,6 +122,7 @@ public class SubgraphNodeModel extends NodeModel {
 
     public void invalidateResolvedSubgraph() {
         this.resolvedExternal = null;
+        this.closesCircle = false;
     }
 
     // ---------------------------------------------------------------------
@@ -125,14 +137,23 @@ public class SubgraphNodeModel extends NodeModel {
         }
         // EXTERNAL
         if (resolvedExternal != null) return resolvedExternal;
-        if (graphModel == null || externalPathString == null) return null;
+        if (closesCircle || graphModel == null || externalPathString == null) return null;
         var resolver = graphModel.getReferenceResolver();
         if (resolver == null) return null;
         var path = IResourcePath.parse(externalPathString);
         if (path == null) return null;
-        var graph = resolver.resolve(path);
-        if (graph != null) {
-            resolvedExternal = graph.graphModel;
+        var open = OPEN.get();
+        if (!open.add(externalPathString)) {
+            closesCircle = true;
+            return null;
+        }
+        try {
+            var graph = resolver.resolve(path);
+            if (graph != null) {
+                resolvedExternal = graph.graphModel;
+            }
+        } finally {
+            open.remove(externalPathString);
         }
         return resolvedExternal;
     }
@@ -198,7 +219,7 @@ public class SubgraphNodeModel extends NodeModel {
                 // READ_WRITE: both directions, suffixed ids so wires can target one specifically
                 var inId = varUid.toString() + "-in";
                 var outId = varUid.toString() + "-out";
-                var inPort = scope.nodeModel.addInputPort(inId, type, null, null, null, null, null);
+                var inPort = scope.nodeModel.addInputPort(inId, type, null, null, null, startOf(variable), null);
                 inPort.setTitle(Component.literal(displayName));
                 var outPort = scope.nodeModel.addOutputPort(outId, type, null, null, null);
                 outPort.setTitle(Component.literal(displayName));
@@ -207,7 +228,7 @@ public class SubgraphNodeModel extends NodeModel {
             } else if (hasRead) {
                 // READ inner var → INPUT on outer subgraph node
                 var portId = varUid.toString();
-                var port = scope.nodeModel.addInputPort(portId, type, null, null, null, null, null);
+                var port = scope.nodeModel.addInputPort(portId, type, null, null, null, startOf(variable), null);
                 port.setTitle(Component.literal(displayName));
                 portCache.add(new CachedPort(portId, varUid, type.getIdentification(), PortDirection.INPUT));
             } else { // hasWrite
@@ -218,6 +239,17 @@ public class SubgraphNodeModel extends NodeModel {
                 portCache.add(new CachedPort(portId, varUid, type.getIdentification(), PortDirection.OUTPUT));
             }
         }
+    }
+
+    /** A new input has the value its variable was declared with. */
+    @Nullable
+    private static Consumer<Constant> startOf(VariableDeclarationModelBase variable) {
+        var declared = variable.getInitializationModel();
+        if (declared == null) return null;
+        return constant -> {
+            var value = declared.copy().getValue();
+            if (constant.trySetValue(value)) constant.setDefaultValue(value);
+        };
     }
 
     // ---------------------------------------------------------------------

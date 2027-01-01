@@ -77,6 +77,7 @@ public class CustomNodeModelImpl extends NodeModel implements ICustomNodeModel {
         var context = NodeDefinitionScope.portContextFor(definitionScope);
         try {
             node.onDefinePorts(context);
+            node.onDefineCommonPorts(context);
             context.finish();
         } finally {
             context.release();
