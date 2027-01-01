@@ -3,6 +3,7 @@ package com.lowdragmc.lowdraglib2.gui.ui.elements;
 import com.lowdragmc.lowdraglib2.gui.ColorPattern;
 import com.lowdragmc.lowdraglib2.gui.texture.DynamicTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
+import com.lowdragmc.lowdraglib2.gui.ui.Popup;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.data.Clip;
@@ -20,7 +21,6 @@ import com.lowdragmc.lowdraglib2.gui.util.ITreeNode;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.gui.util.TreeNode;
 import com.lowdragmc.lowdraglib2.gui.util.WindowDragHelper;
-import com.lowdragmc.lowdraglib2.utils.LocalizationUtils;
 import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.TaffyDisplay;
@@ -32,6 +32,7 @@ import org.lwjgl.glfw.GLFW;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -261,8 +262,7 @@ public class ItemLibraryPanel<T extends ILibraryItem> extends UIElement {
                 descriptionPanel,
                 descriptionZoomBar
         );
-        setFocusable(true);
-        setEnforceFocus(e -> this.hide());
+        Popup.of(this, this::hide);
         addEventListener(UIEvents.LAYOUT_CHANGED, e -> {
             adaptPositionToScreen();
             // only while it's on screen: this fires every frame the popup is dragged or resized
@@ -605,7 +605,8 @@ public class ItemLibraryPanel<T extends ILibraryItem> extends UIElement {
 
     protected void addVisibleNodes(List<TreeNavigationEntry<T>> entries, TreeList<TreeNode<T, Void>> tree) {
         var root = tree.getRoot();
-        if (root == null || !tree.isDisplayed()) return;
+        // the search tree has just been shown when the first letter is typed, which only the next layout knows
+        if (root == null || tree != searchTree && !tree.isDisplayed()) return;
         // a flattened root has no row of its own, so stepping onto it would be a keypress that
         // selects nothing and looks like the arrow key being ignored
         if (tree.isFlattenRoot()) {
@@ -660,23 +661,25 @@ public class ItemLibraryPanel<T extends ILibraryItem> extends UIElement {
             return;
         }
         clearKeyboardSelection();
-        var lowerWorld = word.toLowerCase();
+        var folders = new IdentityHashMap<T, String>();
+        for (var tree : contentTrees) {
+            if (tree.getRoot() == null) continue;
+            for (var node : tree.getRoot().flatten()) {
+                var folder = node.getParent();
+                if (folder != null && folder.getParent() != null) {
+                    folders.put(node.getKey(), folder.getKey().getDisplayName().getString());
+                }
+            }
+        }
         var builder = TreeBuilder.<T, Void>start(searchRootItem());
-        getAllItems().filter(item -> {
-                    if (item.getSearchableName().toLowerCase().contains(lowerWorld)) {
-                        return true;
-                    }
-                    if (item.getDisplayName().getString().toLowerCase().contains(lowerWorld)) {
-                        return true;
-                    }
-                    return LocalizationUtils.format(item.getDisplayName().getString()).toLowerCase().contains(lowerWorld);
-                })
-                .forEach(item -> {
-                    builder.leaf(item, null);
-                });
+        LibrarySearch.find(word, getAllItems(), item -> folders.getOrDefault(item, ""))
+                .forEach(item -> builder.leaf(item, null));
         Style.importantPipeline(searchTree.getLayout(), l -> l.display(TaffyDisplay.FLEX));
         searchTree.setRoot(builder.build());
         Style.importantPipeline(treeContainer.getLayout(), l -> l.display(TaffyDisplay.NONE));
+        resultContainer.verticalScroller.setNormalizedValue(0);
+        // the best one is a press of Enter away
+        moveKeyboardSelection(1);
     }
 
     protected void clearSearchResult() {
@@ -735,17 +738,21 @@ public class ItemLibraryPanel<T extends ILibraryItem> extends UIElement {
         this.descriptionSidePinned = null;
         setRecommendationRoot(null);
         Style.importantPipeline(getLayout(), l -> l.display(TaffyDisplay.NONE));
-        blur();
         removeSelf();
     }
 
     protected void onNodeDecided(T item) {
+        var ui = getModularUI();
         var decided = decidedItem(item);
         if (onFinished != null) {
             onFinished.accept(decided);
             onFinished = null;
         }
         hide();
+        // whoever typed here goes on with the keyboard where the popup was opened from
+        if (ui != null && ui.getFocusedElement() == searchField) {
+            ui.requestFocus(host.isFocusable() ? host : null);
+        }
     }
 
     // ---- hooks ----

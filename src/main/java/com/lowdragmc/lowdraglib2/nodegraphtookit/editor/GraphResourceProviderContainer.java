@@ -124,14 +124,8 @@ public class GraphResourceProviderContainer<G extends Graph> extends ResourcePro
         });
         newView.setCanRemove(true);
         newView.setIcon(graphResource.getIcon());
-        // the provider's name for it, as the resource panel shows it — the path's own drops only the last extension
-        newView.setDynamicName(() -> {
-            if (OPENED_VIEWS.containsKey(uuid)) {
-                return Component.literal(resourceProvider.getResourceName(OPENED_VIEWS.get(uuid).getA()));
-            } else {
-                return Component.literal(resourceProvider.getResourceName(pathCache.get()));
-            }
-        });
+        // as the resource panel shows it — the path's own drops only the last extension
+        newView.setDynamicName(() -> Component.literal(nameSupplier.apply(OPENED_VIEWS.containsKey(uuid) ? OPENED_VIEWS.get(uuid).getA() : pathCache.get())));
         editor.placeView(newView, () -> editor.centerWindow.getLeftTop());
         bringToFront(newView);
     }
@@ -156,7 +150,7 @@ public class GraphResourceProviderContainer<G extends Graph> extends ResourcePro
                 }
                 // 2. Cross-type: find the GraphResource that owns refPath among the editor's
                 //    loaded resources and build the inner graph from it.
-                return resolveForeign(container, refPath);
+                return resolveForeign(container, refPath, this);
             }
 
             @Override
@@ -246,6 +240,13 @@ public class GraphResourceProviderContainer<G extends Graph> extends ResourcePro
      */
     @org.jetbrains.annotations.Nullable
     protected static Graph resolveForeign(ResourceProviderContainer<CompoundTag> container, IResourcePath path) {
+        return resolveForeign(container, path, null);
+    }
+
+    /** @param host finds what the graph refers to outside of its own library, and saves it; null for neither */
+    @org.jetbrains.annotations.Nullable
+    protected static Graph resolveForeign(ResourceProviderContainer<CompoundTag> container, IResourcePath path,
+                                          @org.jetbrains.annotations.Nullable IGraphReferenceResolver host) {
         var editor = container.getEditor();
         if (editor == null) return null;
         for (var entry : editor.resourceView.getResources().entrySet()) {
@@ -253,10 +254,29 @@ public class GraphResourceProviderContainer<G extends Graph> extends ResourcePro
             var instance = entry.getValue();
             var refTag = instance.getResource(path);
             if (refTag instanceof CompoundTag tag) {
-                return graphResource.deserializeGraphResource(tag, null);
+                return graphResource.deserializeGraphResource(tag, host == null ? null : new ForeignResolver(graphResource, instance, host));
             }
         }
         return null;
+    }
+
+    private record ForeignResolver(GraphResource<?> graphResource, ResourceInstance<?> library,
+                                   IGraphReferenceResolver host) implements IGraphReferenceResolver {
+        @Override
+        public Graph resolve(IResourcePath path) {
+            if (path == null) return null;
+            return library.getResource(path) instanceof CompoundTag tag ? graphResource.deserializeGraphResource(tag, this) : host.resolve(path);
+        }
+
+        @Override
+        public void save(IResourcePath path, CompoundTag tag) {
+            host.save(path, tag);
+        }
+
+        @Override
+        public GraphResource<?> getSourceResource() {
+            return graphResource;
+        }
     }
 
     @Override

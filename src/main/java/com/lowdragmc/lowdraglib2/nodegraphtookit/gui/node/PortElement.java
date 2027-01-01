@@ -1,6 +1,7 @@
 package com.lowdragmc.lowdraglib2.nodegraphtookit.gui.node;
 
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.port.PortCapacity;
@@ -122,6 +123,11 @@ public class PortElement extends GraphElement<PortModel> {
      */
     public void addDependencyToWireModel(WireModel model) {
         dependencies.addModelDependency(model);
+    }
+
+    /** Where a wire can be dropped to connect it, besides the connector itself. */
+    public UIElement getDropArea() {
+        return connector;
     }
 
     /**

@@ -49,6 +49,7 @@ public class HistoryView extends View implements IHistoryStack {
      * two separate edits of the same row stay two entries.
      */
     private boolean mergeable;
+    private boolean attaching;
 
     public HistoryView(Editor editor) {
         super("editor.view.history", Icons.HISTORY);
@@ -134,6 +135,20 @@ public class HistoryView extends View implements IHistoryStack {
         redoStack.clear();
     }
 
+    /**
+     * What {@code pushes} adds to the history is one step with the newest entry there is, for those who undo and redo:
+     * that something new is selected and inspected, say.
+     */
+    public void attach(Runnable pushes) {
+        boolean outer = attaching;
+        attaching = currentHistory != null;
+        try {
+            pushes.run();
+        } finally {
+            attaching = outer;
+        }
+    }
+
     public void pushHistory(Component name, EditAction action) {
         pushHistory(name, action, null, true);
     }
@@ -154,8 +169,18 @@ public class HistoryView extends View implements IHistoryStack {
                     // merge action here
                     if (popped.action() instanceof SerializableRecordAction<?> serializableRecord) {
                         serializableRecord.updateSnapshot();
+                        if (!undoStack.isEmpty() && serializableRecord.isSameAs(undoStack.peek().action())) {
+                            // taken back within the same gesture
+                            var takenBack = historyUIs.remove(popped);
+                            if (takenBack != null) scrollerView.viewContainer.removeChild(takenBack);
+                            currentHistory = undoStack.peek();
+                            var ui = historyUIs.get(currentHistory);
+                            if (ui != null) ui.style(style -> style.overlayTexture(ColorPattern.T_BLUE.rectTexture()));
+                            clearRedo();
+                            return;
+                        }
                     } else {
-                        popped = new HistoryItem(name, action.mergeExecuteAfter(popped.action()), source);
+                        popped = new HistoryItem(name, action.mergeExecuteAfter(popped.action()), source, popped.attached());
                     }
                     reuse = true;
                 }
@@ -185,7 +210,7 @@ public class HistoryView extends View implements IHistoryStack {
                     ui.style(style -> style.overlayTexture(IGuiTexture.EMPTY));
                 }
             }
-            newHistory = new HistoryItem(name, action, source);
+            newHistory = new HistoryItem(name, action, source, attaching);
             currentHistory = newHistory;
             undoStack.push(currentHistory);
         }
@@ -207,21 +232,16 @@ public class HistoryView extends View implements IHistoryStack {
     }
 
     public void undo() {
-        if (undoStack.isEmpty()) return;
-        var top = undoStack.pop();
-        if (undoStack.isEmpty()) {
-            undoStack.push(top);
-            return;
-        }
-        var historyItem = undoStack.peek();
-        undoStack.push(top);
-        jumpToHistory(historyItem);
+        int step = undoStack.size() - 1;
+        while (step > 0 && undoStack.get(step).attached()) step--;
+        if (step > 0) jumpToHistory(undoStack.get(step - 1));
     }
 
     public void redo() {
         if (redoStack.isEmpty()) return;
-        var historyItem = redoStack.peek();
-        jumpToHistory(historyItem);
+        int step = redoStack.size() - 1;
+        while (step > 0 && redoStack.get(step - 1).attached()) step--;
+        jumpToHistory(redoStack.get(step));
     }
 
     public void jumpToHistory(HistoryItem historyItem) {

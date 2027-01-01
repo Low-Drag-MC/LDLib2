@@ -75,6 +75,11 @@ public class SerializableRecordAction<T extends ValueIOSerializable> implements 
         restorer.accept(serializable, snapshot);
     }
 
+    /** Whether nothing has changed since another one of the same object. */
+    public boolean isSameAs(EditAction other) {
+        return other instanceof SerializableRecordAction<?> record && record.serializable == serializable && record.snapshot.equals(snapshot);
+    }
+
     @Override
     public void execute() {
         loadSnapshot();

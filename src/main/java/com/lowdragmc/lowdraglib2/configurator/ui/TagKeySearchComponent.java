@@ -4,6 +4,7 @@ import com.google.common.base.Predicates;
 import com.lowdragmc.lowdraglib2.gui.texture.FluidStackTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.ItemStackTexture;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.LibrarySearch;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.UIElementProvider;
 import com.lowdragmc.lowdraglib2.utils.search.IResultHandler;
 import lombok.Setter;
@@ -21,6 +22,9 @@ import net.neoforged.neoforge.fluids.FluidStack;
 
 import javax.annotation.ParametersAreNonnullByDefault;
 import java.util.Optional;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -59,15 +63,19 @@ public class TagKeySearchComponent<T> extends SearchComponentConfigurator<TagKey
     @Override
     public void search(String word, IResultHandler<TagKey<T>> searchHandler) {
         if (registry == null) return;
-        var lowerWord = word.toLowerCase();
+        var lowerWord = word.toLowerCase(Locale.ROOT).trim();
+        var found = new ArrayList<TagKey<T>>();
         for (var tag : registry.getTags().toList()) {
             if (Thread.currentThread().isInterrupted()) return;
             var tagKey = tag.key();
             if (!filter.test(tagKey)) continue;
-            if (tagKey.location().toString().contains(lowerWord)) {
-                searchHandler.acceptResult(tagKey);
-            }
+            if (tagKey.location().toString().contains(lowerWord)) found.add(tagKey);
         }
+        if (!lowerWord.isEmpty()) {
+            found.sort(Comparator.<TagKey<T>>comparingInt(key -> LibrarySearch.rank(lowerWord, key.location().getPath(), key.location()))
+                    .thenComparingInt(key -> key.location().getPath().length()));
+        }
+        found.forEach(searchHandler::acceptResult);
     }
 
     public static class Item extends TagKeySearchComponent<net.minecraft.world.item.Item> {

@@ -21,8 +21,15 @@ public class ItemLibraryItem implements ILibraryItem {
     @ToString.Include
     protected String searchableName;
     @Getter @Setter
+    protected Component keywords = Component.empty();
+    @Getter @Setter
     @ToString.Include
     protected IItemLibraryData data;
 
     public ItemLibraryItem() {}
+
+    /** The keywords a node may have in the language files, under {@code <name>.keywords}. */
+    protected static Component keywordsOf(String name) {
+        return Component.translatableWithFallback(name + ".keywords", "");
+    }
 }
