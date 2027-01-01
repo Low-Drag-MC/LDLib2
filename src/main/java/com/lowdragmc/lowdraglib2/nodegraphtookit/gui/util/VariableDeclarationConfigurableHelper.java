@@ -72,10 +72,14 @@ public final class VariableDeclarationConfigurableHelper {
             );
             var description = new ConfiguratorGroup("graph.variable_description", true);
             description.addConfigurator(new TextAreaConfigurator("",
-                    () -> model.getDescription().split("\n", -1),
+                    // as it is typed, with the empty lines at its end
+                    () -> Arrays.stream(model.getDescription().split("\n", -1)).map(VariableDeclarationModelBase::translated).toArray(String[]::new),
                     lines -> model.setDescription(String.join("\n", lines)),
                     new String[]{""}, true));
-            group.addConfigurators(rename, defaultValue, subGraphConfigurator, description);
+            group.addConfigurators(rename, defaultValue);
+            // a graph that is never another one's subgraph has nothing to choose there
+            if (getVariableTypeCandidates(model).size() > 1) group.addConfigurator(subGraphConfigurator);
+            group.addConfigurator(description);
         });
     }
 

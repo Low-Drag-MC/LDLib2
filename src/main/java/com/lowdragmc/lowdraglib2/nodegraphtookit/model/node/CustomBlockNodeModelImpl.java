@@ -79,6 +79,7 @@ public class CustomBlockNodeModelImpl extends BlockNodeModel implements ICustomN
             var portCtx = NodeDefinitionScope.portContextFor(definitionScope);
             try {
                 node.onDefinePorts(portCtx);
+                node.onDefineCommonPorts(portCtx);
                 portCtx.finish();
             } finally {
                 portCtx.release();

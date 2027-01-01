@@ -90,7 +90,7 @@ public class GradientColor implements ValueIOSerializable {
                 var s = aP.get(i);
                 var e = aP.get(i + 1);
                 if (t >= s.x() && t <= e.x()) {
-                    value = s.y() * (e.x() - t) / (e.x() - s.x()) + e.y() * (t - s.x()) / (e.x() - s.x());
+                    value = lerp(s.x(), s.y(), e.x(), e.y(), t);
                     found = true;
                     break;
                 }
@@ -159,6 +159,8 @@ public class GradientColor implements ValueIOSerializable {
     }
 
     private static float lerp(float startT, float start, float endT, float end, float t) {
+        // two keys at one time are a step
+        if (endT <= startT) return end;
         return start * (endT - t) / (endT - startT) + end * (t - startT) / (endT - startT);
     }
 

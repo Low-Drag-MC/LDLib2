@@ -29,6 +29,7 @@ import org.joml.Vector2f;
 public final class GraphSubgraphTest {
     private static final String LOCAL_SUBGRAPH_SERIALIZATION_ROUND_TRIP = "graph_subgraph_local_serialization_round_trip";
     private static final String EXTERNAL_SUBGRAPH_PORT_CACHE_SURVIVES = "graph_subgraph_external_port_cache_survives";
+    private static final String EXTERNAL_SUBGRAPHS_IN_A_CIRCLE = "graph_subgraph_external_subgraphs_in_a_circle";
     private static final String PORTS_FOLLOW_VARIABLE_MODIFIERS = "graph_subgraph_ports_follow_variable_modifiers";
     private static final String PORTS_TRACK_VARIABLE_TYPE_CHANGES = "graph_subgraph_ports_track_variable_type_changes";
     private static final String DELETING_EXPOSED_VARIABLE_REMOVES_OUTER_PORT = "graph_subgraph_deleting_exposed_variable_removes_outer_port";
@@ -52,6 +53,7 @@ public final class GraphSubgraphTest {
     static void registerFunctions() {
         NodeGraphGameTests.registerFunction(LOCAL_SUBGRAPH_SERIALIZATION_ROUND_TRIP, GraphSubgraphTest::localSubgraphSerializationRoundTrip);
         NodeGraphGameTests.registerFunction(EXTERNAL_SUBGRAPH_PORT_CACHE_SURVIVES, GraphSubgraphTest::externalSubgraphPortCacheSurvives);
+        NodeGraphGameTests.registerFunction(EXTERNAL_SUBGRAPHS_IN_A_CIRCLE, GraphSubgraphTest::externalSubgraphsInACircle);
         NodeGraphGameTests.registerFunction(PORTS_FOLLOW_VARIABLE_MODIFIERS, GraphSubgraphTest::portsFollowVariableModifiers);
         NodeGraphGameTests.registerFunction(PORTS_TRACK_VARIABLE_TYPE_CHANGES, GraphSubgraphTest::portsTrackVariableTypeChanges);
         NodeGraphGameTests.registerFunction(DELETING_EXPOSED_VARIABLE_REMOVES_OUTER_PORT, GraphSubgraphTest::deletingExposedVariableRemovesOuterPort);
@@ -74,6 +76,7 @@ public final class GraphSubgraphTest {
         TestData<Holder<TestEnvironmentDefinition<?>>> testData = NodeGraphGameTests.defaultTestData(environment, "empty");
         NodeGraphGameTests.registerFunctionTest(event, LOCAL_SUBGRAPH_SERIALIZATION_ROUND_TRIP, NodeGraphGameTests.functionKey(LOCAL_SUBGRAPH_SERIALIZATION_ROUND_TRIP), testData);
         NodeGraphGameTests.registerFunctionTest(event, EXTERNAL_SUBGRAPH_PORT_CACHE_SURVIVES, NodeGraphGameTests.functionKey(EXTERNAL_SUBGRAPH_PORT_CACHE_SURVIVES), testData);
+        NodeGraphGameTests.registerFunctionTest(event, EXTERNAL_SUBGRAPHS_IN_A_CIRCLE, NodeGraphGameTests.functionKey(EXTERNAL_SUBGRAPHS_IN_A_CIRCLE), testData);
         NodeGraphGameTests.registerFunctionTest(event, PORTS_FOLLOW_VARIABLE_MODIFIERS, NodeGraphGameTests.functionKey(PORTS_FOLLOW_VARIABLE_MODIFIERS), testData);
         NodeGraphGameTests.registerFunctionTest(event, PORTS_TRACK_VARIABLE_TYPE_CHANGES, NodeGraphGameTests.functionKey(PORTS_TRACK_VARIABLE_TYPE_CHANGES), testData);
         NodeGraphGameTests.registerFunctionTest(event, DELETING_EXPOSED_VARIABLE_REMOVES_OUTER_PORT, NodeGraphGameTests.functionKey(DELETING_EXPOSED_VARIABLE_REMOVES_OUTER_PORT), testData);
@@ -233,6 +236,38 @@ public final class GraphSubgraphTest {
         }
 
         LDLib2.LOGGER.info("End externalSubgraphPortCacheSurvives - PASSED");
+        helper.succeed();
+    }
+
+    /** Two graphs that refer to each other: each is read, but not once more within itself. */
+    public static void externalSubgraphsInACircle(GameTestHelper helper) {
+        var provider = helper.getLevel().registryAccess();
+        var first = new FilePath("test/circle_a.tag");
+        var second = new FilePath("test/circle_b.tag");
+        var saved = new java.util.HashMap<Object, CompoundTag>();
+        for (var path : java.util.List.of(first, second)) {
+            var graph = new TestGraph();
+            graph.graphModel.createVariable("in", int.class, 0, VariableKind.INPUT);
+            graph.graphModel.createNodeWithType(SubgraphNodeModel.class, "other", new Vector2f(0, 0), null,
+                    n -> n.setExternalSubgraph(path == first ? second : first), SpawnFlags.DEFAULT);
+            saved.put(path, serializeGraph(graph.graphModel, provider));
+        }
+        var resolver = new IGraphReferenceResolver[1];
+        resolver[0] = path -> {
+            var graph = new TestGraph();
+            graph.graphModel.setReferenceResolver(resolver[0]);
+            deserializeGraph(graph.graphModel, saved.get(path), provider);
+            graph.graphModel.setReferenceResolver(resolver[0]);
+            return graph;
+        };
+        com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.GraphModel model = resolver[0].resolve(first).graphModel;
+        int depth = 0;
+        for (; model != null && depth < 10; depth++) {
+            model = model.getNodeModels().stream().filter(SubgraphNodeModel.class::isInstance)
+                    .findFirst().map(node -> ((SubgraphNodeModel) node).getSubgraphModel()).orElse(null);
+        }
+        // the one at hand, the other within it, the first once more
+        assertEq(helper, "how far down it goes", 3, depth);
         helper.succeed();
     }
 

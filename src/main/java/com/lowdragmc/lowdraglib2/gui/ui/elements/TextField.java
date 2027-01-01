@@ -72,7 +72,22 @@ import java.util.regex.Pattern;
 @KJSBindings
 @LDLRegister(name = "text-field", group = "basic", registry = "ldlib2:ui_element")
 public class TextField extends BindableUIElement<String> {
-    private record NumberStart(double value){}
+    private static final class NumberDrag {
+        private final String before;
+        private final double start;
+        /** Whether the press gave the field the focus: a click then selects the whole number. */
+        private final boolean first;
+        private double from, value, step = Double.NaN;
+        private float fromX;
+        private boolean moved;
+
+        private NumberDrag(String before, double start, float x, boolean first) {
+            this.before = before;
+            this.start = from = value = start;
+            this.fromX = x;
+            this.first = first;
+        }
+    }
     private record CursorStart(int value){}
     @Configurable(name = "TextFieldStyle")
     public class TextFieldStyle extends Style {
@@ -260,6 +275,11 @@ public class TextField extends BindableUIElement<String> {
      * placing the cursor did it first.
      */
     private boolean revealCursorPending;
+    private double minNumber = Double.NEGATIVE_INFINITY, maxNumber = Double.POSITIVE_INFINITY;
+    private boolean edited;
+    /** What the number was before it was typed over. */
+    private String confirmed = "";
+    private long focusGesture = -1;
     /**
      * The formatted text to be displayed in the line and its width.
      */
@@ -276,8 +296,15 @@ public class TextField extends BindableUIElement<String> {
         addEventListener(UIEvents.KEY_DOWN, this::onKeyDown);
         addEventListener(UIEvents.MOUSE_DOWN, this::onMouseDown);
         addEventListener(UIEvents.DRAG_SOURCE_UPDATE, this::onDragSource);
+        addEventListener(UIEvents.DRAG_END, this::onDragEnd);
         addEventListener(UIEvents.MOUSE_WHEEL, this::onMouseWheel);
-        addEventListener(UIEvents.FOCUS, e -> revealCursorPending = true);
+        addEventListener(UIEvents.FOCUS, e -> {
+            revealCursorPending = true;
+            edited = false;
+            confirmed = text;
+            var mui = getModularUI();
+            focusGesture = mui == null ? -1 : mui.getGesture();
+        });
         addEventListener(UIEvents.BLUR, this::onBlur);
         addEventListener(UIEvents.VALIDATE_COMMAND, this::onValidateCommand);
         addEventListener(UIEvents.EXECUTE_COMMAND, this::onExecuteCommand);
@@ -304,16 +331,8 @@ public class TextField extends BindableUIElement<String> {
     protected void onDragSource(UIEvent event) {
         if (isNumberField()) {
             // a drag sets the number: not on a field that is not active, as typing and the wheel are not (isEditable)
-            if (event.dragHandler.draggingObject instanceof NumberStart(double numberStart) && isActiveInHierarchy()) {
-                var localMouse = getLocalMouse(event.x, event.y);
-                var localStart = getLocalMouse(event.dragStartX, event.dragStartY);
-                if (Mth.abs(localMouse.x - localStart.x) < 4) {
-                    handleNumber(numberStart, false);
-                } else {
-                    var value = ((int)((localMouse.x - localStart.x) / 4))
-                            * (isShiftDown() ? wheelDur * 10 : wheelDur) + numberStart;
-                    handleNumber(value, false);
-                }
+            if (event.dragHandler.draggingObject instanceof NumberDrag drag && isActiveInHierarchy()) {
+                dragNumber(drag, event);
             }
         } else if (event.dragHandler.draggingObject instanceof CursorStart(int cursorStart)) {
             var cursor = getCursorUnderMouseX(getLocalMouse(event.x, event.y).x);
@@ -324,74 +343,124 @@ public class TextField extends BindableUIElement<String> {
         }
     }
 
+    protected void onDragEnd(UIEvent event) {
+        if (event.dragHandler == null || !(event.dragHandler.draggingObject instanceof NumberDrag drag)) return;
+        if (drag.moved) {
+            edited = false;
+            confirmed = text;
+        } else if (drag.first && isEditable()) {
+            selectAll();
+        }
+    }
+
     private boolean handleNumber(double value, boolean append) {
-        String number = null;
-        if (mode == Mode.NUMBER_INT) {
-           try {
-               if (numberInstance != null) {
-                   number = numberInstance.format(append ? (Integer.parseInt(getRawText()) + (int) (value * (isShiftDown() ? 10 : 1))) : (int) value);
-               } else {
-                   number = String.valueOf(append ? (Integer.parseInt(getRawText()) + (int) (value * (isShiftDown() ? 10 : 1))) : (int) value);
-               }
-           } catch (NumberFormatException ignored) { }
-        } else if (mode == Mode.NUMBER_LONG) {
-            try {
-                if (numberInstance != null) {
-                    number = numberInstance.format(append ? (Long.parseLong(getRawText()) + (long) (value * (isShiftDown() ? 10 : 1))) : (long) value);
-                } else {
-                    number = String.valueOf(append ? (Long.parseLong(getRawText()) + (long) (value * (isShiftDown() ? 10 : 1))) : (long) value);
-                }
-            } catch (NumberFormatException ignored) { }
-        } else if (mode == Mode.NUMBER_FLOAT) {
-            try {
-                if (numberInstance != null) {
-                    number = numberInstance.format(append ? (LocalizedNumberText.parseFloat(getRawText()) + value * (isShiftDown() ? 10 : 1)) : (float) value);
-                } else {
-                    number = String.valueOf(append ? (LocalizedNumberText.parseFloat(getRawText()) + value * (isShiftDown() ? 10 : 1)) : (float) value);
-                }
-            } catch (NumberFormatException ignored) { }
-        }  else if (mode == Mode.NUMBER_DOUBLE) {
-            try {
-                if (numberInstance != null) {
-                    number = numberInstance.format(append ? (LocalizedNumberText.parseDouble(getRawText()) + value * (isShiftDown() ? 10 : 1)) : value);
-                } else {
-                    number = String.valueOf(append ? (LocalizedNumberText.parseDouble(getRawText()) + value * (isShiftDown() ? 10 : 1)) : value);
-                }
-            } catch (NumberFormatException ignored) { }
-        } else if (mode == Mode.NUMBER_SHORT) {
-            try {
-                if (numberInstance != null) {
-                    number = numberInstance.format(append ? (Short.parseShort(getRawText()) + (short) (value * (isShiftDown() ? 10 : 1))) : (short) value);
-                } else {
-                    number = String.valueOf(append ? (Short.parseShort(getRawText()) + (short) (value * (isShiftDown() ? 10 : 1))) : (short) value);
-                }
-            } catch (NumberFormatException ignored) { }
-        } else if (mode == Mode.NUMBER_BYTE) {
-            try {
-                if (numberInstance != null) {
-                    number = numberInstance.format(append ? (Byte.parseByte(getRawText()) + (byte) (value * (isShiftDown() ? 10 : 1))) : (byte) value);
-                } else {
-                    number = String.valueOf(append ? (Byte.parseByte(getRawText()) + (byte) (value * (isShiftDown() ? 10 : 1))) : (byte) value);
-                }
-            } catch (NumberFormatException ignored) { }
+        if (!isNumberField()) return false;
+        String number;
+        try {
+            if (mode == Mode.NUMBER_LONG) {
+                number = numberInstance.format(Mth.clamp(append ? Long.parseLong(getRawText()) + (long) (value * coarseness()) : (long) value,
+                        (long) minNumber, (long) maxNumber));
+            } else {
+                number = formatNumber(Mth.clamp(append ? LocalizedNumberText.parseDouble(getRawText()) + value * coarseness() : value, minNumber, maxNumber));
+            }
+        } catch (NumberFormatException ignored) {
+            return false;
         }
-        if (number != null) {
-            historyStack.record(getRawText());
-            setRawText(number);
-            return true;
+        historyStack.record(getRawText());
+        setRawText(number);
+        return true;
+    }
+
+    /** Ten times as fast with Shift, ten times finer with Ctrl. */
+    private double coarseness() {
+        return isShiftDown() ? 10 : KeyState.isCtrlDown() ? 0.1 : 1;
+    }
+
+    private String formatNumber(double value) {
+        return switch (mode) {
+            case NUMBER_FLOAT -> numberInstance.format((float) value);
+            case NUMBER_DOUBLE -> numberInstance.format(value);
+            default -> numberInstance.format(Math.round(value));
+        };
+    }
+
+    private void dragNumber(NumberDrag drag, UIEvent event) {
+        var x = getLocalMouse(event.x, event.y).x;
+        if (!drag.moved) {
+            if (Mth.abs(x - drag.fromX) < 4) return;
+            drag.moved = true;
         }
-        return false;
+        var step = wheelDur * coarseness();
+        if (step != drag.step) {
+            if (!Double.isNaN(drag.step)) {
+                drag.from = drag.value;
+                drag.fromX = x;
+            }
+            drag.step = step;
+        }
+        drag.value = drag.from + (int) ((x - drag.fromX) / 4) * step;
+        if (drag.value < minNumber || drag.value > maxNumber) {
+            drag.value = Mth.clamp(drag.value, minNumber, maxNumber);
+            drag.from = drag.value;
+            drag.fromX = x;
+        }
+        if (drag.value == drag.start) {
+            setRawText(drag.before);
+        } else {
+            handleNumber(drag.value, false);
+        }
+    }
+
+    /**
+     * Whether something was typed that Enter or leaving the field has not confirmed yet. It has been handed on already,
+     * but Esc takes it back, unless the screen closes with that key.
+     */
+    public boolean isEdited() {
+        return edited && isFocused();
+    }
+
+    public void selectAll() {
+        setCursor(rawText.length());
+        setSelection(0, rawText.length());
+    }
+
+    /** Takes the number that was typed; one that is out of the range becomes the nearest that is not. */
+    protected void confirmNumber() {
+        edited = false;
+        if (isNumberField()) {
+            var value = Double.NaN;
+            if (isError) {
+                try {
+                    value = LocalizedNumberText.parseDouble(rawText);
+                } catch (NumberFormatException ignored) { }
+            }
+            if (value < minNumber || value > maxNumber) {
+                setText(LocalizedNumberText.plain(mode, Mth.clamp(value, minNumber, maxNumber)));
+            } else if (isError || !rawText.isEmpty()) {
+                setText(text, false);
+            }
+        }
+        confirmed = text;
+    }
+
+    protected void takeBackNumber() {
+        edited = false;
+        setText(confirmed);
+        selectAll();
     }
 
     protected void onMouseWheel(UIEvent event) {
         if (isEditable()) {
             if (handleNumber((event.deltaY > 0 ? 1 : -1) * wheelDur, true)) {
+                edited = false;
+                confirmed = text;
                 event.stopPropagation();
             }
         }
     }
 
     protected void onBlur(UIEvent event) {
+        if (edited || isError) confirmNumber();
         // remove highlight if lose focus
         if (selectionStart != selectionEnd) {
             setSelection(cursorPos, cursorPos);
@@ -466,7 +535,9 @@ public class TextField extends BindableUIElement<String> {
                     try {
                         startValue = LocalizedNumberText.parseDouble(getRawText());
                     } catch (NumberFormatException ignored) {}
-                    startDrag(new NumberStart(startValue), null);
+                    var mui = getModularUI();
+                    startDrag(new NumberDrag(getRawText(), startValue, getLocalMouse(event.x, event.y).x,
+                            mui != null && mui.getGesture() == focusGesture + 1), null);
                 } else {
                     startDrag(new CursorStart(selectionStart), null);
                 }
@@ -487,7 +558,8 @@ public class TextField extends BindableUIElement<String> {
      * <p>What is deliberately <b>not</b> owned, so a container still hears it: chords (Ctrl/Alt —
      * they are commands and arrive as {@code EXECUTE_COMMAND} anyway), Escape and Tab (dismiss and
      * traverse), Enter (a field commits on it, and a dialog may take it as OK), and anything else
-     * this switch does not handle, F5 and friends included.
+     * this switch does not handle, F5 and friends included. A number field does stop the Escape that
+     * takes back what was typed, see {@link #isEdited()}.
      */
     @Override
     public boolean isTextInput() {
@@ -511,6 +583,25 @@ public class TextField extends BindableUIElement<String> {
             event.stopPropagation();
         }
         switch (event.keyCode) {
+            case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
+                if (isNumberField() && isEditable()) {
+                    confirmNumber();
+                    selectAll();
+                    var mui = getModularUI();
+                    if (mui != null) mui.nextGesture();
+                }
+            }
+            case GLFW.GLFW_KEY_ESCAPE -> {
+                var mui = getModularUI();
+                if (mui != null && mui.getDragHandler().draggingObject instanceof NumberDrag drag && drag.moved) {
+                    setRawText(drag.before);
+                    mui.getDragHandler().stopDrag();
+                    event.stopPropagation();
+                } else if (isEdited()) {
+                    takeBackNumber();
+                    event.stopPropagation();
+                }
+            }
             case GLFW.GLFW_KEY_BACKSPACE -> {
                 if (isEditable()) {
                     deleteText(-1);
@@ -611,6 +702,7 @@ public class TextField extends BindableUIElement<String> {
         }
         if (!this.text.equals(textValue)) {
             this.text = textValue;
+            if (!edited) this.confirmed = textValue;
             if (notify) {
                 notifyListeners();
             }
@@ -679,6 +771,8 @@ public class TextField extends BindableUIElement<String> {
 
     public TextField setNumbersOnlyLong(long minValue, long maxValue) {
         mode = Mode.NUMBER_LONG;
+        minNumber = minValue;
+        maxNumber = maxValue;
         setTextValidator(s -> {
             try {
                 long value = Long.parseLong(s);
@@ -701,6 +795,8 @@ public class TextField extends BindableUIElement<String> {
 
     public TextField setNumbersOnlyInt(int minValue, int maxValue) {
         mode = Mode.NUMBER_INT;
+        minNumber = minValue;
+        maxNumber = maxValue;
         setTextValidator(s -> {
             try {
                 int value = Integer.parseInt(s);
@@ -723,6 +819,8 @@ public class TextField extends BindableUIElement<String> {
 
     public TextField setNumbersOnlyByte(byte minValue, byte maxValue) {
         mode = Mode.NUMBER_BYTE;
+        minNumber = minValue;
+        maxNumber = maxValue;
         setTextValidator(s -> {
             try {
                 int value = Byte.parseByte(s);
@@ -745,6 +843,8 @@ public class TextField extends BindableUIElement<String> {
 
     public TextField setNumbersOnlyShort(short minValue, short maxValue) {
         mode = Mode.NUMBER_SHORT;
+        minNumber = minValue;
+        maxNumber = maxValue;
         setTextValidator(s -> {
             try {
                 int value = Short.parseShort(s);
@@ -767,6 +867,8 @@ public class TextField extends BindableUIElement<String> {
 
     public TextField setNumbersOnlyFloat(float minValue, float maxValue) {
         mode = Mode.NUMBER_FLOAT;
+        minNumber = minValue;
+        maxNumber = maxValue;
         setTextValidator(s -> {
             try {
                 float value = LocalizedNumberText.parseFloat(s);
@@ -789,6 +891,8 @@ public class TextField extends BindableUIElement<String> {
 
     public TextField setNumbersOnlyDouble(double minValue, double maxValue) {
         mode = Mode.NUMBER_DOUBLE;
+        minNumber = minValue;
+        maxNumber = maxValue;
         setTextValidator(s -> {
             try {
                 var value = LocalizedNumberText.parseDouble(s);
@@ -984,6 +1088,7 @@ public class TextField extends BindableUIElement<String> {
      * It should be called when the raw text is changed. we will check text validator and notify the change.
      */
     protected void onRawTextUpdate() {
+        if (isNumberField() && isFocused()) edited = true;
         updateDisplayOffset();
         if (textValidator.test(rawText)) {
             isError = false;

@@ -5,6 +5,7 @@ import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
 import com.lowdragmc.lowdraglib2.gui.ColorPattern;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
+import com.lowdragmc.lowdraglib2.gui.ui.Popup;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
@@ -29,15 +30,18 @@ import dev.vfyjxf.taffy.style.TaffyPosition;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 import net.minecraft.network.chat.Component;
-import org.joml.Vector2f;
+import org.lwjgl.glfw.GLFW;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 
 import org.jetbrains.annotations.Nullable;
 import javax.annotation.ParametersAreNonnullByDefault;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -46,6 +50,9 @@ import java.util.function.Consumer;
 @KJSBindings
 @LDLRegister(name = "selector", group = "basic", registry = "ldlib2:ui_element")
 public class Selector<T> extends BindableUIElement<T> {
+    /** From how many entries on they can be filtered. */
+    private static final int FILTER_FROM = 12;
+
     @Configurable(name = "SelectorStyle")
     public class SelectorStyle extends Style {
         private static final Property<?>[] PROPERTIES = new Property[] {
@@ -96,6 +103,7 @@ public class Selector<T> extends BindableUIElement<T> {
             return this;
         }
 
+        /** The most the list of more than {@link #maxItemCount()} entries is high; 0 for as much as there is room for. */
         public float scrollerViewHeight() {
             return getValueSave(PropertyRegistry.VIEW_HEIGHT);
         }
@@ -128,6 +136,8 @@ public class Selector<T> extends BindableUIElement<T> {
     public final UIElement preview;
     public final UIElement buttonIcon;
     public final UIElement dialog;
+    /** Above the entries when there are many of them. */
+    public final TextField filterField;
     public final UIElement listView;
     public final ScrollerView scrollerView;
     @Getter
@@ -150,6 +160,12 @@ public class Selector<T> extends BindableUIElement<T> {
     // the anchor's on-screen position when the dialog was last positioned; used to close the dialog
     // if the selector moves (e.g. an ancestor ScrollerView scrolls) so it never lingers detached.
     private float dialogAnchorX, dialogAnchorY;
+    private final Map<T, UIElement> candidateRows = new LinkedHashMap<>();
+    /** Those that match what was typed. */
+    private final List<UIElement> foundRows = new ArrayList<>();
+    /** The entry Enter picks, moved by the arrow keys. */
+    @Nullable
+    private UIElement pointed;
 
     public Selector() {
         getLayout().height(14);
@@ -180,23 +196,25 @@ public class Selector<T> extends BindableUIElement<T> {
                 })
                 .addChildren(preview, buttonIcon);
 
+        this.filterField = new TextField();
+        this.filterField.textFieldStyle(style -> style.placeholder(Component.translatable("ldlib.gui.selector.filter")));
+        this.filterField.layout(layout -> layout.height(14).marginAll(2).marginBottom(0));
+        this.filterField.setTextResponder(this::filter);
+        this.filterField.setDisplay(false);
+
         this.dialog = new UIElement();
         this.dialog
                 .layout(layout -> {
                     layout.heightAuto();
                     layout.positionType(TaffyPosition.ABSOLUTE);
                 })
-                .addChildren(listView = new UIElement().layout(layout -> layout.paddingAll(2)), scrollerView = new ScrollerView())
+                .addChildren(filterField, listView = new UIElement().layout(layout -> layout.paddingAll(2)), scrollerView = new ScrollerView())
                 .style(style -> style.zIndex(1).backgroundTexture(Sprites.RECT_DARK))
-                .setEnforceFocus(e -> {
-                    if (e.target == this.dialog && this.isSelfOrChildHover()) {
-                        this.dialog.focus();
-                        return;
-                    }
-                    hide();
-                })
                 .addEventListener(UIEvents.LAYOUT_CHANGED, e -> this.updateDialogPosition())
+                .addEventListener(UIEvents.KEY_DOWN, this::onDialogKeyDown)
                 .stopInteractionEventsPropagation();
+
+        Popup.of(dialog, this::hide).toggledBy(this);
 
         scrollerView.verticalScroller.headButton.setDisplay(false);
         scrollerView.verticalScroller.tailButton.setDisplay(false);
@@ -214,6 +232,7 @@ public class Selector<T> extends BindableUIElement<T> {
         this.buttonIcon.addClass("__selector_button-icon__");
         this.listView.addClass("__selector_list-view__");
         this.scrollerView.addClass("__selector_scroller-view__");
+        this.filterField.addClass("__selector_filter__");
 
         internalSetup();
         this.dialog.markAsInternal();
@@ -233,6 +252,9 @@ public class Selector<T> extends BindableUIElement<T> {
 
     private void setupDialog() {
         candidateButtons.clear();
+        candidateRows.clear();
+        pointed = null;
+        filterField.setDisplay(candidates.size() >= FILTER_FROM);
         listView.clearAllChildren();
         scrollerView.clearAllScrollViewChildren();
         if (candidates.size() <= selectorStyle.maxItemCount()) {
@@ -246,11 +268,12 @@ public class Selector<T> extends BindableUIElement<T> {
             // scroller view
             listView.setDisplay(false);
             scrollerView.setDisplay(true);
-            scrollerView.layout(layout -> layout.height(selectorStyle.scrollerViewHeight()));
             for (T candidate : candidates) {
                 scrollerView.addScrollViewChild(createItemUI(candidate));
             }
+            fitScrollerView();
         }
+        filter(filterField.getText());
         setSelected(this.value, false, true);
     }
 
@@ -275,7 +298,80 @@ public class Selector<T> extends BindableUIElement<T> {
                 .setId("selector#overlayButton");
         candidateUI.addChild(candidateUIProvider.apply(candidate).addChild(overlayButton));
         candidateButtons.put(candidate, overlayButton);
+        candidateRows.put(candidate, candidateUI);
         return candidateUI;
+    }
+
+    /** As high as its entries, as far as there is room. */
+    private void fitScrollerView() {
+        if (!scrollerView.isDisplayed()) return;
+        // the field above the list would go up and down with every letter typed
+        if (!filterField.getText().isEmpty() && dialog.getPositionY() < getPositionY()) return;
+        var given = selectorStyle.scrollerViewHeight();
+        var room = getModularUI() == null ? 120 : Popup.roomBeside(this) - (filterField.isDisplayed() ? 16 : 0);
+        var content = scrollerView.getContainerHeight();
+        var height = given > 0 ? Math.min(given, room) : Math.min(room, content > 0 ? content + 4 : candidates.size() * 11 + 4);
+        scrollerView.layout(layout -> layout.height(Math.max(height, 20)));
+    }
+
+    private void filter(String text) {
+        boolean all = text.isBlank();
+        var words = text.toLowerCase(Locale.ROOT).trim().split("\\s+");
+        point(null);
+        foundRows.clear();
+        candidateRows.forEach((candidate, row) -> {
+            boolean found = all || matches((textOf(row) + " " + candidate).toLowerCase(Locale.ROOT), words);
+            row.setDisplay(found);
+            if (found) foundRows.add(row);
+        });
+        if (!all) step(1);
+        fitScrollerView();
+    }
+
+    private static boolean matches(String shown, String[] words) {
+        return Arrays.stream(words).allMatch(shown::contains);
+    }
+
+    private static String textOf(UIElement element) {
+        var text = new StringBuilder();
+        element.selfAndAllChildren().forEach(child -> {
+            if (child instanceof TextElement label) text.append(label.getText().getString()).append(' ');
+        });
+        return text.toString();
+    }
+
+    private void point(@Nullable UIElement row) {
+        if (pointed != null) pointed.style(style -> style.overlayTexture(IGuiTexture.EMPTY));
+        pointed = row;
+        if (row == null) return;
+        row.style(style -> style.overlayTexture(ColorPattern.T_GRAY.rectTexture()));
+        if (scrollerView.isDisplayed()) scrollerView.scrollToChild(row);
+    }
+
+    private void step(int by) {
+        if (foundRows.isEmpty()) return;
+        var at = foundRows.indexOf(pointed == null ? candidateRows.get(value) : pointed);
+        point(foundRows.get(at < 0 ? (by > 0 ? 0 : foundRows.size() - 1) : Math.floorMod(at + by, foundRows.size())));
+    }
+
+    protected void onDialogKeyDown(UIEvent event) {
+        switch (event.keyCode) {
+            case GLFW.GLFW_KEY_UP -> step(-1);
+            case GLFW.GLFW_KEY_DOWN -> step(1);
+            case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
+                if (pointed == null) return;
+                for (var entry : candidateRows.entrySet()) {
+                    if (entry.getValue() != pointed) continue;
+                    setSelected(entry.getKey());
+                    if (selectorStyle.closeAfterSelect()) hide();
+                    break;
+                }
+            }
+            default -> {
+                return;
+            }
+        }
+        event.stopPropagation();
     }
 
     public Selector<T> setSelected(T value) {
@@ -334,7 +430,7 @@ public class Selector<T> extends BindableUIElement<T> {
     }
 
     protected void onScrollViewLayoutChanged(UIEvent event) {
-
+        fitScrollerView();
     }
 
     public Selector<T> selectorStyle(Consumer<SelectorStyle> style) {
@@ -354,18 +450,7 @@ public class Selector<T> extends BindableUIElement<T> {
     protected void updateDialogPosition() {
         var mui = getModularUI();
         if (mui != null) {
-            var root = mui.ui.rootElement;
-            var bottom = getPositionY() + getSizeHeight();
-            var pos = root.worldToLocalLayoutOffset(this.localToWorld(new Vector2f(getPositionX(), bottom)));
-            var end = root.worldToLocalLayoutOffset(this.localToWorld(new Vector2f(getPositionX() + getSizeWidth(), bottom)));
-            // not adaptPositionToScreen: re-anchoring then shifting flips the dialog on every layout pass
-            var left = Math.max(-root.getPositionX(), Math.min(pos.x, mui.getScreenWidth() - dialog.getSizeWidth() - root.getPositionX()));
-            var top = Math.max(-root.getPositionY(), Math.min(pos.y, mui.getScreenHeight() - dialog.getSizeHeight() - root.getPositionY()));
-            this.dialog.layout(layout -> {
-                layout.left(left);
-                layout.top(top);
-                layout.width(Math.max(Math.min(end.x - pos.x, mui.getScreenWidth()), 50));
-            });
+            Popup.dropDown(dialog, this, filterField.isDisplayed() ? 80 : 50);
             this.dialogAnchorX = getPositionX();
             this.dialogAnchorY = getPositionY();
         }
@@ -390,16 +475,20 @@ public class Selector<T> extends BindableUIElement<T> {
         var mui = getModularUI();
         if (mui != null) {
             var root = mui.ui.rootElement;
+            filterField.setText("", false);
+            filter("");
             root.addChild(dialog);
+            fitScrollerView();
             this.updateDialogPosition();
-            this.dialog.focus();
+            (filterField.isDisplayed() ? filterField : dialog).focus();
+            if (scrollerView.isDisplayed()) scrollerView.scrollToChildDelayed(candidateRows.get(value));
         }
     }
 
     public void hide() {
         var parent = this.dialog.getParent();
         if (parent != null) {
-            this.dialog.blur();
+            point(null);
             parent.removeChild(this.dialog);
         }
     }

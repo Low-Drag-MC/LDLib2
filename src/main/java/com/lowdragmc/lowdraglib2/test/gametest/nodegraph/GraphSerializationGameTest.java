@@ -3,6 +3,7 @@ package com.lowdragmc.lowdraglib2.test.gametest.nodegraph;
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandleHelpers;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.variable.VariableKind;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.CustomGraphModelImpl;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
@@ -11,6 +12,8 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.CustomNodeModelImpl;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeOption;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.VariableNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarationModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.ModifierFlags;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableScope;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.wire.WireModel;
 import com.lowdragmc.lowdraglib2.test.noddegraphtoolkit.AdaptingTestGraph;
 import com.lowdragmc.lowdraglib2.test.noddegraphtoolkit.CustomCodecTestNode;
@@ -31,6 +34,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.TestData;
 import net.minecraft.gametest.framework.TestEnvironmentDefinition;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.level.storage.TagValueInput;
@@ -73,6 +77,7 @@ public final class GraphSerializationGameTest {
     private static final String VECTOR3D_PORT_CONSTANT_ROUND_TRIPS_EXACTLY = "graph_serialization_vector3d_port_constant_round_trips_exactly";
     private static final String EVOLUTION_PORT_TYPE_CHANGE_KEEPS_ADAPTED_CONSTANT = "graph_serialization_evolution_port_type_change_keeps_adapted_constant";
     private static final String EVOLUTION_PORT_TYPE_CHANGE_WITHOUT_ADAPTER_RESETS = "graph_serialization_evolution_port_type_change_without_adapter_resets";
+    private static final String VARIABLE_OF_AN_UNKNOWN_TYPE_KEEPS_ITS_VALUE = "graph_serialization_variable_of_an_unknown_type_keeps_its_value";
 
     private GraphSerializationGameTest() {
     }
@@ -108,6 +113,7 @@ public final class GraphSerializationGameTest {
         NodeGraphGameTests.registerFunction(VECTOR3D_PORT_CONSTANT_ROUND_TRIPS_EXACTLY, GraphSerializationGameTest::vector3dPortConstantRoundTripsExactly);
         NodeGraphGameTests.registerFunction(EVOLUTION_PORT_TYPE_CHANGE_KEEPS_ADAPTED_CONSTANT, GraphSerializationGameTest::evolutionPortTypeChangeKeepsAdaptedConstant);
         NodeGraphGameTests.registerFunction(EVOLUTION_PORT_TYPE_CHANGE_WITHOUT_ADAPTER_RESETS, GraphSerializationGameTest::evolutionPortTypeChangeWithoutAdapterResets);
+        NodeGraphGameTests.registerFunction(VARIABLE_OF_AN_UNKNOWN_TYPE_KEEPS_ITS_VALUE, GraphSerializationGameTest::variableOfAnUnknownTypeKeepsItsValue);
     }
 
     static void register(RegisterGameTestsEvent event, Holder<TestEnvironmentDefinition<?>> environment) {
@@ -142,6 +148,7 @@ public final class GraphSerializationGameTest {
         NodeGraphGameTests.registerFunctionTest(event, VECTOR3D_PORT_CONSTANT_ROUND_TRIPS_EXACTLY, NodeGraphGameTests.functionKey(VECTOR3D_PORT_CONSTANT_ROUND_TRIPS_EXACTLY), testData);
         NodeGraphGameTests.registerFunctionTest(event, EVOLUTION_PORT_TYPE_CHANGE_KEEPS_ADAPTED_CONSTANT, NodeGraphGameTests.functionKey(EVOLUTION_PORT_TYPE_CHANGE_KEEPS_ADAPTED_CONSTANT), testData);
         NodeGraphGameTests.registerFunctionTest(event, EVOLUTION_PORT_TYPE_CHANGE_WITHOUT_ADAPTER_RESETS, NodeGraphGameTests.functionKey(EVOLUTION_PORT_TYPE_CHANGE_WITHOUT_ADAPTER_RESETS), testData);
+        NodeGraphGameTests.registerFunctionTest(event, VARIABLE_OF_AN_UNKNOWN_TYPE_KEEPS_ITS_VALUE, NodeGraphGameTests.functionKey(VARIABLE_OF_AN_UNKNOWN_TYPE_KEEPS_ITS_VALUE), testData);
     }
 
     private static void graphSerializationRoundTrip(GameTestHelper helper) {
@@ -1414,6 +1421,33 @@ public final class GraphSerializationGameTest {
         if (!java.util.Objects.equals(expected, actual)) {
             helper.fail(label + ": expected '" + expected + "', got '" + actual + "'");
         }
+    }
+
+    /** The value of a variable whose type nobody has registered is saved again as it was, until it gets another one. */
+    public static void variableOfAnUnknownTypeKeepsItsValue(GameTestHelper helper) {
+        var provider = helper.getLevel().registryAccess();
+        var graph = new TestGraph();
+        var made = graph.graphModel.createGraphVariableDeclaration(TypeHandles.FLOAT, "value", ModifierFlags.READ, VariableScope.LOCAL, null, 0, null, null, null);
+        made.getInitializationModel().setValue(3f);
+        var saved = serializeGraph(graph.graphModel, provider);
+        var constant = initialValue(saved);
+        constant.putString("type", "somebody_elses");
+        constant.put("value", StringTag.valueOf("what it was"));
+
+        var loaded = new TestGraph();
+        deserializeGraph(loaded.graphModel, saved.copy(), provider);
+        assertEq(helper, "saved again", "what it was", initialValue(serializeGraph(loaded.graphModel, provider)).getStringOr("value", ""));
+
+        initialValue(saved).putString("type", TypeHandles.FLOAT.getIdentification());
+        deserializeGraph(loaded.graphModel, saved, provider);
+        assertEq(helper, "one that cannot be read", "what it was", initialValue(serializeGraph(loaded.graphModel, provider)).getStringOr("value", ""));
+        loaded.graphModel.getGraphVariableModels().getFirst().getInitializationModel().setValue(5f);
+        assertEq(helper, "after it was set", "5.0", String.valueOf(initialValue(serializeGraph(loaded.graphModel, provider)).getFloatOr("value", 0)));
+        helper.succeed();
+    }
+
+    private static CompoundTag initialValue(CompoundTag graphTag) {
+        return unwrapAdditional(graphTag).getListOrEmpty("variables").getCompoundOrEmpty(0).getCompoundOrEmpty("_additional").getCompoundOrEmpty("initializationModel");
     }
 
     /** The mutable {@code _additional} sub-tag of the graph's first serialized wire (the recovery

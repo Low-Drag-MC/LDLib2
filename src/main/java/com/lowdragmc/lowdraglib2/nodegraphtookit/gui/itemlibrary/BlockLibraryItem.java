@@ -24,5 +24,6 @@ public class BlockLibraryItem extends ItemLibraryItem {
         this.icon = Icons.NODE;
         this.displayName = Component.translatable(name);
         this.searchableName = name;
+        this.keywords = keywordsOf(name);
     }
 }

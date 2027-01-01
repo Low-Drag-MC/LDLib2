@@ -311,7 +311,7 @@ public class WireDragHelper {
 
     @Nullable
     private PortElement getEndPort(Vector2f mousePosition) {
-        PortElement endPort = null;
+        PortElement endPort = null, around = null;
         for (PortModel compatiblePort : compatiblePorts) {
             if (graphView.getModelElement(compatiblePort) instanceof PortElement portUI && portUI.isVisible()) {
                 NodeElement nodeUI = null;
@@ -323,9 +323,10 @@ public class WireDragHelper {
                     endPort = portUI;
                     break;
                 }
+                if (around == null && portUI.getDropArea() != portUI.getConnector() && portUI.getDropArea().isSelfOrChildHover()) around = portUI;
             }
         }
-        return endPort;
+        return endPort == null ? around : endPort;
     }
 
     /**
@@ -439,6 +440,10 @@ public class WireDragHelper {
      * Handler for when wires are dropped outside of any port.
      */
     protected void dropWiresOutside(List<WireElement> wires, List<PortModel> ports, Vector2f worldPosition) {
+        if (ports.size() == 1 && graphView.dropWireOutside(ports.getFirst(), worldPosition)) {
+            wires.stream().filter(wire -> wire.getModel() instanceof IGhostWireModel).forEach(graphView::removeElement);
+            return;
+        }
         var wiresToConnect = new ArrayList<Pair<WireModel, WireSide>>();
         for (int i = 0; i < wires.size(); i++) {
             var wire = wires.get(i);

@@ -3,6 +3,7 @@ package com.lowdragmc.lowdraglib2.editor.ui.menu;
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.editor.keymap.EditorActions;
 import com.lowdragmc.lowdraglib2.editor.project.ProjectType;
+import com.lowdragmc.lowdraglib2.editor.resource.Resource;
 import com.lowdragmc.lowdraglib2.editor.settings.BehaviorSettings;
 import com.lowdragmc.lowdraglib2.editor.ui.Editor;
 import com.lowdragmc.lowdraglib2.editor.ui.EditorProjectStore;
@@ -17,12 +18,15 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BiConsumer;
 
 public class FileMenu extends MenuTab {
     private final List<ProjectType> projectTypes = new ArrayList<>();
     private final List<BiConsumer<MenuTab, TreeBuilder.Menu>> newMenuCreators = new ArrayList<>();
+    private final Map<ProjectType, List<String>> resourceExtensions = new HashMap<>();
 
     public FileMenu(Editor editor) {
         super(editor);
@@ -154,6 +158,32 @@ public class FileMenu extends MenuTab {
             Dialog.showNotification("editor.error", "editor.loading_failed", null).show(editor);
         }
         return true;
+    }
+
+    /** The first type of project that has {@code file} as one of its resources. */
+    @Nullable
+    public ProjectType getTypeWithResource(File file) {
+        for (var type : projectTypes) {
+            var extensions = resourceExtensions.computeIfAbsent(type, FileMenu::resourceExtensions);
+            if (extensions.stream().anyMatch(file.getName()::endsWith)) return type;
+        }
+        return null;
+    }
+
+    private static List<String> resourceExtensions(ProjectType type) {
+        try {
+            return type.newEmptyProject().getResources().resources.stream().map(Resource::getFileExtension).toList();
+        } catch (RuntimeException e) {
+            LDLib2.LOGGER.error("The resources of a {} are unknown", type.getSuffix(), e);
+            return List.of();
+        }
+    }
+
+    /** With no project open, a new one that has {@code file} as one of its resources. */
+    public boolean newProjectFor(File file) {
+        var type = editor.getCurrentProject() == null ? getTypeWithResource(file) : null;
+        if (type != null) editor.loadProject(type.newEmptyProject(), null);
+        return type != null;
     }
 
     /** Opens the load-project dialog, as the {@code open} entry of this menu does. */
