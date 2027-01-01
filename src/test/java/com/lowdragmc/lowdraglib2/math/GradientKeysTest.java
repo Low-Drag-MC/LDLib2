@@ -34,6 +34,18 @@ class GradientKeysTest {
     }
 
     @Test
+    void aPlaceIsFoundBetweenKeysCloseTogether() {
+        for (float at : new float[]{0, 0.4999f, 0.5f, 1}) {
+            var gradient = new GradientColor();
+            for (int i = 0; i < 20; i++) GradientKeys.insert(gradient, true, at);
+            GradientKeys.insert(gradient, true, 0.5f);
+            GradientKeys.insert(gradient, true, 0.4999f);
+            GradientKeys.insert(gradient, true, 0.5f);
+            assertInOrder(gradient);
+        }
+    }
+
+    @Test
     void aKeyCanPassTheOthers() {
         var gradient = GradientPreset.RAINBOW.create();
         var key = gradient.getRgbP().get(1);

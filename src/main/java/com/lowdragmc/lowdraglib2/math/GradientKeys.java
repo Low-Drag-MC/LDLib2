@@ -41,11 +41,17 @@ public final class GradientKeys {
 
     /** A colour between two keys at the very same place is no number: keeps a little distance. */
     private static float free(GradientColor gradient, boolean alpha, int index, float position) {
-        boolean up = position < 0.5f;
+        float step = position < 0.5f ? 1e-4f : -1e-4f;
+        float free = position;
+        for (int i = 1; isTaken(gradient, alpha, index, free); i++) free = position + i * step;
+        return free;
+    }
+
+    private static boolean isTaken(GradientColor gradient, boolean alpha, int index, float position) {
         for (int i = 0; i < count(gradient, alpha); i++) {
-            if (i != index && position(gradient, alpha, i) == position) return free(gradient, alpha, index, position + (up ? 1e-4f : -1e-4f));
+            if (i != index && position(gradient, alpha, i) == position) return true;
         }
-        return position;
+        return false;
     }
 
     /** Adds a key that changes nothing as long as the colours between the keys are mixed. */
